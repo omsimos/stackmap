@@ -63,14 +63,14 @@ function expectLabelsOffCards({ nodes, labels }: CellLayout) {
  * end or arrowhead cell, of any edge.
  */
 function expectLabelsOffJoins({ edges, labels }: Pick<CellLayout, 'edges' | 'labels'>) {
-  const lines = new Map<string, { flat: number; other: number; end: boolean }>();
-  const at = (p: CellPoint) => lines.get(`${p.x},${p.y}`) ?? lines.set(`${p.x},${p.y}`, { flat: 0, other: 0, end: false }).get(`${p.x},${p.y}`)!;
+  const lines = new Map<string, { other: number; end: boolean }>();
+  const at = (p: CellPoint) => lines.get(`${p.x},${p.y}`) ?? lines.set(`${p.x},${p.y}`, { other: 0, end: false }).get(`${p.x},${p.y}`)!;
   for (const pts of Object.values(edges)) {
     const cells = routeCells(pts);
     cells.forEach((p, i) => {
       const [prev, next] = [cells[i - 1], cells[i + 1]];
-      if (prev && next && prev.y === p.y && next.y === p.y) at(p).flat++;
-      else at(p).other++;
+      const flat = prev && next && prev.y === p.y && next.y === p.y;
+      if (!flat) at(p).other++;
     });
     for (const p of [cells[0]!, cells.at(-2)!, cells.at(-1)!]) at(p).end = true;
   }
