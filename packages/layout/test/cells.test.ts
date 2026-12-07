@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DiagramDraft, DiagramEdge, DiagramNode, NodeType } from '@stackmap/core';
 import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi, groupedPlatform } from '@stackmap/core/samples';
+import { lineMarks, placeLabel } from '../src/cell-labels';
 import { cardCells, layoutCells, routeCells, type CellLabel, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '../src/index';
 
 const ascii: TextMetrics = {
@@ -61,7 +62,7 @@ function expectLabelsOffCards({ nodes, labels }: CellLayout) {
  * A padded label may cover empty cells and straight horizontal line, never a bend, join, crossing, vertical line, route
  * end or arrowhead cell, of any edge.
  */
-function expectLabelsOffJoins({ edges, labels }: CellLayout) {
+function expectLabelsOffJoins({ edges, labels }: Pick<CellLayout, 'edges' | 'labels'>) {
   const lines = new Map<string, { flat: number; other: number; end: boolean }>();
   const at = (p: CellPoint) => lines.get(`${p.x},${p.y}`) ?? lines.set(`${p.x},${p.y}`, { flat: 0, other: 0, end: false }).get(`${p.x},${p.y}`)!;
   for (const pts of Object.values(edges)) {
@@ -246,6 +247,43 @@ it('jogs a straight run between cards whose sides share no middle row', async ()
   );
   expectEndsOnSides(out);
   expectOrthogonal(out);
+});
+
+describe('cutting a label to fit', () => {
+  /** CJK and fullwidth characters take two columns, as in a terminal. */
+  const wide: TextMetrics = {
+    width: (s) => [...s].reduce((n, c) => n + (c.codePointAt(0)! >= 0x2e80 ? 2 : 1), 0),
+    truncate: (s, n) => {
+      if (wide.width(s) <= n) return s;
+      let kept = '';
+      for (const c of s) {
+        if (wide.width(kept + c) > n - 1) break;
+        kept += c;
+      }
+      return `${kept}…`;
+    },
+  };
+  // A flat run from x 0 to `end` gives text columns 3 to end - 4. A route crossing at `at` takes at - 1 to at + 1.
+  const place = (end: number, at: number, label: string, metrics = ascii) => {
+    const run = [{ x: 0, y: 5 }, { x: end, y: 5 }];
+    const crossing = [{ x: at, y: 0 }, { x: at, y: 10 }];
+    return { run, crossing, label: placeLabel(run, label, metrics, lineMarks([run, crossing])) };
+  };
+
+  it('keeps three characters and an ellipsis in four free columns, off the crossing', () => {
+    const { run, crossing, label } = place(16, 8, 'enqueue');
+    expect(label).toEqual({ x: 3, y: 5, text: 'enq…' });
+    expectLabelsOffJoins({ edges: { run, crossing }, labels: { run: label! } });
+  });
+
+  it('drops a label with only three free columns', () => {
+    expect(place(15, 7, 'enqueue').label).toBeNull();
+  });
+
+  it('counts the columns of wide characters it keeps', () => {
+    expect(place(16, 8, '注文サービス', wide).label).toBeNull();
+    expect(place(17, 9, '注文サービス', wide).label?.text).toBe('注文…');
+  });
 });
 
 it('keeps labels that share a run apart', async () => {
