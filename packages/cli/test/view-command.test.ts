@@ -157,6 +157,17 @@ describe.skipIf(!node24)('view', () => {
     expect(await result).toEqual({ code: 0, stdout: '', stderr: '' });
   });
 
+  it('announces a large layout before printing it', async () => {
+    const nodes = Array.from({ length: 61 }, (_, i) => ({ id: `n${i}`, type: 'service' as const, card: { title: `n${i}` } }));
+    const large = { kind: 'architecture' as const, title: 'Large', nodes, edges: [] };
+    const progress = vi.fn();
+    await view.viewCommand(file('d.json', large), large, options({ print: true, progress }));
+    expect(progress.mock.calls).toEqual([['laying out 61 nodes and 0 connections; a diagram this size can take a while']]);
+    progress.mockClear();
+    await view.viewCommand(file('d.json', commerceApi), commerceApi, options({ print: true, progress }));
+    expect(progress).not.toHaveBeenCalled();
+  });
+
   it('opens on an invalid watched file with its first diagnostic in the footer', async () => {
     const ui = headless();
     const result = view.viewCommand(file('d.json', broken), null, options({ watch: true, runner: ui.runner }));

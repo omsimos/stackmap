@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
+import type { DiagramDraft } from '@stackmap/core';
 import { isLarge, layoutDiagram } from '@stackmap/layout';
 import { validateDiagram, type Diagnostic, type ValidationResult } from '@stackmap/schema';
 import { embedDiagram } from './embed';
@@ -65,6 +66,12 @@ export async function validateCommand(path: string, { json }: { json: boolean })
   }
 }
 
+/** Tells `progress` a large layout is starting: the result only prints once it is done, and a big diagram looks hung. */
+export function announceLayout(draft: DiagramDraft, progress?: (line: string) => void): void {
+  if (progress && isLarge(draft))
+    progress(`laying out ${draft.nodes.length} nodes and ${draft.edges.length} connections; a diagram this size can take a while`);
+}
+
 /** Validate, lay out and embed: the HTML is present exactly when the diagram has no errors. */
 export async function buildHtml(
   path: string,
@@ -73,10 +80,7 @@ export async function buildHtml(
 ): Promise<ValidationResult & { html?: string }> {
   const result = validateFile(path);
   if (!result.ok || !result.diagram) return result;
-  const { nodes, edges } = result.diagram;
-  // The result only prints once the layout is done; without this a big diagram looks hung for minutes.
-  if (progress && isLarge(result.diagram))
-    progress(`laying out ${nodes.length} nodes and ${edges.length} connections; a diagram this size can take a while`);
+  announceLayout(result.diagram, progress);
   return { ...result, html: embedDiagram(template, await layoutDiagram(result.diagram)) };
 }
 
