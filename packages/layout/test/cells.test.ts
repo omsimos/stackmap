@@ -82,8 +82,16 @@ function expectLabelsOffJoins({ edges, labels }: CellLayout) {
   }
 }
 
-/** Labels whose route has no slot clear of other edges' joins, so they are cut short or left out. */
-const CLIPPED: Record<string, string[]> = { groupedPlatform: ['e5'], 'event-stream': ['e10'] };
+function expectCutsReadable({ draft: d, labels }: CellLayout) {
+  for (const e of d.edges) {
+    const text = labels[e.id]?.text;
+    if (text === undefined || text === e.label) continue;
+    expect(ascii.width(text) >= 4 && text.endsWith('…'), `${e.id} cut to "${text}"`).toBe(true);
+  }
+}
+
+/** Labels whose route has no slot clear of other edges' joins with room for even a cut label, so they are left out. */
+const DROPPED: Record<string, string[]> = { groupedPlatform: ['e5'], 'event-stream': ['e10'] };
 
 const graphSamples: [string, DiagramDraft][] = [
   ['commerceApi', commerceApi],
@@ -123,9 +131,11 @@ describe.each(graphSamples)('%s', (name, d) => {
 
   it('keeps every label off every bend, join and end', () => expectLabelsOffJoins(laid));
 
+  it('cuts a label only to three characters and an ellipsis or more', () => expectCutsReadable(laid));
+
   it('places every label, whole where it fits', () => {
     for (const e of d.edges.filter((x) => x.label)) {
-      if (CLIPPED[name]?.includes(e.id)) expect(laid.labels[e.id]?.text, e.id).not.toBe(e.label);
+      if (DROPPED[name]?.includes(e.id)) expect(laid.labels[e.id], e.id).toBeUndefined();
       else expect(laid.labels[e.id]?.text, e.id).toBe(e.label);
     }
   });
