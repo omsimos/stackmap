@@ -1,5 +1,5 @@
 import type { DiagramDraft, DiagramEdge } from '@stackmap/core';
-import type { CellLayout, CellPoint, CellRect, TextMetrics } from '@stackmap/layout';
+import { routeCells, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '@stackmap/layout';
 import { dimmed, type CellStyle, type Palette } from './palette';
 
 /** Nodes and edges drawn at full strength; everything else is dimmed. Null sets dim nothing. */
@@ -22,20 +22,6 @@ const SQUARE = ['┌', '┐', '└', '┘'] as const;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 const towards = (p: CellPoint, q: CellPoint) => (q.x > p.x ? RIGHT : q.x < p.x ? LEFT : q.y > p.y ? DOWN : q.y < p.y ? UP : 0);
-
-function routeCells(pts: CellPoint[]): CellPoint[] {
-  const cells = pts.slice(0, 1);
-  for (let i = 1; i < pts.length; i++) {
-    let { x, y } = pts[i - 1]!;
-    const to = pts[i]!;
-    while (x !== to.x || y !== to.y) {
-      if (x !== to.x) x += Math.sign(to.x - x);
-      else y += Math.sign(to.y - y);
-      cells.push({ x, y });
-    }
-  }
-  return cells;
-}
 
 function exitTee(card: CellRect, p: CellPoint): string | null {
   const [right, bottom] = [card.x + card.w - 1, card.y + card.h - 1];
