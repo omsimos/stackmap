@@ -13,7 +13,7 @@ import { resolveTheme, type ThemeChoice } from './theme';
 
 export interface ViewRun {
   redraw(): void;
-  exit(code?: number): void;
+  stop(): void;
   done(): Promise<number>;
 }
 
@@ -61,7 +61,7 @@ export async function viewCommand(file: string, draft: DiagramDraft | null, opti
   const runner = options.runner ?? ((o) => runApp({ ...o, input: stdin, output: stdout }));
 
   let run: ViewRun | undefined;
-  const app = createViewApp({ theme, metrics: tuiMetrics, quit: () => run?.exit(0) });
+  const app = createViewApp({ theme, metrics: tuiMetrics, quit: () => run?.stop() });
   const status = (message: string | null) => {
     app.report(message);
     run?.redraw();
