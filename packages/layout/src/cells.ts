@@ -134,8 +134,8 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
   const routes = new Map<string, ElkPoint[]>();
   const visit = (c: ElkNode) => {
     for (const child of c.children ?? []) {
-      const [x, y] = [Math.round(child.x!), Math.round(child.y!)];
-      const rect = { x, y, w: Math.round(child.x! + child.width!) - x, h: Math.round(child.y! + child.height!) - y };
+      const [x, y] = [cell(child.x!), cell(child.y!)];
+      const rect = { x, y, w: cell(child.x! + child.width!) - x, h: cell(child.y! + child.height!) - y };
       if (child.id.startsWith(GROUP)) groups[child.id.slice(GROUP.length)] = rect;
       else nodes[child.id] = { x: rect.x - 1, y: rect.y - 1, w: rect.w + 2, h: rect.h + 2 };
       visit(child);
@@ -146,21 +146,24 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
   };
   visit(out);
 
+  const stageTitles = titleStages(draft, stages, nodes, right, metrics);
+  const taken = [...Object.values(nodes), ...Object.values(stageTitles).map((t) => pillOf(t, metrics))];
   const edges: CellLayout['edges'] = {};
   const labels: CellLayout['labels'] = {};
   for (const e of draft.edges) {
     const pts = cellRoute(routes.get(e.id) ?? [], reversed.has(e.id), nodes[e.from]!, nodes[e.to]!);
-    edges[e.id] = pts;
-    const placed = e.label ? placeLabel(pts, e.label, metrics, Object.values(nodes)) : null;
-    if (placed) labels[e.id] = placed;
+    edges[e.id] = e.from === e.to && !drawable(pts) ? loopBeside(nodes[e.from]!) : pts;
+    const placed = e.label ? placeLabel(edges[e.id]!, e.label, metrics, taken) : null;
+    if (placed) {
+      labels[e.id] = placed;
+      taken.push(pillOf(placed, metrics));
+    }
   }
-
-  const stageTitles = titleStages(draft, stages, nodes, right, metrics);
 
   // A label beside a vertical run may reach past ELK's bounds.
   const textEnds = [...Object.values(labels), ...Object.values(stageTitles)].map((l) => l.x + metrics.width(l.text) + 2);
-  const width = Math.max(Math.round(out.width!) + 1, ...textEnds);
-  return { draft, width, height: Math.round(out.height!) + 1, nodes, groups, edges, labels, stages: stageTitles };
+  const width = Math.max(cell(out.width!) + 1, ...textEnds);
+  return { draft, width, height: cell(out.height!) + 1, nodes, groups, edges, labels, stages: stageTitles };
 }
 
 /** Each stage's title above its first column (RIGHT), cut short of the next stage's, or beside its first row (DOWN). */
@@ -177,9 +180,12 @@ function titleStages(draft: DiagramDraft, stages: Map<string, number> | null, no
   return titles;
 }
 
+/** ELK's float noise (18.5 beside 18.499999999999993) would round one run's two ends to different cells. */
+const cell = (v: number) => Math.round(Math.round(v * 1e6) / 1e6);
+
 /** ELK's route in cells, drawn from `from` to `to`, its ends moved from ELK's interior-sized nodes onto the cards. */
 function cellRoute(elkPoints: ElkPoint[], flipped: boolean, from: CellRect, to: CellRect): CellPoint[] {
-  const pts = simplify(elkPoints.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })));
+  const pts = simplify(elkPoints.map((p) => ({ x: cell(p.x), y: cell(p.y) })));
   if (flipped) pts.reverse();
   if (pts.length < 2) return pts;
   return offCorners(simplify([ontoBorder(pts[0]!, pts[1]!, from), ...pts.slice(1, -1), ontoBorder(pts.at(-1)!, pts.at(-2)!, to)]), from, to);
@@ -227,29 +233,87 @@ function offCorners(pts: CellPoint[], from: CellRect, to: CellRect): CellPoint[]
   return simplify(out);
 }
 
+const drawable = (pts: CellPoint[]) => pts.some((p) => p.x !== pts[0]!.x || p.y !== pts[0]!.y);
+
+/** A self-loop ELK had no room for on the card's top (its ports ran off the side): round the top-right corner. */
+function loopBeside(card: CellRect): CellPoint[] {
+  const [right, top, middle] = [card.x + card.w - 1, card.y, card.y + 1];
+  return [{ x: right - 1, y: top }, { x: right - 1, y: top - 1 }, { x: right + 1, y: top - 1 }, { x: right + 1, y: middle }, { x: right, y: middle }];
+}
+
+/** The cells a label takes once drawn: its text with a space either side. */
+const pillOf = (l: CellLabel, metrics: TextMetrics): CellRect => ({ x: l.x - 1, y: l.y, w: metrics.width(l.text) + 2, h: 1 });
+
 /**
- * On the longest horizontal run, centred and inline; else beside the longest vertical run, on the row nearest its
- * middle where the label fits before the next card (or has the most room, truncated to it).
+ * Where a label may sit, best first: inline on a horizontal run (longest first, centred, keeping LABEL_MARGIN cells of
+ * line each side), then just right of a vertical run (longest first, on rows from its middle out). `lo`–`hi` bound the
+ * text's columns; `at` is where it would rather start.
  */
-function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, cards: CellRect[]): CellLabel | null {
+interface Slot { y: number; lo: number; hi: number; at: number; inline: boolean }
+
+function labelSlots(pts: CellPoint[], width: number): Slot[] {
   const runs = pts.slice(0, -1).map((a, i) => ({ a, b: pts[i + 1]!, len: Math.abs(pts[i + 1]!.x - a.x) + Math.abs(pts[i + 1]!.y - a.y) }));
-  const longest = (rs: typeof runs) => rs.reduce<(typeof runs)[number] | undefined>((best, r) => (!best || r.len > best.len ? r : best), undefined);
-  const flat = longest(runs.filter((r) => r.a.y === r.b.y));
-  if (flat && flat.len >= Math.min(metrics.width(label), 6) + 2 * LABEL_MARGIN) {
-    const text = metrics.truncate(label, flat.len - 2 * LABEL_MARGIN);
-    const x0 = Math.min(flat.a.x, flat.b.x);
-    return { x: x0 + Math.floor((flat.len - metrics.width(text)) / 2), y: flat.a.y, text };
+  const longestFirst = (flat: boolean) => runs.filter((r) => (r.a.y === r.b.y) === flat).sort((p, q) => q.len - p.len);
+  const inline = longestFirst(true).map((r) => {
+    const x0 = Math.min(r.a.x, r.b.x);
+    const fits = Math.min(width, r.len - 2 * LABEL_MARGIN);
+    return { y: r.a.y, lo: x0 + LABEL_MARGIN, hi: x0 + r.len - LABEL_MARGIN - 1, at: x0 + Math.floor((r.len - fits) / 2), inline: true };
+  });
+  const beside = longestFirst(false).flatMap((r) => {
+    const [top, bottom] = [Math.min(r.a.y, r.b.y), Math.max(r.a.y, r.b.y)];
+    const mid = Math.round((top + bottom) / 2);
+    const rows = Array.from({ length: bottom - top + 1 }, (_, i) => top + i).sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid) || p - q);
+    return rows.map((y) => ({ y, lo: r.a.x + 2, hi: Infinity, at: r.a.x + 2, inline: false }));
+  });
+  return [...inline, ...beside];
+}
+
+/** The column ranges in a slot the text can take without its pill touching anything taken. */
+function openSpans(slot: Slot, taken: CellRect[]): [number, number][] {
+  const blocked = taken
+    .filter((r) => slot.y >= r.y && slot.y < r.y + r.h)
+    .map((r): [number, number] => [r.x - 1, r.x + r.w])
+    .sort((p, q) => p[0] - q[0]);
+  const spans: [number, number][] = [];
+  let from = slot.lo;
+  for (const [a, b] of blocked) {
+    if (a > from) spans.push([from, Math.min(a - 1, slot.hi)]);
+    from = Math.max(from, b + 1);
+    if (from > slot.hi) break;
   }
-  const tall = longest(runs.filter((r) => r.a.x === r.b.x));
-  if (!tall) return null;
-  const x = tall.a.x + 2;
-  // Columns from x to just before the first card the pill (a cell either side of the text) would touch on row y.
-  const room = (y: number) => Math.min(Infinity, ...cards.filter((c) => y >= c.y && y < c.y + c.h && c.x + c.w > x - 1).map((c) => c.x)) - x - 1;
-  const [top, bottom] = [Math.min(tall.a.y, tall.b.y), Math.max(tall.a.y, tall.b.y)];
-  const mid = Math.round((top + bottom) / 2);
-  const rows = Array.from({ length: bottom - top + 1 }, (_, i) => top + i).sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid) || p - q);
-  const y = rows.find((r) => room(r) >= metrics.width(label)) ?? rows.reduce((best, r) => (room(r) > room(best) ? r : best));
-  const columns = room(y);
-  if (columns < 1) return null;
-  return { x, y, text: columns >= metrics.width(label) ? label : metrics.truncate(label, columns) };
+  if (from <= slot.hi) spans.push([from, slot.hi]);
+  // Beside a vertical run the label must start right at the run, or it reads as another edge's.
+  return spans.filter(([a, b]) => b >= a && (slot.inline || a === slot.lo));
+}
+
+/**
+ * The first slot with room for the label (on a horizontal run, as much of it as the run holds); failing that, the
+ * slot with the most room, the label truncated to it. Null only when no slot has a free column.
+ */
+function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, taken: CellRect[]): CellLabel | null {
+  const width = metrics.width(label);
+  const slots = labelSlots(pts, width);
+  const start = (slot: Slot, [a, b]: [number, number], columns: number) => Math.min(Math.max(slot.at, a), b - columns + 1);
+  const put = (slot: Slot, span: [number, number], columns: number): CellLabel => {
+    const text = columns >= width ? label : metrics.truncate(label, columns);
+    return { x: start(slot, span, metrics.width(text)), y: slot.y, text };
+  };
+  for (const slot of slots) {
+    const capacity = slot.hi - slot.lo + 1;
+    if (slot.inline && capacity < Math.min(width, 6)) continue;
+    const want = Math.min(width, capacity);
+    const off = (span: [number, number]) => Math.abs(start(slot, span, want) - slot.at);
+    const nearest = openSpans(slot, taken)
+      .filter(([a, b]) => b - a + 1 >= want)
+      .sort((p, q) => off(p) - off(q))[0];
+    if (nearest) return put(slot, nearest, want);
+  }
+  let best: { slot: Slot; span: [number, number]; room: number } | null = null;
+  for (const slot of slots) {
+    for (const span of openSpans(slot, taken)) {
+      const room = span[1] - span[0] + 1;
+      if (!best || room > best.room) best = { slot, span, room };
+    }
+  }
+  return best ? put(best.slot, best.span, best.room) : null;
 }
