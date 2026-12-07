@@ -70,14 +70,35 @@ describe('resolveTheme', () => {
     expect(written).toEqual([]);
   });
 
-  it('leaves the input as it found it', async () => {
-    const { input, io } = makeIo();
-    const raw: boolean[] = [];
-    Object.assign(input, { isTTY: true, setRawMode: (r: boolean) => raw.push(r) });
-    const before = input.listenerCount('data');
-    await resolveTheme('auto', io);
-    expect(input.listenerCount('data')).toBe(before);
-    expect(raw).toEqual([true, false]);
-    expect(input.isPaused()).toBe(true);
+  it('restores raw mode to its previous state', async () => {
+    for (const wasRaw of [false, true]) {
+      const { input, io } = makeIo();
+      const raw: boolean[] = [];
+      Object.assign(input, { isTTY: true, isRaw: wasRaw, setRawMode: (r: boolean) => raw.push(r) });
+      await resolveTheme('auto', io);
+      expect(raw).toEqual([true, wasRaw]);
+    }
+  });
+
+  it('leaves a flowing input flowing and a paused input paused', async () => {
+    const flowing = makeIo();
+    flowing.input.resume();
+    const flowingBefore = flowing.input.listenerCount('data');
+    await resolveTheme('auto', flowing.io);
+    expect(flowing.input.readableFlowing).toBe(true);
+    expect(flowing.input.listenerCount('data')).toBe(flowingBefore);
+
+    const paused = makeIo();
+    paused.input.pause();
+    await resolveTheme('auto', paused.io);
+    expect(paused.input.readableFlowing).toBe(false);
+    expect(paused.input.listenerCount('data')).toBe(0);
+  });
+
+  it('falls back when the terminal cannot be written to, leaving no listener', async () => {
+    const { input, io } = makeIo({ COLORFGBG: '0;15' }, 1000);
+    const output = { write: () => { throw new Error('EPIPE'); } } as unknown as NodeJS.WritableStream;
+    expect(await resolveTheme('auto', { ...io, output })).toBe('light');
+    expect(input.listenerCount('data')).toBe(0);
   });
 });
