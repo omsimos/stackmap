@@ -52,11 +52,13 @@ const real = (p: string) => {
 };
 
 const report = (diagnostics: Diagnostic[]) => diagnostics.map((d) => `${formatDiagnostic(d)}\n`).join('');
+/** What validate prints: each diagnostic, then the summary line. */
+export const validationReport = (diagnostics: Diagnostic[]) => `${report(diagnostics)}${summary(diagnostics)}\n`;
 
 export async function validateCommand(path: string, { json }: { json: boolean }): Promise<CommandResult> {
   try {
     const { ok, diagnostics } = validateFile(path);
-    const stdout = json ? `${JSON.stringify({ ok, diagnostics }, null, 2)}\n` : `${report(diagnostics)}${summary(diagnostics)}\n`;
+    const stdout = json ? `${JSON.stringify({ ok, diagnostics }, null, 2)}\n` : validationReport(diagnostics);
     return { code: ok ? 0 : 1, stdout, stderr: '' };
   } catch (e) {
     return failure(e);
@@ -101,7 +103,7 @@ export async function deliverCommand(
     if (real(target) === real(path)) throw new CliError(`refusing to overwrite the input ${path}; pass -o <out.html>`);
     const { html, diagnostics } = await buildHtml(path, template, progress);
     // Diagnostics go to stderr so stdout carries only the receipt.
-    if (html === undefined) return { code: 1, stdout: '', stderr: `${report(diagnostics)}${summary(diagnostics)}\n` };
+    if (html === undefined) return { code: 1, stdout: '', stderr: validationReport(diagnostics) };
     writeAtomic(target, html);
     const bytes = Buffer.byteLength(html);
     const sha = createHash('sha256').update(html).digest('hex');

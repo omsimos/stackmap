@@ -1,0 +1,168 @@
+import { mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GALLERY } from '@stackmap/core/gallery';
+import { commerceApi } from '@stackmap/core/samples';
+import { run } from '../src/run';
+import { node24 } from './view/node24';
+
+type ViewModule = typeof import('../src/view/index');
+type ViewOptions = import('../src/view/index').ViewOptions;
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'stackmap-view-'));
+});
+const file = (name: string, content: unknown) => {
+  const p = join(dir, name);
+  writeFileSync(p, typeof content === 'string' ? content : JSON.stringify(content));
+  return p;
+};
+const broken = { ...commerceApi, edges: [...commerceApi.edges, { id: 'dangling', from: 'edge', to: 'nowhere' }] };
+const cli = (...argv: string[]) => run(argv, '0.0.0');
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('view usage', () => {
+  it('rejects flags that do not apply', async () => {
+    const f = file('d.json', commerceApi);
+    const cases: [string[], string][] = [
+      [['view', f, '--port', '1'], '--port applies to serve'],
+      [['view', f, '--open'], '--open applies to deliver'],
+      [['view', f, '-o', join(dir, 'd.html')], '-o/--out applies to deliver, not view'],
+      [['view', f, '--json'], '--json applies to validate, not view'],
+      [['view', f, '--print', '--watch'], '--watch applies to the interactive view, not --print'],
+      [['view', f, '--print', '--theme', 'auto'], '--theme applies to the interactive view, not --print'],
+      [['view', f, '--theme', 'blue'], '--theme must be auto|dark|light, got "blue"'],
+      [['serve', f, '--print'], '--print applies to view'],
+      [['validate', f, '--watch'], '--watch applies to view'],
+      [['deliver', f, '--theme', 'light'], '--theme applies to view'],
+    ];
+    for (const [argv, message] of cases) {
+      const r = await cli(...argv);
+      expect(r.code, argv.join(' ')).toBe(2);
+      expect(r.stderr.startsWith(`stackmap: ${message}\n\nstackmap 0.0.0: `), r.stderr.split('\n')[0]).toBe(true);
+    }
+  });
+
+  it('lists view and its options in the help', async () => {
+    const { stdout } = await cli('--help');
+    expect(stdout).toContain(
+      '  stackmap view     <diagram.json> [--watch] [--print] [--theme auto|dark|light]\n' +
+        '                                                 explore the diagram in the terminal (Node 24+)\n',
+    );
+    expect(stdout).toContain('  --print        write the diagram as plain text and exit (view)\n');
+  });
+
+  it('exits 1 with diagnostics for an invalid file', async () => {
+    const f = file('d.json', broken);
+    const r = await cli('view', f, '--print');
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain('error  refs/unknown-node  /edges/9/to');
+    expect(r).toEqual(await cli('validate', f));
+  });
+
+  it('exits 2 without a stack trace when the file cannot be read', async () => {
+    const r = await cli('view', join(dir, 'missing.json'), '--print');
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/^stackmap: cannot read .+\n$/);
+  });
+
+  it('leaves an invalid file to the watcher under --watch', async () => {
+    const r = await cli('view', file('d.json', broken), '--watch');
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toMatch(/^stackmap view needs (Node 24 or later|a terminal)/);
+  });
+});
+
+describe.skipIf(!node24)('view', () => {
+  let view: ViewModule;
+  let createTestApp: typeof import('tui').createTestApp;
+  beforeAll(async () => {
+    view = await import('../src/view/index');
+    ({ createTestApp } = await import('tui'));
+  });
+  const snapshot = (name: string) => readFileSync(new URL(`./view/__snapshots__/${name}.txt`, import.meta.url), 'utf8');
+  const options = (overrides: Partial<ViewOptions>): ViewOptions => ({
+    watch: false,
+    print: false,
+    theme: 'dark',
+    stdin: process.stdin,
+    stdout: process.stdout,
+    env: {},
+    ...overrides,
+  });
+
+  /** A headless runner standing in for runApp: `exit` settles `done`, as quitting the real app does. */
+  function headless() {
+    let app: ReturnType<typeof createTestApp> | undefined;
+    let settle: (code: number) => void = () => {};
+    const done = new Promise<number>((resolve) => (settle = resolve));
+    const runner: ViewOptions['runner'] = (o) => {
+      app = createTestApp({ ...o, columns: 120, rows: 32 });
+      return { redraw: () => app!.frame.redraw(), exit: (code = 0) => settle(code), done: () => done };
+    };
+    const screen = () => app?.screen() ?? [];
+    const shows = (text: string) => vi.waitFor(() => expect(screen().join('\n')).toContain(text), { timeout: 8000, interval: 50 });
+    return { runner, screen, shows, press: (key: string) => app!.press(key) };
+  }
+
+  it('prints a diagram as text', async () => {
+    const r = await view.viewCommand(file('d.json', commerceApi), commerceApi, options({ print: true }));
+    expect(r).toEqual({ code: 0, stdout: snapshot('commerce-api'), stderr: '' });
+  });
+
+  it('prints through the CLI', async () => {
+    expect(await cli('view', file('d.json', commerceApi), '--print')).toEqual({ code: 0, stdout: snapshot('commerce-api'), stderr: '' });
+  });
+
+  it('refuses a lane kind', async () => {
+    const r = await cli('view', file('d.json', GALLERY['release-delivery']), '--print');
+    expect(r).toEqual({ code: 2, stdout: '', stderr: "stackmap view doesn't draw workflow diagrams yet. stackmap serve shows it in a browser.\n" });
+  });
+
+  it('shows the diagram, and quits with code 0', async () => {
+    const ui = headless();
+    const result = view.viewCommand(file('d.json', commerceApi), commerceApi, options({ runner: ui.runner }));
+    await ui.shows('Commerce API');
+    ui.press('q');
+    expect(await result).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('keeps the last good map when a watched file is deleted', async () => {
+    const ui = headless();
+    const f = file('d.json', commerceApi);
+    const result = view.viewCommand(f, null, options({ watch: true, runner: ui.runner }));
+    await ui.shows('Commerce API');
+    // The inspector lists the selected card's rows, which the map leaves out.
+    expect(ui.screen().join('\n')).not.toContain('Load balancing');
+    ui.press('tab');
+    await ui.shows('Load balancing');
+    // macOS can drop an event for a change right after the watch started.
+    await pause(300);
+    unlinkSync(f);
+    await ui.shows(`cannot read ${f}`.slice(0, 40));
+    expect(ui.screen()[0]).toContain('Commerce API');
+    expect(ui.screen().join('\n')).toContain('Load balancing');
+    ui.press('q');
+    expect(await result).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('opens on an invalid watched file with its first diagnostic in the footer', async () => {
+    const ui = headless();
+    const result = view.viewCommand(file('d.json', broken), null, options({ watch: true, runner: ui.runner }));
+    await ui.shows('refs/unknown-node');
+    expect(ui.screen().at(-1)).toMatch(/error {2}refs\/unknown-node {2}\/edges\/9\/to · Unknown node "nowhere"/);
+    ui.press('q');
+    expect(await result).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('names a lane kind in the footer under --watch', async () => {
+    const ui = headless();
+    const result = view.viewCommand(file('d.json', GALLERY['release-delivery']), null, options({ watch: true, runner: ui.runner }));
+    await ui.shows("doesn't draw workflow diagrams yet");
+    ui.press('q');
+    await result;
+  });
+});

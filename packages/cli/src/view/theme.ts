@@ -2,6 +2,7 @@ import { relativeLuminance, type ThemeName } from '@stackmap/core';
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
 export const THEME_CHOICES: readonly ThemeChoice[] = ['auto', 'dark', 'light'];
+export const isThemeChoice = (value: string): value is ThemeChoice => (THEME_CHOICES as readonly string[]).includes(value);
 
 interface Rgb { r: number; g: number; b: number }
 
