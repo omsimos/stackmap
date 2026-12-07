@@ -38,6 +38,7 @@ const sign = (command: string, text: string) => {
   return banner && text ? banner + text.replace(/^(?=.)/gm, '  ') : text;
 };
 const signed = (command: string, r: CommandResult): CommandResult => ({ ...r, stdout: sign(command, r.stdout) });
+const progress = (line: string) => process.stderr.write(`${line}\n`);
 
 export async function run(argv: string[], version: string): Promise<CommandResult> {
   const HELP = help(version);
@@ -86,7 +87,6 @@ export async function run(argv: string[], version: string): Promise<CommandResul
   }
   if (command === 'deliver') {
     const open = values.open ? openInBrowser : undefined;
-    const progress = (line: string) => process.stderr.write(`${line}\n`);
     return signed(command, await deliverCommand(file, { template, out: values.out, style, open, progress }));
   }
 
@@ -126,5 +126,5 @@ async function view(
   if (refused) return refused;
   // Loaded only now: tui needs Node 24, and its chunk stays out of validate, deliver and serve.
   const { viewCommand } = await import('./view/index');
-  return viewCommand(file, draft, { watch, print, theme: choice, stdin, stdout, env });
+  return viewCommand(file, draft, { watch, print, theme: choice, stdin, stdout, env, progress });
 }

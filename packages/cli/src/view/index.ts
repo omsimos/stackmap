@@ -1,7 +1,7 @@
 import { runApp, type Frame, type Key } from 'tui';
 import { isLaneKind, type DiagramDraft } from '@stackmap/core';
 import { layoutCells } from '@stackmap/layout';
-import { validateFile, type CommandResult } from '../commands';
+import { announceLayout, validateFile, type CommandResult } from '../commands';
 import { formatDiagnostic, summary } from '../format';
 import { undrawnKind } from '../view-gate';
 import { watchFile } from '../watch';
@@ -24,14 +24,17 @@ export interface ViewOptions {
   stdin: NodeJS.ReadStream;
   stdout: NodeJS.WriteStream;
   env: NodeJS.ProcessEnv;
+  /** a line to show the user now, before the terminal is taken */
+  progress?: (line: string) => void;
   /** tests pass createTestApp here; defaults to tui's runApp */
   runner?: (options: { view(frame: Frame): void; keys(key: Key): boolean; mouse: true }) => ViewRun;
 }
 
 const finished: CommandResult = { code: 0, stdout: '', stderr: '' };
 
-function layoutOf(draft: DiagramDraft | null) {
+function layoutOf(draft: DiagramDraft | null, progress?: (line: string) => void) {
   if (!draft) throw new Error('view needs a valid diagram unless it watches the file');
+  announceLayout(draft, progress);
   return layoutCells(draft, tuiMetrics);
 }
 
@@ -53,10 +56,10 @@ async function reload(file: string, app: ViewApp): Promise<string | null> {
 }
 
 export async function viewCommand(file: string, draft: DiagramDraft | null, options: ViewOptions): Promise<CommandResult> {
-  if (options.print) return { ...finished, stdout: rasterText(rasterize(await layoutOf(draft), paletteFor('dark'), NO_FOCUS, tuiMetrics)) };
+  if (options.print) return { ...finished, stdout: rasterText(rasterize(await layoutOf(draft, options.progress), paletteFor('dark'), NO_FOCUS, tuiMetrics)) };
 
   const { stdin, stdout, env } = options;
-  const first = options.watch ? null : await layoutOf(draft);
+  const first = options.watch ? null : await layoutOf(draft, options.progress);
   const theme = await resolveTheme(options.theme, { input: stdin, output: stdout, env });
   const runner = options.runner ?? ((o) => runApp({ ...o, input: stdin, output: stdout }));
 
