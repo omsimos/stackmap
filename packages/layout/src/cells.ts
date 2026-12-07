@@ -158,6 +158,9 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
   for (const e of draft.edges) {
     const pts = cellRoute(routes.get(e.id) ?? [], reversed.has(e.id), nodes[e.from]!, nodes[e.to]!);
     edges[e.id] = e.from === e.to && !drawable(pts) ? loopBeside(nodes[e.from]!) : pts;
+  }
+  taken.push(...lineMarks(Object.values(edges)));
+  for (const e of draft.edges) {
     const placed = e.label ? placeLabel(edges[e.id]!, e.label, metrics, taken) : null;
     if (placed) {
       labels[e.id] = placed;
@@ -246,15 +249,53 @@ function loopBeside(card: CellRect): CellPoint[] {
   return [{ x: right - 1, y: top }, { x: right - 1, y: top - 1 }, { x: right + 1, y: top - 1 }, { x: right + 1, y: middle }, { x: right, y: middle }];
 }
 
+/** Every cell a route passes through, from its point on the `from` card to its point on the `to` card. */
+export function routeCells(pts: CellPoint[]): CellPoint[] {
+  const cells = pts.slice(0, 1);
+  for (let i = 1; i < pts.length; i++) {
+    let { x, y } = pts[i - 1]!;
+    const to = pts[i]!;
+    while (x !== to.x || y !== to.y) {
+      if (x !== to.x) x += Math.sign(to.x - x);
+      else y += Math.sign(to.y - y);
+      cells.push({ x, y });
+    }
+  }
+  return cells;
+}
+
+const [UP, DOWN, LEFT, RIGHT, END] = [1, 2, 4, 8, 16];
+const towards = (p: CellPoint, q: CellPoint) => (q.x > p.x ? RIGHT : q.x < p.x ? LEFT : q.y > p.y ? DOWN : q.y < p.y ? UP : 0);
+
+/**
+ * The cells a label must leave uncovered, so every bend, join, crossing, end and arrowhead stays visible: all route
+ * cells but straight horizontal stretches, which a label may sit on.
+ */
+function lineMarks(routes: CellPoint[][]): CellRect[] {
+  const marks = new Map<string, { p: CellPoint; bits: number }>();
+  const mark = (p: CellPoint, bits: number) => {
+    const key = `${p.x},${p.y}`;
+    const m = marks.get(key) ?? marks.set(key, { p, bits: 0 }).get(key)!;
+    m.bits |= bits;
+  };
+  for (const pts of routes) {
+    const cells = routeCells(pts);
+    cells.forEach((p, i) => mark(p, (i > 0 ? towards(p, cells[i - 1]!) : END) | (i < cells.length - 1 ? towards(p, cells[i + 1]!) : END)));
+    if (cells.length > 1) mark(cells.at(-2)!, END);
+  }
+  return [...marks.values()].filter((m) => m.bits !== (LEFT | RIGHT)).map(({ p }) => ({ ...p, w: 1, h: 1 }));
+}
+
 /** The cells a label takes once drawn: its text with a space either side. */
 const pillOf = (l: CellLabel, metrics: TextMetrics): CellRect => ({ x: l.x - 1, y: l.y, w: metrics.width(l.text) + 2, h: 1 });
 
 /**
  * Where a label may sit, best first: inline on a horizontal run (longest first, centred, keeping LABEL_MARGIN cells of
- * line each side), then just right of a vertical run (longest first, on rows from its middle out). `lo`–`hi` bound the
- * text's columns; `at` is where it would rather start.
+ * line each side), then just right of a vertical run (longest first, on rows from its middle out), then just left of
+ * one. `lo`–`hi` bound the text's columns; `at` is where it would rather start. Beside a run, `anchor` names the bound
+ * the text must touch, or it reads as another edge's.
  */
-interface Slot { y: number; lo: number; hi: number; at: number; inline: boolean }
+interface Slot { y: number; lo: number; hi: number; at: number; anchor?: 'lo' | 'hi' }
 
 function labelSlots(pts: CellPoint[], width: number): Slot[] {
   const runs = pts.slice(0, -1).map((a, i) => ({ a, b: pts[i + 1]!, len: Math.abs(pts[i + 1]!.x - a.x) + Math.abs(pts[i + 1]!.y - a.y) }));
@@ -262,15 +303,17 @@ function labelSlots(pts: CellPoint[], width: number): Slot[] {
   const inline = longestFirst(true).map((r) => {
     const x0 = Math.min(r.a.x, r.b.x);
     const fits = Math.min(width, r.len - 2 * LABEL_MARGIN);
-    return { y: r.a.y, lo: x0 + LABEL_MARGIN, hi: x0 + r.len - LABEL_MARGIN - 1, at: x0 + Math.floor((r.len - fits) / 2), inline: true };
+    return { y: r.a.y, lo: x0 + LABEL_MARGIN, hi: x0 + r.len - LABEL_MARGIN - 1, at: x0 + Math.floor((r.len - fits) / 2) };
   });
-  const beside = longestFirst(false).flatMap((r) => {
+  const besideRows = longestFirst(false).map((r) => {
     const [top, bottom] = [Math.min(r.a.y, r.b.y), Math.max(r.a.y, r.b.y)];
     const mid = Math.round((top + bottom) / 2);
     const rows = Array.from({ length: bottom - top + 1 }, (_, i) => top + i).sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid) || p - q);
-    return rows.map((y) => ({ y, lo: r.a.x + 2, hi: Infinity, at: r.a.x + 2, inline: false }));
+    return { x: r.a.x, rows };
   });
-  return [...inline, ...beside];
+  const right = besideRows.flatMap(({ x, rows }) => rows.map((y): Slot => ({ y, lo: x + 2, hi: Infinity, at: x + 2, anchor: 'lo' })));
+  const left = besideRows.flatMap(({ x, rows }) => rows.map((y): Slot => ({ y, lo: 1, hi: x - 2, at: x - 2, anchor: 'hi' })));
+  return [...inline, ...right, ...left];
 }
 
 /** The column ranges in a slot the text can take without its pill touching anything taken. */
@@ -287,8 +330,7 @@ function openSpans(slot: Slot, taken: CellRect[]): [number, number][] {
     if (from > slot.hi) break;
   }
   if (from <= slot.hi) spans.push([from, slot.hi]);
-  // Beside a vertical run the label must start right at the run, or it reads as another edge's.
-  return spans.filter(([a, b]) => b >= a && (slot.inline || a === slot.lo));
+  return spans.filter(([a, b]) => b >= a && (slot.anchor === 'lo' ? a === slot.lo : slot.anchor === 'hi' ? b === slot.hi : true));
 }
 
 /**

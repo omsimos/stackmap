@@ -2,7 +2,7 @@
  Sources                                  Ingest                              Process                                Store                                                                            Consume
      ╭─ client ────╮                                                           ╭─ queue ──────╮                      ╭─ database ───────╮                      ╭─ database ────╮                      ╭─ service ───╮
      │ Web app     │                      ╭─ gateway ──╮                       │ Event stream │                      │ Warehouse        │                      │ Feature store │                      │ ML model    │
-     │ Browser SDK ├──── clickstream ────▶│ Edge API   ├── accepted events ───▶│ Kafka topic  ├─ normalized facts ──▶│ Analytics tables ├─ daily aggregates ┄┄▶│ Daily batch   ├┄┄ feature vectors ┄┄▶│ Ranking job │
+     │ Browser SDK ├──── clickstream ────▶│ Edge API   ├── accepted events ───▶│ Kafka topic  ├─ normalized facts ──▶│ Analytics tables ├─┬ daily aggregates ┄▶│ Daily batch   ├┄┄ feature vectors ┄┄▶│ Ranking job │
      ╰─────────────╯ ╭─── app events ────▶│ Collector  ├─╮                     ╰──────────────╯                      ╰──────────────────╯ │                    ╰───────────────╯                      ╰─────────────╯
                      │                    ╰────────────╯ │                                                                                │
                      │                                   │                                                                                │
