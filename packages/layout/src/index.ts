@@ -1,12 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { Worker as Thread } from 'node:worker_threads';
-import ElkApi from 'elkjs/lib/elk-api.js';
-import ElkBundled from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
-import { cardSize, isLaneKind, LARGE_DIAGRAM, measureText, round, usesCompactCards, type DiagramDraft, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
-import { runChild, threadPort } from './elk-io';
+import { cardSize, isLaneKind, measureText, round, usesCompactCards, type DiagramDraft, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
+import { createElk } from './elk';
+import { isLarge, reversedEdges, stagePartitions } from './graph';
 import { boundsWithLabels, placeLabels } from './labels';
 import { layoutLanes } from './lanes';
 import { simplify } from './route';
@@ -14,6 +9,7 @@ import { layoutSequence } from './sequence';
 
 export { layoutLanes } from './lanes';
 export { layoutSequence } from './sequence';
+export { isLarge, reversedEdges } from './graph';
 
 /** Vertical space reserved at the top of a group for its label. */
 export const GROUP_LABEL_BAND = 48;
@@ -24,108 +20,11 @@ const COMPACT_GAP = { right: 72, max: 168 } as const;
 /** Widest layer gap a full-card layout grows to so its labels fit. */
 const FULL_GAP_MAX = 280;
 const GROUP_LAYER_GAP = 80;
-/** Past LARGE_DIAGRAM nodes, or this many edges, a layout takes ELK's cheaper settings and isn't redone, to fix an edge
- * against the flow or make room for labels: each ELK run grows roughly with the square of the graph, and a diagram
- * that size is read zoomed in anyway. */
-const LARGE_EDGES = 3 * LARGE_DIAGRAM;
-/**
- * A diagram the layout treats as large: the CLI says so before laying one out, since it can still take a while.
- * Never a lane or sequence kind: those have their own layouts, which take a second at their largest.
- */
-export const isLarge = (draft: DiagramDraft) =>
-  !isLaneKind(draft.kind) && draft.kind !== 'sequence' && (draft.nodes.length > LARGE_DIAGRAM || draft.edges.length > LARGE_EDGES);
 const LAYER_GAP = 'elk.layered.spacing.nodeNodeBetweenLayers';
 const EDGE_RUN = 'elk.layered.spacing.edgeNodeBetweenLayers';
 const GROUP_PREFIX = 'group:';
 /** A group title's width from its frame's left edge, as the viewer draws it: 12.5px medium, 20px in, a shield on a trust boundary. */
 const titleWidth = (g: DiagramGroup) => 20 + (g.tone === 'security' ? 19 : 0) + Math.ceil(measureText(g.label, 'sans500', 12.5)) + 8;
-
-/** ELK recurses along each connected run of the graph: a few hundred connected nodes overflow Node's ~1 MB stack. */
-const ELK_STACK_MB = 256;
-
-// A thread for Node: without a global `self`, elkjs's worker script exports its in-process worker, bridged to the port.
-const NODE_THREAD = `
-const { parentPort, workerData } = require('node:worker_threads');
-const elk = new (require(workerData).Worker)();
-elk.onmessage = ({ data }) => {
-  try {
-    parentPort.postMessage(data);
-  } catch {
-    // A GWT exception doesn't survive the structured clone.
-    parentPort.postMessage({ id: data.id, error: { message: String((data.error && data.error.message) || data.error) } });
-  }
-};
-parentPort.on('message', (msg) => elk.postMessage(msg));
-`;
-
-function threadElk(workerUrl: string): { elk: InstanceType<typeof ElkBundled>; dispose: () => void } {
-  const thread = new Thread(NODE_THREAD, { eval: true, workerData: workerUrl, resourceLimits: { stackSizeMb: ELK_STACK_MB } });
-  const port = threadPort(thread);
-  const elk = new ElkApi({ workerFactory: () => port as never });
-  return { elk, dispose: () => elk.terminateWorker() };
-}
-
-/**
- * ELK in-process where a global `self` exists: its worker script, run with `self` hidden, exports the in-process worker
- * instead of taking over `self.onmessage`. Bun's large-graph host on Windows, where the child process (a POSIX shell with ulimit) isn't available.
- */
-function mainThreadElk(workerUrl: string): InstanceType<typeof ElkBundled> {
-  const mod: { exports: { Worker?: new () => unknown } } = { exports: {} };
-  new Function('self', 'module', 'exports', readFileSync(workerUrl, 'utf8'))(undefined, mod, mod.exports);
-  return new ElkApi({ workerFactory: () => new mod.exports.Worker!() as never });
-}
-
-/** Bun's stack is fixed at startup by the OS limit and a JavaScriptCore option, and its workers ignore stack limits. */
-const BUN_STACK_KB = 512 * 1024;
-const BUN_CHILD = `
-const { readFileSync } = require('node:fs');
-const [workerUrl, apiUrl] = process.argv.slice(1);
-const mod = { exports: {} };
-new Function('self', 'module', 'exports', readFileSync(workerUrl, 'utf8'))(undefined, mod, mod.exports);
-const elk = new (require(apiUrl))({ workerFactory: () => new mod.exports.Worker() });
-let input = '';
-process.stdin.on('data', (c) => (input += c)).on('end', () =>
-  elk.layout(JSON.parse(input)).then(
-    (out) => process.stdout.write(JSON.stringify(out)),
-    (e) => {
-      process.stderr.write(String((e && e.message) || e));
-      process.exit(1);
-    },
-  ),
-);
-`;
-
-/** For Bun's large graphs: ELK in a child Bun started with room for its recursion (the densest need ~100 MB). */
-function childElk(workerUrl: string): { elk: InstanceType<typeof ElkBundled>; dispose: () => void } {
-  const apiUrl = createRequire(import.meta.url).resolve('elkjs/lib/elk-api.js');
-  // The option only when the limit rose: telling JavaScriptCore the stack is bigger than it is crashes instead of throwing.
-  const script = `if ulimit -s ${BUN_STACK_KB} 2>/dev/null; then export BUN_JSC_maxPerThreadStackUsage=${BUN_STACK_KB * 1024}; fi; exec "$0" -e "$1" "$2" "$3"`;
-  const live = new Set<ChildProcess>();
-  const layout = (graph: ElkNode) => {
-    const child = spawn('/bin/sh', ['-c', script, process.execPath, BUN_CHILD, workerUrl, apiUrl]);
-    live.add(child);
-    child.once('close', () => live.delete(child));
-    return runChild<ElkNode>(child, JSON.stringify(graph));
-  };
-  // A layout that threw elsewhere leaves its child running: kill it with the rest.
-  return { elk: { layout } as never, dispose: () => live.forEach((c) => c.kill()) };
-}
-
-// elkjs's bundled build treats any runtime with a global `self` and no `document` as a web worker
-// (Bun, Deno), hijacks `self.onmessage` and never exports its in-process worker. Give those runtimes
-// a real Worker instead (a roomier child process for a large graph, above). Node keeps the in-process one, except for a large graph: that gets a thread with room for
-// ELK's recursion (starting one costs more than laying out a small graph).
-function createElk(large: boolean): { elk: InstanceType<typeof ElkBundled>; dispose: () => void } {
-  const g = globalThis as { self?: unknown; document?: unknown; Worker?: unknown };
-  const node = g.self === undefined && g.document === undefined;
-  if (node ? !large : g.document !== undefined || g.Worker === undefined) return { elk: new ElkBundled(), dispose: () => {} };
-  const workerUrl = createRequire(import.meta.url).resolve('elkjs/lib/elk-worker.min.js');
-  if (node) return threadElk(workerUrl);
-  if (large) return process.platform === 'win32' ? { elk: mainThreadElk(workerUrl), dispose: () => {} } : childElk(workerUrl);
-  const elk = new ElkApi({ workerUrl });
-  // A real Worker keeps the process alive until terminated; the in-process one has no terminate().
-  return { elk, dispose: () => elk.terminateWorker() };
-}
 
 const rootOptions = (direction: Direction, compact: boolean, large: boolean): Record<string, string> => ({
   'elk.algorithm': 'layered',
@@ -196,46 +95,6 @@ function leastAlong(draft: DiagramDraft, direction: Direction, variant: 'compact
     }
   }
   return longest + 80;
-}
-
-/**
- * Edges laid out against their drawn direction: every reply (`return`), then whatever still closes a cycle, found by
- * a depth-first walk from the entry points in draft order. ELK would otherwise break cycles itself and may pick the
- * entry call, pushing the caller below what it calls and sending that call round the whole diagram.
- */
-export function reversedEdges(draft: DiagramDraft): Set<string> {
-  const reversed = new Set(draft.edges.filter((e) => e.kind === 'return').map((e) => e.id));
-  const out = new Map<string, { id: string; to: string }[]>(draft.nodes.map((n) => [n.id, []]));
-  const fed = new Set<string>();
-  for (const e of draft.edges) {
-    if (e.from === e.to) continue;
-    const [a, b] = reversed.has(e.id) ? [e.to, e.from] : [e.from, e.to];
-    out.get(a)?.push({ id: e.id, to: b });
-    fed.add(b);
-  }
-  const state = new Map<string, 'open' | 'done'>();
-  const visit = (start: string) => {
-    const stack: { id: string; next: number }[] = [{ id: start, next: 0 }];
-    state.set(start, 'open');
-    while (stack.length) {
-      const top = stack.at(-1)!;
-      const edge = out.get(top.id)![top.next++];
-      if (!edge) {
-        state.set(top.id, 'done');
-        stack.pop();
-      } else if (state.get(edge.to) === 'open') {
-        // Points back at a node on the current path: flipping it (twice for a reply) keeps the flow acyclic.
-        if (reversed.has(edge.id)) reversed.delete(edge.id);
-        else reversed.add(edge.id);
-      } else if (!state.has(edge.to)) {
-        state.set(edge.to, 'open');
-        stack.push({ id: edge.to, next: 0 });
-      }
-    }
-  };
-  for (const n of draft.nodes) if (!fed.has(n.id) && !state.has(n.id)) visit(n.id);
-  for (const n of draft.nodes) if (!state.has(n.id)) visit(n.id);
-  return reversed;
 }
 
 /**
@@ -534,28 +393,6 @@ function straightenSteps(draft: DiagramDraft, nodes: Record<string, Rect>, edges
       break;
     }
   }
-}
-
-/** Partition per node: its phase, or for an unphased node the phase of its first placed predecessor (else 0). */
-function stagePartitions(draft: DiagramDraft): Map<string, number> {
-  const part = new Map<string, number>();
-  draft.phases!.forEach((p, i) => p.nodes?.forEach((n) => part.has(n) || part.set(n, i)));
-  for (let pass = 0; pass < draft.nodes.length; pass++) {
-    let changed = false;
-    for (const e of draft.edges) {
-      if (part.has(e.from) && !part.has(e.to)) {
-        part.set(e.to, part.get(e.from)!);
-        changed = true;
-      }
-    }
-    if (!changed) break;
-  }
-  // Partitions only order the top level; grouped nodes are left to the group's own layout. (ELK ignores a partition
-  // set on a group or inside one, so a group can't be held to a stage.)
-  const grouped = new Set(draft.nodes.filter((n) => n.group !== undefined).map((n) => n.id));
-  for (const n of draft.nodes) if (!part.has(n.id)) part.set(n.id, 0);
-  for (const id of grouped) part.delete(id);
-  return part;
 }
 
 /** Each group's cards, those of the groups nested in it included. */
