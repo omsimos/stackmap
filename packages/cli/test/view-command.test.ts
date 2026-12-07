@@ -110,6 +110,16 @@ describe.skipIf(!node24)('view', () => {
     return { runner, screen, shows, press: (key: string) => app!.press(key) };
   }
 
+  /** Saves `content` over `f` until the screen shows `text`: macOS can drop an event for a change right after the watch started. */
+  async function saveUntilShown(ui: ReturnType<typeof headless>, f: string, content: unknown, text: string) {
+    const deadline = Date.now() + 8000;
+    while (!ui.screen().join('\n').includes(text)) {
+      if (Date.now() > deadline) throw new Error(`no "${text}" on screen after 8 s of saves`);
+      writeFileSync(f, JSON.stringify(content));
+      await pause(250);
+    }
+  }
+
   it('prints a diagram as text', async () => {
     const r = await view.viewCommand(file('d.json', commerceApi), commerceApi, options({ print: true }));
     expect(r).toEqual({ code: 0, stdout: snapshot('commerce-api'), stderr: '' });
@@ -144,15 +154,14 @@ describe.skipIf(!node24)('view', () => {
     const f = file('d.json', commerceApi);
     const result = view.viewCommand(f, null, options({ watch: true, runner: ui.runner }));
     await ui.shows('Commerce API');
+    await saveUntilShown(ui, f, { ...commerceApi, title: 'Retitled API' }, 'Retitled API');
     // The inspector lists the selected card's rows, which the map leaves out.
     expect(ui.screen().join('\n')).not.toContain('Load balancing');
     ui.press('tab');
     await ui.shows('Load balancing');
-    // macOS can drop an event for a change right after the watch started.
-    await pause(300);
     unlinkSync(f);
     await ui.shows(`cannot read ${f}`.slice(0, 40));
-    expect(ui.screen()[0]).toContain('Commerce API');
+    expect(ui.screen()[0]).toContain('Retitled API');
     expect(ui.screen().join('\n')).toContain('Load balancing');
     ui.press('q');
     expect(await result).toEqual({ code: 0, stdout: '', stderr: '' });
