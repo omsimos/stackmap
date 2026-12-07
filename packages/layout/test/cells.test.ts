@@ -1,0 +1,194 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { DiagramDraft, DiagramEdge, DiagramNode, NodeType } from '@stackmap/core';
+import { GALLERY } from '@stackmap/core/gallery';
+import { commerceApi, groupedPlatform } from '@stackmap/core/samples';
+import { cardCells, layoutCells, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '../src/index';
+
+const ascii: TextMetrics = {
+  width: (s) => [...s].length,
+  truncate: (s, n) => ([...s].length <= n ? s : [...s].slice(0, Math.max(0, n - 1)).join('') + '…'),
+};
+
+const node = (type: NodeType, card: DiagramNode['card'], extra: Partial<DiagramNode> = {}): DiagramNode => ({ id: card.title, type, card, ...extra });
+const svc = (id: string, extra: Partial<DiagramNode> = {}): DiagramNode => ({ id, type: 'service', card: { title: id }, ...extra });
+const edge = (id: string, from: string, to: string, extra: Partial<DiagramEdge> = {}): DiagramEdge => ({ id, from, to, ...extra });
+const draft = (d: Partial<DiagramDraft>): DiagramDraft => ({ kind: 'architecture', title: 't', nodes: [], edges: [], ...d });
+
+const intersects = (a: CellRect, b: CellRect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const right = (r: CellRect) => r.x + r.w - 1;
+const bottom = (r: CellRect) => r.y + r.h - 1;
+const onBorder = (p: CellPoint, r: CellRect) =>
+  ((p.x === r.x || p.x === right(r)) && p.y >= r.y && p.y <= bottom(r)) || ((p.y === r.y || p.y === bottom(r)) && p.x >= r.x && p.x <= right(r));
+const onCorner = (p: CellPoint, r: CellRect) => (p.x === r.x || p.x === right(r)) && (p.y === r.y || p.y === bottom(r));
+
+function expectEndsOnSides({ draft: d, nodes, edges }: CellLayout) {
+  for (const e of d.edges) {
+    const pts = edges[e.id]!;
+    expect(pts.length, e.id).toBeGreaterThanOrEqual(2);
+    for (const [p, card] of [[pts[0]!, nodes[e.from]!], [pts.at(-1)!, nodes[e.to]!]] as const) {
+      expect(onBorder(p, card), `${e.id} at ${JSON.stringify(p)} on ${JSON.stringify(card)}`).toBe(true);
+      expect(onCorner(p, card), `${e.id} at ${JSON.stringify(p)} on a corner of ${JSON.stringify(card)}`).toBe(false);
+    }
+  }
+}
+
+function expectOrthogonal({ edges }: CellLayout) {
+  for (const [id, pts] of Object.entries(edges)) {
+    for (const [i, p] of pts.slice(1).entries()) expect(p.x === pts[i]!.x || p.y === pts[i]!.y, `${id} ${JSON.stringify(pts)}`).toBe(true);
+  }
+}
+
+function expectLabelsOffCards({ nodes, labels }: CellLayout) {
+  for (const [id, l] of Object.entries(labels)) {
+    const pill = { x: l.x - 1, y: l.y, w: ascii.width(l.text) + 2, h: 1 };
+    for (const [n, c] of Object.entries(nodes)) expect(intersects(pill, c), `label ${id} over ${n}`).toBe(false);
+  }
+}
+
+const graphSamples: [string, DiagramDraft][] = [
+  ['commerceApi', commerceApi],
+  ['groupedPlatform', groupedPlatform],
+  ...Object.entries(GALLERY).filter(([, d]) => d.kind === 'architecture' || d.kind === 'dataflow'),
+];
+
+describe.each(graphSamples)('%s', (_name, d) => {
+  let laid: CellLayout;
+  beforeAll(async () => {
+    laid = await layoutCells(d, ascii);
+  });
+
+  it('places every card without overlap', () => {
+    const { nodes } = laid;
+    const ids = d.nodes.map((n) => n.id);
+    expect(Object.keys(nodes).sort()).toEqual([...ids].sort());
+    for (const [i, a] of ids.entries()) for (const b of ids.slice(i + 1)) expect(intersects(nodes[a]!, nodes[b]!), `${a} × ${b}`).toBe(false);
+  });
+
+  it('starts and ends every edge on a card border, never a corner', () => expectEndsOnSides(laid));
+
+  it('routes every edge orthogonally', () => expectOrthogonal(laid));
+
+  it('keeps every card inside its group frame', () => {
+    const { nodes, groups } = laid;
+    for (const n of d.nodes) {
+      if (!n.group) continue;
+      const [c, g] = [nodes[n.id]!, groups[n.group]!];
+      expect(c.x > g.x && right(c) < right(g) && c.y > g.y && bottom(c) < bottom(g), `${n.id} in ${n.group}`).toBe(true);
+    }
+  });
+
+  it('keeps every label off every card', () => expectLabelsOffCards(laid));
+
+  it('gives the same layout twice', async () => expect(await layoutCells(d, ascii)).toEqual(laid));
+});
+
+it('sizes a card from its text', () => {
+  expect(cardCells(node('database', { title: 'Orders', subtitle: 'PostgreSQL cluster' }), ascii)).toEqual({ w: 22, h: 4 });
+  expect(cardCells(node('service', { title: 'API' }), ascii)).toEqual({ w: 14, h: 3 });
+  expect(cardCells(node('service', { title: 'x'.repeat(40) }), ascii).w).toBe(30);
+});
+
+it('widens the layer gap for the widest label (RIGHT)', async () => {
+  const { nodes } = await layoutCells(draft({ direction: 'RIGHT', nodes: [svc('a'), svc('b')], edges: [edge('e', 'a', 'b', { label: 'x'.repeat(20) })] }), ascii);
+  expect(nodes.b!.x - (nodes.a!.x + nodes.a!.w)).toBeGreaterThanOrEqual(26);
+});
+
+it('draws a return edge from its own source', async () => {
+  const { nodes, edges } = await layoutCells(draft({ nodes: [svc('a'), svc('b')], edges: [edge('call', 'a', 'b'), edge('ret', 'b', 'a', { kind: 'return' })] }), ascii);
+  expect(onBorder(edges.ret![0]!, nodes.b!)).toBe(true);
+  expect(onBorder(edges.ret!.at(-1)!, nodes.a!)).toBe(true);
+});
+
+it('orders phases left to right and titles them above', async () => {
+  const { nodes, stages } = await layoutCells(
+    draft({
+      nodes: [svc('b'), svc('a')],
+      edges: [edge('e', 'a', 'b')],
+      phases: [
+        { id: 'p1', label: 'Ingest', nodes: ['a'] },
+        { id: 'p2', label: 'Serve', nodes: ['b'] },
+      ],
+    }),
+    ascii,
+  );
+  expect(nodes.b!.x).toBeGreaterThan(nodes.a!.x + nodes.a!.w);
+  expect(stages.p1!.y).toBeLessThan(nodes.a!.y);
+  expect(stages.p1!.text).toBe('Ingest');
+});
+
+it('titles phases beside their first row (DOWN)', async () => {
+  const { nodes, stages } = await layoutCells(
+    draft({
+      direction: 'DOWN',
+      nodes: [svc('a'), svc('b')],
+      edges: [edge('e', 'a', 'b')],
+      phases: [
+        { id: 'p1', label: 'Ingest', nodes: ['a'] },
+        { id: 'p2', label: 'Serve', nodes: ['b'] },
+        { id: 'p3', label: 'Empty', nodes: [] },
+      ],
+    }),
+    ascii,
+  );
+  expect(nodes.b!.y).toBeGreaterThan(nodes.a!.y + nodes.a!.h);
+  expect(stages.p1).toEqual({ x: 2, y: nodes.a!.y, text: 'Ingest' });
+  expect(stages.p2).toEqual({ x: 2, y: nodes.b!.y, text: 'Serve' });
+  expect(stages.p3).toBeUndefined();
+  expect(nodes.a!.x).toBeGreaterThanOrEqual(2 + 'Ingest'.length + 2);
+});
+
+it('lays out one node with no edges', async () => {
+  const out = await layoutCells(draft({ nodes: [svc('solo')] }), ascii);
+  expect(out.nodes.solo).toMatchObject({ w: 14, h: 3 });
+  expect(out.edges).toEqual({});
+  expect(out.stages).toEqual({});
+  expect(out.width).toBeGreaterThanOrEqual(out.nodes.solo!.x + out.nodes.solo!.w);
+  expect(out.height).toBeGreaterThanOrEqual(out.nodes.solo!.y + out.nodes.solo!.h);
+});
+
+it('lays out a self-edge and an edge into a group from outside', async () => {
+  const { edges } = await layoutCells(
+    draft({
+      groups: [{ id: 'g', label: 'Group' }],
+      nodes: [svc('a'), svc('b', { group: 'g' })],
+      edges: [edge('loop', 'a', 'a', { label: 'retry' }), edge('in', 'a', 'b')],
+    }),
+    ascii,
+  );
+  expect(edges.loop!.length).toBeGreaterThanOrEqual(2);
+  expect(edges.in!.length).toBeGreaterThanOrEqual(2);
+});
+
+it('loops a self-edge over the top of a short card, top-down too', async () => {
+  for (const direction of ['RIGHT', 'DOWN'] as const) {
+    const out = await layoutCells(draft({ direction, nodes: [svc('a'), svc('b')], edges: [edge('loop', 'a', 'a', { label: 'retry later' }), edge('next', 'a', 'b')] }), ascii);
+    const [first, last] = [out.edges.loop![0]!, out.edges.loop!.at(-1)!];
+    expect(first, direction).not.toEqual(last);
+    expect([first.y, last.y], direction).toEqual([out.nodes.a!.y, out.nodes.a!.y]);
+    expect(out.labels.loop?.text, direction).toBe('retry later');
+    expectEndsOnSides(out);
+    expectLabelsOffCards(out);
+  }
+});
+
+it('jogs a straight run between cards whose sides share no middle row', async () => {
+  const out = await layoutCells(
+    draft({
+      nodes: [svc('n0', { card: { title: 'x', subtitle: 's' } }), svc('n1'), svc('n2'), svc('n3', { card: { title: 'x', subtitle: 's' } })],
+      edges: [edge('e0', 'n2', 'n0'), edge('e1', 'n3', 'n1'), edge('e2', 'n1', 'n2'), edge('e5', 'n2', 'n1')],
+      phases: [
+        { id: 'p1', label: 'One', nodes: ['n0'] },
+        { id: 'p2', label: 'Two', nodes: ['n1'] },
+      ],
+    }),
+    ascii,
+  );
+  expectEndsOnSides(out);
+  expectOrthogonal(out);
+});
+
+it('refuses lane kinds', async () => {
+  const wf = draft({ nodes: [svc('a')] });
+  await expect(layoutCells({ ...wf, kind: 'workflow' }, ascii)).rejects.toThrow('workflow diagrams are not supported');
+  await expect(layoutCells({ ...wf, kind: 'lifecycle' }, ascii)).rejects.toThrow('lifecycle diagrams are not supported');
+});

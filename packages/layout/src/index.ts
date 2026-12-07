@@ -10,6 +10,7 @@ import { layoutSequence } from './sequence';
 export { layoutLanes } from './lanes';
 export { layoutSequence } from './sequence';
 export { isLarge, reversedEdges } from './graph';
+export * from './cells';
 
 /** Vertical space reserved at the top of a group for its label. */
 export const GROUP_LABEL_BAND = 48;
