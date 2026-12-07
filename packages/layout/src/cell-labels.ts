@@ -29,7 +29,7 @@ const towards = (p: CellPoint, q: CellPoint) => (q.x > p.x ? RIGHT : q.x < p.x ?
  * The cells a label must leave uncovered, so every bend, join, crossing, end and arrowhead stays visible: all route
  * cells but straight horizontal stretches, which a label may sit on.
  */
-export function lineMarks(routes: CellPoint[][]): CellRect[] {
+export function lineMarks(routes: CellPoint[][]): Taken {
   const marks = new Map<string, { p: CellPoint; bits: number }>();
   const mark = (p: CellPoint, bits: number) => {
     const key = `${p.x},${p.y}`;
@@ -41,7 +41,33 @@ export function lineMarks(routes: CellPoint[][]): CellRect[] {
     cells.forEach((p, i) => mark(p, (i > 0 ? towards(p, cells[i - 1]!) : END) | (i < cells.length - 1 ? towards(p, cells[i + 1]!) : END)));
     if (cells.length > 1) mark(cells.at(-2)!, END);
   }
-  return [...marks.values()].filter((m) => m.bits !== (LEFT | RIGHT)).map(({ p }) => ({ ...p, w: 1, h: 1 }));
+  const taken = new Taken();
+  for (const { p, bits } of marks.values()) if (bits !== (LEFT | RIGHT)) taken.add({ ...p, w: 1, h: 1 });
+  return taken;
+}
+
+/** The rects no label may touch, kept by row: a slot reads only its own row, which matters at thousands of marks. */
+export class Taken {
+  private readonly rows = new Map<number, { blocked: [number, number][]; sorted: boolean }>();
+
+  add(r: CellRect): void {
+    for (let y = r.y; y < r.y + r.h; y++) {
+      const row = this.rows.get(y) ?? this.rows.set(y, { blocked: [], sorted: true }).get(y)!;
+      row.blocked.push([r.x - 1, r.x + r.w]);
+      row.sorted = false;
+    }
+  }
+
+  /** The text columns on row `y` that would bring a pill against a rect, as ranges sorted by start. */
+  blockedOn(y: number): readonly [number, number][] {
+    const row = this.rows.get(y);
+    if (!row) return [];
+    if (!row.sorted) {
+      row.blocked.sort((p, q) => p[0] - q[0]);
+      row.sorted = true;
+    }
+    return row.blocked;
+  }
 }
 
 /** The cells a label takes once drawn: its text with a space either side. */
@@ -75,14 +101,10 @@ function labelSlots(pts: CellPoint[], width: number): Slot[] {
 }
 
 /** The column ranges in a slot the text can take without its pill touching anything taken. */
-function openSpans(slot: Slot, taken: CellRect[]): [number, number][] {
-  const blocked = taken
-    .filter((r) => slot.y >= r.y && slot.y < r.y + r.h)
-    .map((r): [number, number] => [r.x - 1, r.x + r.w])
-    .sort((p, q) => p[0] - q[0]);
+function openSpans(slot: Slot, taken: Taken): [number, number][] {
   const spans: [number, number][] = [];
   let from = slot.lo;
-  for (const [a, b] of blocked) {
+  for (const [a, b] of taken.blockedOn(slot.y)) {
     if (a > from) spans.push([from, Math.min(a - 1, slot.hi)]);
     from = Math.max(from, b + 1);
     if (from > slot.hi) break;
@@ -95,7 +117,7 @@ function openSpans(slot: Slot, taken: CellRect[]): [number, number][] {
  * The first slot with room for the whole label; failing that, the slot with the most room, the label truncated to it.
  * Null when even the cut label would keep fewer than LABEL_MIN_KEPT columns of text.
  */
-export function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, taken: CellRect[]): CellLabel | null {
+export function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, taken: Taken): CellLabel | null {
   const width = metrics.width(label);
   const slots = labelSlots(pts, width);
   const start = (slot: Slot, [a, b]: [number, number], columns: number) => Math.min(Math.max(slot.at, a), b - columns + 1);
@@ -103,16 +125,19 @@ export function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics
     const text = columns >= width ? label : metrics.truncate(label, columns);
     return { x: start(slot, span, metrics.width(text)), y: slot.y, text };
   };
+  const open: [number, number][][] = [];
   for (const slot of slots) {
+    const spans = openSpans(slot, taken);
+    open.push(spans);
     const off = (span: [number, number]) => Math.abs(start(slot, span, width) - slot.at);
-    const nearest = openSpans(slot, taken)
+    const nearest = spans
       .filter(([a, b]) => b - a + 1 >= width)
       .sort((p, q) => off(p) - off(q))[0];
     if (nearest) return put(slot, nearest, width);
   }
   let best: { slot: Slot; span: [number, number]; room: number } | null = null;
-  for (const slot of slots) {
-    for (const span of openSpans(slot, taken)) {
+  for (const [i, slot] of slots.entries()) {
+    for (const span of open[i]!) {
       const room = span[1] - span[0] + 1;
       if (!best || room > best.room) best = { slot, span, room };
     }

@@ -12,6 +12,16 @@ export const isLarge = (draft: DiagramDraft) =>
   !isLaneKind(draft.kind) && draft.kind !== 'sequence' && (draft.nodes.length > LARGE_DIAGRAM || draft.edges.length > LARGE_EDGES);
 
 /**
+ * ELK's cheaper settings for a large diagram. Keeping draft order costs ELK more than everything else together (60s
+ * against 2s for 200 flat nodes), and so do its extra crossing sweeps; a diagram that size is read zoomed in.
+ */
+export const LARGE_LAYOUT: Record<string, string> = {
+  'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+  'elk.layered.considerModelOrder.strategy': 'NONE',
+  'elk.layered.thoroughness': '1',
+};
+
+/**
  * Edges laid out against their drawn direction: every reply (`return`), then whatever still closes a cycle, found by
  * a depth-first walk from the entry points in draft order. ELK would otherwise break cycles itself and may pick the
  * entry call, pushing the caller below what it calls and sending that call round the whole diagram.

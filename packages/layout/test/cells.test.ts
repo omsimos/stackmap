@@ -329,3 +329,19 @@ it('refuses lane kinds', async () => {
   await expect(layoutCells({ ...wf, kind: 'workflow' }, ascii)).rejects.toThrow('workflow diagrams are not supported');
   await expect(layoutCells({ ...wf, kind: 'lifecycle' }, ascii)).rejects.toThrow('lifecycle diagrams are not supported');
 });
+
+it('lays out 400 nodes and 1000 labelled edges', async () => {
+  // Enough line marks to overflow the stack spread into one call, and minutes of ELK with the small-diagram settings.
+  let seed = 7;
+  const rand = (n: number) => Math.floor((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648 * n);
+  const types: NodeType[] = ['service', 'database', 'queue', 'client', 'external'];
+  const nodes = Array.from({ length: 400 }, (_, i) => node(types[i % types.length]!, { title: `Node number ${i}`, subtitle: i % 2 ? `sub ${i}` : undefined }, { id: `n${i}` }));
+  const edges = Array.from({ length: 1000 }, (_, i) => {
+    const a = rand(400);
+    const b = rand(400);
+    return edge(`e${i}`, `n${a}`, `n${b === a ? (a + 1) % 400 : b}`, { label: `call ${i} label` });
+  });
+  const out = await layoutCells(draft({ nodes, edges }), ascii);
+  for (const e of edges) expect(out.edges[e.id]!.length, e.id).toBeGreaterThanOrEqual(2);
+  expectLabelsApart(out);
+}, 60_000);
