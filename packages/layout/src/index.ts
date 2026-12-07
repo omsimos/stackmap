@@ -1,7 +1,7 @@
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
 import { cardSize, isLaneKind, measureText, round, usesCompactCards, type DiagramDraft, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
 import { createElk } from './elk';
-import { isLarge, reversedEdges, stagePartitions } from './graph';
+import { isLarge, LARGE_LAYOUT, reversedEdges, stagePartitions } from './graph';
 import { boundsWithLabels, placeLabels } from './labels';
 import { layoutLanes } from './lanes';
 import { simplify } from './route';
@@ -42,12 +42,10 @@ const rootOptions = (direction: Direction, compact: boolean, large: boolean): Re
   'elk.layered.spacing.nodeNodeBetweenLayers': direction === 'RIGHT' ? String(compact ? COMPACT_GAP.right : 120) : '72',
   'elk.layered.spacing.edgeNodeBetweenLayers': '24',
   // Network simplex straightens edges best but dominates the run time on large graphs.
-  'elk.layered.nodePlacement.strategy': large ? 'BRANDES_KOEPF' : 'NETWORK_SIMPLEX',
-  // Draft order is the author's intended stacking; ELK otherwise reorders ties freely. On a large graph keeping it
-  // costs ELK more than everything else together (60s against 2s for 200 flat nodes), and so do its extra crossing
-  // sweeps; a diagram that size is read zoomed in, not by its stacking.
-  'elk.layered.considerModelOrder.strategy': large ? 'NONE' : 'NODES_AND_EDGES',
-  ...(large && { 'elk.layered.thoroughness': '1' }),
+  'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+  // Draft order is the author's intended stacking; ELK otherwise reorders ties freely.
+  'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+  ...(large && LARGE_LAYOUT),
   // Absolute coordinates everywhere, so the viewer never walks the hierarchy.
   'org.eclipse.elk.json.shapeCoords': 'ROOT',
   'org.eclipse.elk.json.edgeCoords': 'ROOT',

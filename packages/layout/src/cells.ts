@@ -1,7 +1,7 @@
 import type { ElkExtendedEdge, ElkNode, ElkPoint } from 'elkjs/lib/elk-api';
 import { isLaneKind, type DiagramDraft, type DiagramNode } from '@stackmap/core';
 import { createElk } from './elk';
-import { isLarge, reversedEdges, stagePartitions } from './graph';
+import { isLarge, LARGE_LAYOUT, reversedEdges, stagePartitions } from './graph';
 import { lineMarks, pillOf, placeLabel } from './cell-labels';
 import { simplify } from './route';
 
@@ -77,6 +77,7 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
   const titleWidth = Math.max(0, ...(draft.phases ?? []).map((p) => metrics.width(p.label)));
   const top = 1 + (stages && right ? 2 : 0);
   const left = 2 + (stages && !right ? titleWidth + 4 : 0);
+  const large = isLarge(draft);
   const root: ElkNode = {
     id: 'root',
     layoutOptions: {
@@ -90,6 +91,7 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
       'org.eclipse.elk.json.edgeCoords': 'ROOT',
       ...(stages ? { 'elk.partitioning.activate': 'true' } : {}),
       ...gaps,
+      ...(large && LARGE_LAYOUT),
     },
     children: [],
     edges: [],
@@ -128,7 +130,7 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
     root.edges!.push(a === b ? { id: e.id, sources: [`${e.id}:out`], targets: [`${e.id}:in`] } : { id: e.id, sources: [a], targets: [b] });
   }
 
-  const { elk, dispose } = createElk(isLarge(draft));
+  const { elk, dispose } = createElk(large);
   let out: ElkNode;
   try {
     out = await elk.layout(root);
@@ -154,19 +156,20 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
   visit(out);
 
   const stageTitles = titleStages(draft, stages, nodes, right, metrics);
-  const taken = [...Object.values(nodes), ...Object.values(stageTitles).map((t) => pillOf(t, metrics))];
   const edges: CellLayout['edges'] = {};
   const labels: CellLayout['labels'] = {};
   for (const e of draft.edges) {
     const pts = cellRoute(routes.get(e.id) ?? [], reversed.has(e.id), nodes[e.from]!, nodes[e.to]!);
     edges[e.id] = e.from === e.to && !drawable(pts) ? loopBeside(nodes[e.from]!) : pts;
   }
-  taken.push(...lineMarks(Object.values(edges)));
+  const taken = lineMarks(Object.values(edges));
+  for (const card of Object.values(nodes)) taken.add(card);
+  for (const title of Object.values(stageTitles)) taken.add(pillOf(title, metrics));
   for (const e of draft.edges) {
     const placed = e.label ? placeLabel(edges[e.id]!, e.label, metrics, taken) : null;
     if (placed) {
       labels[e.id] = placed;
-      taken.push(pillOf(placed, metrics));
+      taken.add(pillOf(placed, metrics));
     }
   }
 
