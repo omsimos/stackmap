@@ -34,6 +34,8 @@ const CARD = { min: 14, max: 30 } as const;
 const LABEL_GAP = { min: 10, max: 28, pad: 8 } as const;
 /** An inline label keeps this many cells of line on each side of it, arrowhead included. */
 const LABEL_MARGIN = 3;
+/** A cut label keeps three characters before its ellipsis, or it says nothing and is dropped. */
+const LABEL_MIN_CUT = 4;
 const GROUP = 'group:';
 /** Sequence: a label row, its arrow row and a blank row per message; a self-call loop takes one row more. */
 const MESSAGE_ROWS = 3;
@@ -335,7 +337,7 @@ function openSpans(slot: Slot, taken: CellRect[]): [number, number][] {
 
 /**
  * The first slot with room for the whole label; failing that, the slot with the most room, the label truncated to it.
- * Null only when no slot has a free column.
+ * Null when no slot has LABEL_MIN_CUT free columns.
  */
 function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, taken: CellRect[]): CellLabel | null {
   const width = metrics.width(label);
@@ -359,7 +361,7 @@ function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, taken
       if (!best || room > best.room) best = { slot, span, room };
     }
   }
-  return best ? put(best.slot, best.span, best.room) : null;
+  return best && best.room >= LABEL_MIN_CUT ? put(best.slot, best.span, best.room) : null;
 }
 
 /** Participants in one row of cards, a lifeline under each, and one message every MESSAGE_ROWS rows in draft order. */
