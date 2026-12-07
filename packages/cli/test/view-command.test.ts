@@ -23,6 +23,7 @@ const file = (name: string, content: unknown) => {
 const broken = { ...commerceApi, edges: [...commerceApi.edges, { id: 'dangling', from: 'edge', to: 'nowhere' }] };
 const cli = (...argv: string[]) => run(argv, '0.0.0');
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const watches = () => process.getActiveResourcesInfo().filter((r) => r === 'FSEventWrap').length;
 
 describe('view usage', () => {
   it('rejects flags that do not apply', async () => {
@@ -155,6 +156,15 @@ describe.skipIf(!node24)('view', () => {
     expect(ui.screen().join('\n')).toContain('Load balancing');
     ui.press('q');
     expect(await result).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('stops watching when the app fails to start', async () => {
+    const before = watches();
+    const runner: ViewOptions['runner'] = () => {
+      throw new Error('no terminal');
+    };
+    await expect(view.viewCommand(file('d.json', commerceApi), null, options({ watch: true, runner }))).rejects.toThrow('no terminal');
+    await vi.waitFor(() => expect(watches()).toBeLessThanOrEqual(before), { timeout: 2000, interval: 20 });
   });
 
   it('announces a large layout before printing it', async () => {
