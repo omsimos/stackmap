@@ -1,17 +1,16 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, watch, type FSWatcher } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname } from 'node:path';
 import type { Diagnostic } from '@stackmap/schema';
 import { buildHtml } from './commands';
 import { CliError } from './io';
+import { watchFile } from './watch';
 
 /** Present only in served pages: the viewer opens an EventSource when it finds this block. */
 export const LIVE_BLOCK_ID = 'stackmap-live';
 const liveBlock = (build: string) =>
   `<script type="application/json" id="${LIVE_BLOCK_ID}">${JSON.stringify({ events: '/events', build })}</script>`;
-const DEBOUNCE_MS = 100;
 const PORT_ATTEMPTS = 20;
 
 export interface ServeHandle {
@@ -100,17 +99,7 @@ export async function serve(path: string, { template, port = 4400, log = () => {
   };
 
   let built = false;
-  // What the last build read: the watcher also reports saves that change nothing, and a write from just before it started.
-  let source = '';
-  const fingerprint = () => {
-    try {
-      return createHash('sha256').update(readFileSync(path)).digest('hex');
-    } catch {
-      return '';
-    }
-  };
   const rebuild = async () => {
-    source = fingerprint();
     try {
       const result = await buildHtml(path, template, log);
       publish({ ok: result.ok, diagnostics: result.diagnostics }, result.html);
@@ -127,40 +116,10 @@ export async function serve(path: string, { template, port = 4400, log = () => {
     }
   };
 
-  // One rebuild waits behind the running one however many saves arrive: only the latest content matters.
-  let queued = false;
-  let running = Promise.resolve();
-  const schedule = () => {
-    if (queued) return;
-    queued = true;
-    running = running
-      .then(() => {
-        queued = false;
-        if (fingerprint() !== source) return rebuild();
-      })
-      .catch((e: unknown) => log(`✗ rebuild failed: ${(e as Error).message}`));
-  };
-
-  // Editors save by writing a temp file and renaming it over the original, so watch the directory.
-  // Watching starts before the first build, so a save during that layout is not lost.
-  let timer: NodeJS.Timeout | undefined;
-  let watcher: FSWatcher;
-  try {
-    watcher = watch(dirname(path), (_event, name) => {
-      if (name !== null && name !== basename(path)) return;
-      clearTimeout(timer);
-      timer = setTimeout(schedule, DEBOUNCE_MS);
-    });
-  } catch (e) {
-    throw new CliError(`cannot watch ${dirname(path)}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
-  }
-  // e.g. the directory was deleted (EPERM on Windows): report it instead of crashing the server.
-  watcher.on('error', (e) =>
-    publish({ ok: false, diagnostics: [diagnostic('io/watch-failed', `stopped watching: ${e.message}`, 'restart stackmap serve', path)] }),
+  const watcher = watchFile(path, rebuild, (e) =>
+    publish({ ok: false, diagnostics: [diagnostic('io/watch-failed', e.message, 'restart stackmap serve', path)] }),
   );
-
-  running = rebuild();
-  await running;
+  await watcher.ready;
 
   let bound = 0;
   const server = createServer((req, res) => {
@@ -189,19 +148,17 @@ export async function serve(path: string, { template, port = 4400, log = () => {
   const keepAlive = setInterval(() => clients.forEach((res) => res.write(': ping\n\n')), 15_000);
 
   bound = await listen(server, port).catch((e) => {
-    clearTimeout(timer);
-    watcher.close();
+    void watcher.close();
     clearInterval(keepAlive);
     throw e;
   });
   return {
     url: `http://127.0.0.1:${bound}`,
     close: async () => {
-      clearTimeout(timer);
       clearInterval(keepAlive);
-      watcher.close();
+      const stopped = watcher.close();
       clients.forEach((res) => res.end());
-      await running;
+      await stopped;
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
