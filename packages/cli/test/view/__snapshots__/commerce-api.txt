@@ -1,0 +1,17 @@
+                           ╭─ service ────────╮
+ ╭─ gateway ──────╮        │ commerce-api-1   │
+ │ OpenShip Edge  ├───────▶│ API · Instance 1 ├─────┬─╮
+ │ Public routing ├─┬─╮    ╰──────────────────╯     │ │
+ ╰────────────────╯ │ │                             │ │
+                    │ │                             │ │
+                    │ │    ╭─ service ────────╮     │ │╭─ database ─────────╮
+                    │ │    │ commerce-api-2   │     │ ▶│ Orders             │
+                    │ ╰───▶│ API · Instance 2 ├─┬─┬─┼─▶│ PostgreSQL cluster │
+                    │      ╰──────────────────╯ │ │ │  ╰────────────────────╯
+                    │                           │ │ │
+                    │                           │ │ │
+                    │      ╭─ service ────────╮ │ │ │  ╭─ cache ───────╮
+                    │      │ commerce-api-3   │ │ │ ╰─▶│ Sessions      │
+                    ╰─────▶│ API · Instance 3 ├─┴─┴───▶│ Redis cluster │
+                           ╰──────────────────╯        ╰───────────────╯
+
