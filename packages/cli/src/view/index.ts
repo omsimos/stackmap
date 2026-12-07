@@ -72,8 +72,11 @@ export async function viewCommand(file: string, draft: DiagramDraft | null, opti
   // Started before the app takes the terminal, so a directory it can't watch fails on the normal screen.
   const watcher = options.watch ? watchFile(file, async () => status(await reload(file, app)), (e) => status(e.message)) : undefined;
   if (first) app.show(first);
-  run = runner({ view: app.view, keys: app.keys, mouse: true });
-  await run.done();
-  await watcher?.close();
+  try {
+    run = runner({ view: app.view, keys: app.keys, mouse: true });
+    await run.done();
+  } finally {
+    await watcher?.close();
+  }
   return finished;
 }
