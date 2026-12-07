@@ -213,15 +213,11 @@ function ontoBorder(end: CellPoint, next: CellPoint, card: CellRect): CellPoint 
 type Axis = 'x' | 'y';
 const across = (end: CellPoint, next: CellPoint): Axis => (end.y === next.y ? 'y' : 'x');
 const withAxis = (p: CellPoint, axis: Axis, v: number): CellPoint => (axis === 'x' ? { x: v, y: p.y } : { x: p.x, y: v });
-/** The cells of a card's side, corners excluded, along `axis`. */
 const sideMiddle = (card: CellRect, axis: Axis): [number, number] => (axis === 'x' ? [card.x + 1, card.x + card.w - 2] : [card.y + 1, card.y + card.h - 2]);
 const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
 
-/**
- * ELK may end a route at the far end of the interior's side, which is a corner once the border grows round it: slide
- * the run the end sits on along the border to the side's middle. Runs alternate across and along, so the first and
- * last runs move independently; a lone straight run that can't meet both sides' middles takes a jog halfway.
- */
+/** ELK may end a route on a corner of the grown border: slide the end's run along the border clear of the corners. A
+ * lone straight run that can't clear both cards' corners takes a jog halfway. */
 function offCorners(pts: CellPoint[], from: CellRect, to: CellRect): CellPoint[] {
   if (pts.length < 2) return pts;
   const out = [...pts];

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { basename, dirname } from 'node:path';
+import { basename } from 'node:path';
 import type { Diagnostic } from '@stackmap/schema';
 import { buildHtml } from './commands';
 import { CliError } from './io';

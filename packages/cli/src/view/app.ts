@@ -103,7 +103,6 @@ const inside = (rect: { x: number; y: number; w: number; h: number }, x: number,
 const area = ({ x, y, columns, rows }: Rect) => ({ x, y, w: columns, h: rows });
 
 type Segment = [text: string, style: CellStyle];
-/** `wrap` breaks a long line over several rows, each after the first starting with `hang`. */
 interface Line { text: string; style: CellStyle; wrap?: boolean; hang?: string }
 
 export function createViewApp(options: ViewAppOptions): ViewApp {

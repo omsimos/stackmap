@@ -73,14 +73,12 @@ export class Taken {
 /** The cells a label takes once drawn: its text with a space either side. */
 export const pillOf = (l: CellLabel, metrics: TextMetrics): CellRect => ({ x: l.x - 1, y: l.y, w: metrics.width(l.text) + 2, h: 1 });
 
-/**
- * Where a label may sit, best first: inline on a horizontal run (longest first, centred, keeping LABEL_MARGIN cells of
- * line each side), then just right of a vertical run (longest first, on rows from its middle out), then just left of
- * one. `lo`–`hi` bound the text's columns; `at` is where it would rather start. Beside a run, `anchor` names the bound
- * the text must touch, or it reads as another edge's.
- */
 interface Slot { y: number; lo: number; hi: number; at: number; anchor?: 'lo' | 'hi' }
 
+/**
+ * Best first: inline on a horizontal run, centred with LABEL_MARGIN cells of line each side, then right of a vertical
+ * run, then left of one. Beside a run the text must touch its `anchor` bound, or it reads as another edge's label.
+ */
 function labelSlots(pts: CellPoint[], width: number): Slot[] {
   const runs = pts.slice(0, -1).map((a, i) => ({ a, b: pts[i + 1]!, len: Math.abs(pts[i + 1]!.x - a.x) + Math.abs(pts[i + 1]!.y - a.y) }));
   const longestFirst = (flat: boolean) => runs.filter((r) => (r.a.y === r.b.y) === flat).sort((p, q) => q.len - p.len);
