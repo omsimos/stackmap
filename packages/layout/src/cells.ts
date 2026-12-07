@@ -35,6 +35,10 @@ const LABEL_GAP = { min: 10, max: 28, pad: 8 } as const;
 /** An inline label keeps this many cells of line on each side of it, arrowhead included. */
 const LABEL_MARGIN = 3;
 const GROUP = 'group:';
+/** Sequence: a label row, its arrow row and a blank row per message; a self-call loop takes one row more. */
+const MESSAGE_ROWS = 3;
+const SELF_CALL = { rows: 4, reach: 4 } as const;
+const LIFELINE_GAP = { min: 6, pad: 4 } as const;
 
 export function cardCells(node: DiagramNode, metrics: TextMetrics): { w: number; h: number } {
   const { title, subtitle } = node.card;
@@ -44,7 +48,7 @@ export function cardCells(node: DiagramNode, metrics: TextMetrics): { w: number;
 
 export async function layoutCells(draft: DiagramDraft, metrics: TextMetrics): Promise<CellLayout> {
   if (isLaneKind(draft.kind)) throw new Error(`layoutCells: ${draft.kind} diagrams are not supported`);
-  if (draft.kind === 'sequence') throw new Error('layoutCells: sequence diagrams are not implemented yet');
+  if (draft.kind === 'sequence') return layoutSequenceCells(draft, metrics);
   return layoutGraphCells(draft, metrics);
 }
 
@@ -313,4 +317,54 @@ function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, taken
     }
   }
   return best ? put(best.slot, best.span, best.room) : null;
+}
+
+/** Participants in one row of cards, a lifeline under each, and one message every MESSAGE_ROWS rows in draft order. */
+function layoutSequenceCells(draft: DiagramDraft, metrics: TextMetrics): CellLayout {
+  const order = draft.nodes.map((n) => n.id);
+  const index = new Map(order.map((id, i) => [id, i]));
+  const gaps: number[] = order.slice(1).map(() => LIFELINE_GAP.min);
+  for (const e of draft.edges) {
+    const [from, to] = [index.get(e.from)!, index.get(e.to)!];
+    const [a, b] = [Math.min(from, to), Math.max(from, to)];
+    const share = Math.ceil((metrics.width(e.label ?? '') + LIFELINE_GAP.pad) / Math.max(1, b - a));
+    for (let i = a; i < b; i++) gaps[i] = Math.max(gaps[i]!, share);
+  }
+
+  const nodes: CellLayout['nodes'] = {};
+  const centres: number[] = [];
+  let next = 2;
+  draft.nodes.forEach((n, i) => {
+    const size = cardCells(n, metrics);
+    const half = Math.floor(size.w / 2);
+    const x = Math.max(next, i > 0 ? centres[i - 1]! + gaps[i - 1]! - half : 0);
+    nodes[n.id] = { x, y: 1, ...size };
+    centres.push(x + half);
+    next = x + size.w + 2;
+  });
+
+  const top = 1 + Math.max(0, ...Object.values(nodes).map((r) => r.h));
+  const centre = (id: string) => centres[index.get(id)!]!;
+  const edges: CellLayout['edges'] = {};
+  const labels: CellLayout['labels'] = {};
+  let y = top + 1;
+  for (const e of draft.edges) {
+    const [a, b] = [centre(e.from), centre(e.to)];
+    const text = e.label ?? '';
+    if (a === b) {
+      edges[e.id] = [{ x: a, y: y + 1 }, { x: a + SELF_CALL.reach, y: y + 1 }, { x: a + SELF_CALL.reach, y: y + 2 }, { x: a, y: y + 2 }];
+      if (text) labels[e.id] = { x: a + 2, y, text };
+      y += SELF_CALL.rows;
+      continue;
+    }
+    edges[e.id] = [{ x: a, y: y + 1 }, { x: b, y: y + 1 }];
+    if (text) labels[e.id] = { x: Math.min(a, b) + Math.max(1, Math.floor((Math.abs(b - a) - metrics.width(text)) / 2)), y, text };
+    y += MESSAGE_ROWS;
+  }
+
+  const lifelines: NonNullable<CellLayout['lifelines']> = {};
+  for (const n of draft.nodes) lifelines[n.id] = { x: centre(n.id), top, bottom: y };
+  const textEnds = Object.values(labels).map((l) => l.x + metrics.width(l.text) + 2);
+  const width = Math.max(...Object.values(nodes).map((r) => r.x + r.w + 2), ...textEnds);
+  return { draft, nodes, groups: {}, edges, labels, stages: {}, lifelines, width, height: y + 1 };
 }
