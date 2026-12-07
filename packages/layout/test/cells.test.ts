@@ -94,7 +94,7 @@ describe.each(graphSamples)('%s', (_name, d) => {
   it('keeps every label clear of every other, padding included', () => expectLabelsApart(laid));
 
   it('places every label, whole where it fits', () => {
-    for (const e of d.edges.filter((x) => x.label)) expect(laid.labels[e.id]?.text.length, e.id).toBeGreaterThan(0);
+    for (const e of d.edges.filter((x) => x.label)) expect(laid.labels[e.id]?.text, e.id).toBe(e.label);
   });
 
   it('gives the same layout twice', async () => expect(await layoutCells(d, ascii)).toEqual(laid));

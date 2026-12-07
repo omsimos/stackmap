@@ -287,8 +287,8 @@ function openSpans(slot: Slot, taken: CellRect[]): [number, number][] {
 }
 
 /**
- * The first slot with room for the label (on a horizontal run, as much of it as the run holds); failing that, the
- * slot with the most room, the label truncated to it. Null only when no slot has a free column.
+ * The first slot with room for the whole label; failing that, the slot with the most room, the label truncated to it.
+ * Null only when no slot has a free column.
  */
 function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, taken: CellRect[]): CellLabel | null {
   const width = metrics.width(label);
@@ -299,14 +299,11 @@ function placeLabel(pts: CellPoint[], label: string, metrics: TextMetrics, taken
     return { x: start(slot, span, metrics.width(text)), y: slot.y, text };
   };
   for (const slot of slots) {
-    const capacity = slot.hi - slot.lo + 1;
-    if (slot.inline && capacity < Math.min(width, 6)) continue;
-    const want = Math.min(width, capacity);
-    const off = (span: [number, number]) => Math.abs(start(slot, span, want) - slot.at);
+    const off = (span: [number, number]) => Math.abs(start(slot, span, width) - slot.at);
     const nearest = openSpans(slot, taken)
-      .filter(([a, b]) => b - a + 1 >= want)
+      .filter(([a, b]) => b - a + 1 >= width)
       .sort((p, q) => off(p) - off(q))[0];
-    if (nearest) return put(slot, nearest, want);
+    if (nearest) return put(slot, nearest, width);
   }
   let best: { slot: Slot; span: [number, number]; room: number } | null = null;
   for (const slot of slots) {
