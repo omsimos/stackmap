@@ -2,19 +2,19 @@
  Producers                                Transit                             Processors                                State and recovery                        Consumers
    ╭─ service ──────╮                      ╭─ queue ────╮                     ╭─ service ─────────╮                     ╭─ database ────────╮                     ╭─ service ─────────╮
    │ Checkout API   │                      │ orders.v1  │                     │ Order validate    │                     │ Order state       │                     │ Fulfillment       │
-   │ Order producer ├──── OrderPlaced ────▶│ Topic      ├───── ordered ──────▶│ Group fulfillment ├─┬─ valid order ────▶│ Materialized view ├─┬─ ready orders ───▶│ Shipping workflow │
+   │ Order producer ├──── OrderPlaced ────▶│ Topic      ├───── ordered ──────▶│ Group fulfillment ├─┬─┬ valid order ───▶│ Materialized view ├─┬─ ready orders ───▶│ Shipping workflow │
    ╰────────────────╯                      ╰────────────╯                     ╰───────────────────╯ │ │                 ╰───────────────────╯ │                   ╰───────────────────╯
                                                                                                     │ │                                       │
                                                                                                     │ │                                       │
                                                                                                     │ │                                       │                   ╭─ database ──────╮
-                                                                                                    │ │                                       │                   │ Analytics       │
-                                                                                                    ╰─┼ enriched                              ╰── order facts ───▶│ Streaming facts │
+                                                                                                    │ │ enriched                              │                   │ Analytics       │
+                                                                                                    ╰─┼─╮                                     ╰── order facts ───▶│ Streaming facts │
                                                                                                       │ │                                                         ╰─────────────────╯
                                                                                                       │ │
                                                                                                       │ │
  ╭─ service ────────╮                     ╭─ queue ─────╮                      ╭─ service ───────╮    │ │                 ╭─ queue ───────╮                       ╭─ external ─╮
  │ Billing API      │                     │ payments.v2 │                      │ Payment enrich  │    │ │                 │ events.dlq    │                       │ On-call    │
- │ Payment producer ├─ PaymentCaptured ──▶│ Topic       ├─── payment facts ───▶│ Group analytics ├── poison  invalid ────▶│ Poison events ├───┬─── sample ───────▶│ DLQ owner  │
+ │ Payment producer ├─ PaymentCaptured ──▶│ Topic       ├─── payment facts ───▶│ Group analytics ├─ … ┴─┴─── invalid ────▶│ Poison events ├───┬─── sample ───────▶│ DLQ owner  │
  ╰──────────────────╯                     ╰─────────────╯                      ╰─────────────────╯                        ╰───────────────╯   ┆                   ╰────────────╯
                                                                                                                                               ┆
                                                                                                                                               ┆ approved replay

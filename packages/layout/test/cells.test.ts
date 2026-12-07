@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DiagramDraft, DiagramEdge, DiagramNode, NodeType } from '@stackmap/core';
 import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi, groupedPlatform } from '@stackmap/core/samples';
-import { cardCells, layoutCells, type CellLabel, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '../src/index';
+import { cardCells, layoutCells, routeCells, type CellLabel, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '../src/index';
 
 const ascii: TextMetrics = {
   width: (s) => [...s].length,
@@ -57,13 +57,41 @@ function expectLabelsOffCards({ nodes, labels }: CellLayout) {
   }
 }
 
+/**
+ * A padded label may cover empty cells and straight horizontal line, never a bend, join, crossing, vertical line, route
+ * end or arrowhead cell, of any edge.
+ */
+function expectLabelsOffJoins({ edges, labels }: CellLayout) {
+  const lines = new Map<string, { flat: number; other: number; end: boolean }>();
+  const at = (p: CellPoint) => lines.get(`${p.x},${p.y}`) ?? lines.set(`${p.x},${p.y}`, { flat: 0, other: 0, end: false }).get(`${p.x},${p.y}`)!;
+  for (const pts of Object.values(edges)) {
+    const cells = routeCells(pts);
+    cells.forEach((p, i) => {
+      const [prev, next] = [cells[i - 1], cells[i + 1]];
+      if (prev && next && prev.y === p.y && next.y === p.y) at(p).flat++;
+      else at(p).other++;
+    });
+    for (const p of [cells[0]!, cells.at(-2)!, cells.at(-1)!]) at(p).end = true;
+  }
+  for (const [id, l] of Object.entries(labels)) {
+    const { x, y, w } = pill(l);
+    for (let cx = x; cx < x + w; cx++) {
+      const line = lines.get(`${cx},${y}`);
+      expect(!line || (!line.end && line.other === 0), `label ${id} (${l.text}) over a bend, join or end at ${cx},${y}`).toBe(true);
+    }
+  }
+}
+
+/** Labels whose route has no slot clear of other edges' joins, so they are cut short or left out. */
+const CLIPPED: Record<string, string[]> = { groupedPlatform: ['e5'], 'event-stream': ['e10'] };
+
 const graphSamples: [string, DiagramDraft][] = [
   ['commerceApi', commerceApi],
   ['groupedPlatform', groupedPlatform],
   ...Object.entries(GALLERY).filter(([, d]) => d.kind === 'architecture' || d.kind === 'dataflow'),
 ];
 
-describe.each(graphSamples)('%s', (_name, d) => {
+describe.each(graphSamples)('%s', (name, d) => {
   let laid: CellLayout;
   beforeAll(async () => {
     laid = await layoutCells(d, ascii);
@@ -93,8 +121,13 @@ describe.each(graphSamples)('%s', (_name, d) => {
 
   it('keeps every label clear of every other, padding included', () => expectLabelsApart(laid));
 
+  it('keeps every label off every bend, join and end', () => expectLabelsOffJoins(laid));
+
   it('places every label, whole where it fits', () => {
-    for (const e of d.edges.filter((x) => x.label)) expect(laid.labels[e.id]?.text, e.id).toBe(e.label);
+    for (const e of d.edges.filter((x) => x.label)) {
+      if (CLIPPED[name]?.includes(e.id)) expect(laid.labels[e.id]?.text, e.id).not.toBe(e.label);
+      else expect(laid.labels[e.id]?.text, e.id).toBe(e.label);
+    }
   });
 
   it('gives the same layout twice', async () => expect(await layoutCells(d, ascii)).toEqual(laid));
@@ -211,6 +244,7 @@ it('keeps labels that share a run apart', async () => {
     ascii,
   );
   expectLabelsApart(out);
+  expectLabelsOffJoins(out);
   expect(out.labels.ab?.text).toBe('valid');
   expect(out.labels.ac?.text).toBe('enriched');
 });
