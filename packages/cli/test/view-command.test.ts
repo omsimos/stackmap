@@ -94,14 +94,14 @@ describe.skipIf(!node24)('view', () => {
     ...overrides,
   });
 
-  /** A headless runner standing in for runApp: `exit` settles `done`, as quitting the real app does. */
+  /** A headless runner standing in for runApp: `stop` settles `done` with 0, as stopping the real app does. */
   function headless() {
     let app: ReturnType<typeof createTestApp> | undefined;
     let settle: (code: number) => void = () => {};
     const done = new Promise<number>((resolve) => (settle = resolve));
     const runner: ViewOptions['runner'] = (o) => {
       app = createTestApp({ ...o, columns: 120, rows: 32 });
-      return { redraw: () => app!.frame.redraw(), exit: (code = 0) => settle(code), done: () => done };
+      return { redraw: () => app!.frame.redraw(), stop: () => settle(0), done: () => done };
     };
     const screen = () => app?.screen() ?? [];
     const shows = (text: string) => vi.waitFor(() => expect(screen().join('\n')).toContain(text), { timeout: 8000, interval: 50 });
