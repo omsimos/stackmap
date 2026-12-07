@@ -1,3 +1,4 @@
+import type { DiagramDraft } from '@stackmap/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { asyncJob, cacheMiss } from '@stackmap/core/gallery';
 import { layoutCells, type CellLayout, type TextMetrics } from '../src/index';
@@ -7,9 +8,23 @@ const ascii: TextMetrics = {
   truncate: (s, n) => ([...s].length <= n ? s : [...s].slice(0, Math.max(0, n - 1)).join('') + '…'),
 };
 
+const svc = (id: string) => ({ id, type: 'service' as const, card: { title: id } });
+const selfCall: DiagramDraft = {
+  kind: 'sequence',
+  title: 't',
+  nodes: ['a', 'b', 'c'].map(svc),
+  edges: [
+    { id: 'hi', from: 'a', to: 'b', label: 'hi' },
+    { id: 'think', from: 'b', to: 'b', label: 'validate the whole request body' },
+    { id: 'again', from: 'c', to: 'c', label: 'a long note from the last participant' },
+    { id: 'bye', from: 'b', to: 'a', label: 'bye', kind: 'return' },
+  ],
+};
+
 describe.each([
   ['cache miss', cacheMiss],
   ['async job', asyncJob],
+  ['self-calls', selfCall],
 ])('%s', (_n, draft) => {
   let laid: CellLayout;
   beforeAll(async () => {
@@ -46,6 +61,18 @@ describe.each([
       if (Math.abs(a - b) !== 1) continue;
       const gap = Math.abs(lifeline(order[a]!).x - lifeline(order[b]!).x);
       expect(gap, e.id).toBeGreaterThanOrEqual(ascii.width(e.label ?? '') + 4);
+    }
+  });
+
+  it('keeps a self-call label clear of the next lifeline and inside the layout', () => {
+    const order = draft.nodes.map((n) => n.id);
+    for (const e of draft.edges.filter((x) => x.from === x.to && x.label)) {
+      const l = laid.labels[e.id]!;
+      const end = l.x + ascii.width(l.text);
+      const next = order[order.indexOf(e.from) + 1];
+      if (next) expect(end + 1, e.id).toBeLessThan(lifeline(next).x);
+      expect(end + 1, e.id).toBeLessThanOrEqual(laid.width);
+      expect(l.text, e.id).toBe(e.label);
     }
   });
 

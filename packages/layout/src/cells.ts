@@ -37,7 +37,8 @@ const LABEL_MARGIN = 3;
 const GROUP = 'group:';
 /** Sequence: a label row, its arrow row and a blank row per message; a self-call loop takes one row more. */
 const MESSAGE_ROWS = 3;
-const SELF_CALL = { rows: 4, reach: 4 } as const;
+/** A self-call's label starts `labelAt` cells right of its lifeline, and its pill ends `margin` cells short of the next. */
+const SELF_CALL = { rows: 4, reach: 4, labelAt: 2, margin: 2 } as const;
 const LIFELINE_GAP = { min: 6, pad: 4 } as const;
 
 export function cardCells(node: DiagramNode, metrics: TextMetrics): { w: number; h: number } {
@@ -327,8 +328,12 @@ function layoutSequenceCells(draft: DiagramDraft, metrics: TextMetrics): CellLay
   for (const e of draft.edges) {
     const [from, to] = [index.get(e.from)!, index.get(e.to)!];
     const [a, b] = [Math.min(from, to), Math.max(from, to)];
-    const share = Math.ceil((metrics.width(e.label ?? '') + LIFELINE_GAP.pad) / Math.max(1, b - a));
-    for (let i = a; i < b; i++) gaps[i] = Math.max(gaps[i]!, share);
+    const need = metrics.width(e.label ?? '') + LIFELINE_GAP.pad;
+    if (a === b) {
+      if (a < gaps.length) gaps[a] = Math.max(gaps[a]!, need + SELF_CALL.labelAt - SELF_CALL.margin);
+      continue;
+    }
+    for (let i = a; i < b; i++) gaps[i] = Math.max(gaps[i]!, Math.ceil(need / (b - a)));
   }
 
   const nodes: CellLayout['nodes'] = {};
@@ -353,7 +358,7 @@ function layoutSequenceCells(draft: DiagramDraft, metrics: TextMetrics): CellLay
     const text = e.label ?? '';
     if (a === b) {
       edges[e.id] = [{ x: a, y: y + 1 }, { x: a + SELF_CALL.reach, y: y + 1 }, { x: a + SELF_CALL.reach, y: y + 2 }, { x: a, y: y + 2 }];
-      if (text) labels[e.id] = { x: a + 2, y, text };
+      if (text) labels[e.id] = { x: a + SELF_CALL.labelAt, y, text };
       y += SELF_CALL.rows;
       continue;
     }
