@@ -10,8 +10,8 @@ export default defineConfig({
   target: 'node22',
   clean: true,
   minify: true,
-  // Workspace packages and zod are bundled; elkjs (EPL-2.0) stays a runtime dependency, never vendored.
-  noExternal: [/^@stackmap\//, 'zod'],
+  // Workspace packages, zod and tui are bundled; elkjs (EPL-2.0) stays a runtime dependency, never vendored.
+  noExternal: [/^@stackmap\//, 'zod', 'tui'],
   external: ['elkjs'],
   banner: { js: '#!/usr/bin/env node' },
   define: { __STACKMAP_VERSION__: JSON.stringify(version) },
