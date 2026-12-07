@@ -65,14 +65,18 @@ function neighbourhood(graph: Graph, id: string): Focus {
 function traced(graph: Graph, id: string): Focus {
   const nodes = new Set([id]);
   const edges = new Set<string>();
+  // Each direction keeps its own seen set: in a cycle, a node reached downstream must still be walked upstream.
   const walk = (links: Map<string, DiagramEdge[]>, next: (e: DiagramEdge) => string) => {
+    const seen = new Set([id]);
     const stack = [id];
     for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
       for (const e of links.get(at) ?? []) {
-        if (edges.has(e.id)) continue;
         edges.add(e.id);
-        if (!nodes.has(next(e))) stack.push(next(e));
-        nodes.add(next(e));
+        const peer = next(e);
+        if (seen.has(peer)) continue;
+        seen.add(peer);
+        nodes.add(peer);
+        stack.push(peer);
       }
     }
   };
@@ -170,8 +174,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function cycle(step: 1 | -1) {
     if (!graph || !layout) return;
-    const open = view === null ? undefined : views()[view];
-    const pool = (open?.nodes ?? graph.draft.nodes.map((n) => n.id)).filter((id) => layout?.nodes[id]);
+    const members = view === null ? undefined : new Set(views()[view]?.nodes);
+    const pool = graph.draft.nodes.map((n) => n.id).filter((id) => layout?.nodes[id] && (!members || members.has(id)));
     if (!pool.length) return;
     const at = selected ? pool.indexOf(selected) : -1;
     const next = at < 0 ? (step > 0 ? 0 : pool.length - 1) : (at + step + pool.length) % pool.length;
@@ -408,10 +412,11 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const pane: Rect = { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows };
     let y = pane.y;
     for (const line of lines) {
-      const rows = line.wrap && line.text ? wrap(line.text, pane.columns) : [line.text];
+      const hang = line.hang ?? '';
+      const rows = line.wrap && line.text ? wrap(line.text, pane.columns - metrics.width(hang)) : [line.text];
       for (const [i, row] of rows.entries()) {
         if (y >= pane.y + pane.rows) return;
-        const value = i === 0 ? row : (line.hang ?? '') + row.trimStart();
+        const value = i === 0 ? row : hang + row.trimStart();
         put(frame, pane.x, y++, metrics.truncate(value, pane.columns), line.style, pane);
       }
     }

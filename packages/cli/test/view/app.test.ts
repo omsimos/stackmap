@@ -159,6 +159,17 @@ describe.skipIf(!node24)('view app', () => {
     expect(plain.viewApp.snapshot().view).toBeNull();
   });
 
+  it('cycles an open view in draft order', async () => {
+    const draft: DiagramDraft = { ...commerceApi, views: [{ id: 'mixed', label: 'Mixed', nodes: ['sessions', 'orders', 'edge'] }] };
+    const { app, viewApp } = await open(draft);
+    app.press('1');
+    const order = [1, 2, 3, 4].map(() => (app.press('tab'), viewApp.snapshot().selected));
+    expect(order).toEqual(['edge', 'orders', 'sessions', 'edge']);
+    app.press('escape');
+    app.press('shift+tab');
+    expect(viewApp.snapshot().selected).toBe('sessions');
+  });
+
   it('steps back with Esc: search, trace, selection, view', async () => {
     const { app, viewApp } = await open(commerceApi);
     app.press('1');
@@ -219,6 +230,50 @@ describe.skipIf(!node24)('view app', () => {
     expect(wide.viewApp.snapshot().camera.x).toBe(wide.layout.width - viewport(80, 24).columns);
     wide.app.resize(200, 40);
     expect(wide.viewApp.snapshot().camera.x).toBe(Math.max(0, wide.layout.width - viewport(200, 40).columns));
+  });
+
+  it('traces upstream through a node already reached downstream', async () => {
+    const node = (id: string, title: string) => ({ id, type: 'service' as const, card: { title } });
+    const draft: DiagramDraft = {
+      kind: 'architecture',
+      title: 'Loop',
+      nodes: [node('api', 'Api'), node('db', 'Db'), node('ingest', 'Ingest'), node('other', 'Other')],
+      edges: [
+        { id: 'api-db', from: 'api', to: 'db' },
+        { id: 'db-api', from: 'db', to: 'api' },
+        { id: 'ingest-db', from: 'ingest', to: 'db' },
+        { id: 'other-ingest', from: 'other', to: 'ingest' },
+      ],
+    };
+    const { app } = await open(draft);
+    app.press('tab');
+    const dim = (title: string) => {
+      const cell = at(app, title)!;
+      return app.cell(cell.x, cell.y).dim;
+    };
+    expect(dim('Ingest')).toBe(true);
+    app.press('t');
+    expect([dim('Db'), dim('Ingest'), dim('Other')]).toEqual([false, false, false]);
+  });
+
+  it('wraps long inspector lines without losing words', async () => {
+    // The second row fills the inspector's 34 columns exactly, so a hanging indent added after wrapping would cut it.
+    const label = 'gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr';
+    const draft: DiagramDraft = {
+      kind: 'architecture',
+      title: 'Wrap',
+      nodes: [
+        { id: 'a', type: 'service', card: { title: 'Alpha' } },
+        { id: 'b', type: 'service', card: { title: 'Beta' } },
+      ],
+      edges: [{ id: 'ab', from: 'a', to: 'b', label }],
+    };
+    const { app } = await open(draft);
+    app.press('tab');
+    const top = at(app, 'Outgoing 1')!;
+    const rows = app.screen().slice(top.y + 1, top.y + 4).map((row) => row.slice(top.x, -1).trim()).filter(Boolean);
+    expect(rows.join(' ')).toBe(`→ Beta  ${label}`);
+    expect(rows.join(' ')).not.toContain('…');
   });
 
   it('ignores a late terminal reply', async () => {
