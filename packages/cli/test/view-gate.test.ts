@@ -34,6 +34,13 @@ describe('viewGate', () => {
     expect(viewGate({ nodeVersion: '24.0.0', kind: 'dataflow', print: true, stdinTTY: false, stdoutTTY: false })).toBeNull();
   });
 
+  it('refuses a dumb terminal unless printing', () => {
+    const tty = 'stackmap view needs a terminal; use --print for text output\n';
+    expect(viewGate({ nodeVersion: '24.0.0', kind: 'dataflow', ...terminal, term: 'dumb' })).toEqual({ code: 2, stdout: '', stderr: tty });
+    expect(viewGate({ nodeVersion: '24.0.0', kind: 'dataflow', ...terminal, print: true, term: 'dumb' })).toBeNull();
+    expect(viewGate({ nodeVersion: '24.0.0', kind: 'dataflow', ...terminal, term: 'xterm-256color' })).toBeNull();
+  });
+
   it('lets a valid case through', () => {
     expect(viewGate({ nodeVersion: '24.1.0', kind: 'sequence', ...terminal })).toBeNull();
     expect(viewGate({ nodeVersion: '26.0.0', ...terminal })).toBeNull();

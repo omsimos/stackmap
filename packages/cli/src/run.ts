@@ -122,7 +122,7 @@ async function view(
     draft = result.diagram;
   }
   const { stdin, stdout, env } = process;
-  const refused = viewGate({ nodeVersion: process.versions.node, kind: draft?.kind, print, stdinTTY: stdin.isTTY === true, stdoutTTY: stdout.isTTY === true });
+  const refused = viewGate({ nodeVersion: process.versions.node, kind: draft?.kind, print, stdinTTY: stdin.isTTY === true, stdoutTTY: stdout.isTTY === true, term: env.TERM });
   if (refused) return refused;
   // Loaded only now: tui needs Node 24, and its chunk stays out of validate, deliver and serve.
   const { viewCommand } = await import('./view/index');
