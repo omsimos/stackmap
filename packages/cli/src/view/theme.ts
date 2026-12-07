@@ -27,13 +27,18 @@ export function themeFromColorFgBg(value: string | undefined): ThemeName | null 
 }
 
 export interface ThemeIo {
-  input: NodeJS.ReadableStream & { isTTY?: boolean; setRawMode?(raw: boolean): unknown };
+  input: NodeJS.ReadableStream & {
+    isTTY?: boolean;
+    isRaw?: boolean;
+    readableFlowing?: boolean | null;
+    setRawMode?(raw: boolean): unknown;
+  };
   output: NodeJS.WritableStream;
   env: NodeJS.ProcessEnv;
   timeoutMs?: number;
 }
 
-function queryBackground({ input, output, timeoutMs = 200 }: ThemeIo): Promise<Rgb | null> {
+function readReply({ input, output, timeoutMs = 200 }: ThemeIo): Promise<Rgb | null> {
   return new Promise((resolve) => {
     let received = '';
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,24 +52,35 @@ function queryBackground({ input, output, timeoutMs = 200 }: ThemeIo): Promise<R
       const rgb = parseOsc11(received);
       if (rgb) settle(rgb);
     };
+    try {
+      output.write('\x1b]11;?\x07');
+    } catch {
+      resolve(null);
+      return;
+    }
     timer = setTimeout(() => settle(null), timeoutMs);
     input.on('data', onData);
     input.resume();
-    output.write('\x1b]11;?\x07');
   });
+}
+
+async function queryBackground(io: ThemeIo): Promise<Rgb | null> {
+  const { input } = io;
+  const setRawMode = input.isTTY ? input.setRawMode?.bind(input) : undefined;
+  const wasRaw = input.isRaw ?? false;
+  const wasFlowing = input.readableFlowing === true;
+  setRawMode?.(true);
+  try {
+    return await readReply(io);
+  } finally {
+    setRawMode?.(wasRaw);
+    // Removing the listener never stops a flowing stream; an untouched one can't return to null, so pause.
+    if (!wasFlowing) input.pause();
+  }
 }
 
 export async function resolveTheme(choice: ThemeChoice, io: ThemeIo): Promise<ThemeName> {
   if (choice !== 'auto') return choice;
-  const { input } = io;
-  const raw = Boolean(input.isTTY && input.setRawMode);
-  if (raw) input.setRawMode!(true);
-  let background: Rgb | null;
-  try {
-    background = await queryBackground(io);
-  } finally {
-    if (raw) input.setRawMode!(false);
-    input.pause();
-  }
+  const background = await queryBackground(io);
   return (background && themeForBackground(background)) ?? themeFromColorFgBg(io.env.COLORFGBG) ?? 'dark';
 }
