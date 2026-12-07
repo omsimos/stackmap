@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DiagramDraft } from '@stackmap/core';
 import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi, groupedPlatform } from '@stackmap/core/samples';
-import { layoutCells, type TextMetrics } from '@stackmap/layout';
+import { layoutCells, type CellLayout, type TextMetrics } from '@stackmap/layout';
 import { paletteFor } from '../../src/view/palette';
 import { NO_FOCUS, rasterize, rasterText, type Raster } from '../../src/view/raster';
 import { node24 } from './node24';
@@ -50,6 +50,32 @@ describe.skipIf(!node24)('rasterize', () => {
     expect(topLeft(from)).toEqual(dark.selected);
     expect(topLeft(to)?.dim).toBeFalsy();
     expect(commerceApi.nodes.some((n) => n.id !== from && n.id !== to && topLeft(n.id)?.dim === true)).toBe(true);
+  });
+
+  it('keeps group and stage titles whole where a line crosses them', () => {
+    const layout: CellLayout = {
+      draft: {
+        kind: 'architecture',
+        title: 't',
+        groups: [{ id: 'tier', label: 'Data tier' }],
+        nodes: [
+          { id: 'a', type: 'service', card: { title: 'a' } },
+          { id: 'b', type: 'service', card: { title: 'b' } },
+        ],
+        edges: [{ id: 'ab', from: 'a', to: 'b' }],
+      },
+      width: 24,
+      height: 13,
+      nodes: { a: { x: 0, y: 0, w: 14, h: 3 }, b: { x: 0, y: 10, w: 14, h: 3 } },
+      groups: { tier: { x: 1, y: 5, w: 20, h: 3 } },
+      edges: { ab: [{ x: 5, y: 2 }, { x: 5, y: 10 }] },
+      labels: {},
+      stages: { two: { x: 4, y: 8, text: 'Two' } },
+    };
+    const rows = rasterText(rasterize(layout, dark, NO_FOCUS, metrics)).split('\n');
+    expect(rows[5]).toBe(' ┌─ Data tier ──────┐');
+    expect(rows[8]).toBe('    Two');
+    expect([rows[4]![5], rows[6]![5], rows[7]![5], rows[9]![5]]).toEqual(['│', '│', '│', '▼']);
   });
 
   it('keeps wide text inside its card and the row width', async () => {
