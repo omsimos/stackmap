@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DiagramDraft, DiagramEdge, DiagramNode, NodeType } from '@stackmap/core';
 import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi, groupedPlatform } from '@stackmap/core/samples';
-import { cardCells, layoutCells, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '../src/index';
+import { cardCells, layoutCells, type CellLabel, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '../src/index';
 
 const ascii: TextMetrics = {
   width: (s) => [...s].length,
@@ -38,10 +38,22 @@ function expectOrthogonal({ edges }: CellLayout) {
   }
 }
 
+const pill = (l: CellLabel) => ({ x: l.x - 1, y: l.y, w: ascii.width(l.text) + 2, h: 1 });
+
+function expectLabelsApart({ labels }: CellLayout) {
+  const placed = Object.entries(labels);
+  for (const [i, [a, la]] of placed.entries()) {
+    for (const [b, lb] of placed.slice(i + 1)) expect(intersects(pill(la), pill(lb)), `label ${a} (${la.text}) × ${b} (${lb.text})`).toBe(false);
+  }
+}
+
+function expectDrawable({ edges }: CellLayout) {
+  for (const [id, pts] of Object.entries(edges)) expect(new Set(pts.map((p) => `${p.x},${p.y}`)).size, `${id} ${JSON.stringify(pts)}`).toBeGreaterThanOrEqual(2);
+}
+
 function expectLabelsOffCards({ nodes, labels }: CellLayout) {
   for (const [id, l] of Object.entries(labels)) {
-    const pill = { x: l.x - 1, y: l.y, w: ascii.width(l.text) + 2, h: 1 };
-    for (const [n, c] of Object.entries(nodes)) expect(intersects(pill, c), `label ${id} over ${n}`).toBe(false);
+    for (const [n, c] of Object.entries(nodes)) expect(intersects(pill(l), c), `label ${id} over ${n}`).toBe(false);
   }
 }
 
@@ -78,6 +90,12 @@ describe.each(graphSamples)('%s', (_name, d) => {
   });
 
   it('keeps every label off every card', () => expectLabelsOffCards(laid));
+
+  it('keeps every label clear of every other, padding included', () => expectLabelsApart(laid));
+
+  it('places every label, whole where it fits', () => {
+    for (const e of d.edges.filter((x) => x.label)) expect(laid.labels[e.id]?.text.length, e.id).toBeGreaterThan(0);
+  });
 
   it('gives the same layout twice', async () => expect(await layoutCells(d, ascii)).toEqual(laid));
 });
@@ -185,6 +203,43 @@ it('jogs a straight run between cards whose sides share no middle row', async ()
   );
   expectEndsOnSides(out);
   expectOrthogonal(out);
+});
+
+it('keeps labels that share a run apart', async () => {
+  const out = await layoutCells(
+    draft({ direction: 'DOWN', nodes: [svc('a'), svc('b'), svc('c')], edges: [edge('ab', 'a', 'b', { label: 'valid' }), edge('ac', 'a', 'c', { label: 'enriched' })] }),
+    ascii,
+  );
+  expectLabelsApart(out);
+  expect(out.labels.ab?.text).toBe('valid');
+  expect(out.labels.ac?.text).toBe('enriched');
+});
+
+it('draws six self-loops on one card, each a real route', async () => {
+  for (const direction of ['RIGHT', 'DOWN'] as const) {
+    const loops = Array.from({ length: 6 }, (_, i) => edge(`loop${i}`, 'a', 'a', i % 2 ? { kind: 'return' } : {}));
+    const out = await layoutCells(draft({ direction, nodes: [svc('a'), svc('b')], edges: [...loops, edge('next', 'a', 'b')] }), ascii);
+    expectDrawable(out);
+    expectOrthogonal(out);
+  }
+});
+
+it('keeps a run straight where ELK gives its ends a hair apart (31.5 and 31.499999999999996)', async () => {
+  const card = (id: string, len: number, extra: Partial<DiagramNode> = {}, subtitle = false) => svc(id, { card: { title: 'x'.repeat(len), ...(subtitle ? { subtitle: 's' } : {}) }, ...extra });
+  const out = await layoutCells(
+    draft({
+      groups: [{ id: 'g1', label: 'G one' }, { id: 'g2', label: 'G2', parent: 'g1' }],
+      nodes: [card('n0', 6, { group: 'g2' }), card('n1', 4, { group: 'g1' }, true), card('n2', 19, {}, true), card('n3', 19, { group: 'g1' }), card('n4', 18), card('n5', 15, {}, true), card('n6', 17), card('n7', 20, {}, true)],
+      edges: [edge('e0', 'n7', 'n0', { label: 'llll', kind: 'return' }), edge('e1', 'n5', 'n7', { label: 'l'.repeat(14) }), edge('e2', 'n1', 'n3'), edge('e3', 'n0', 'n6', { label: 'l'.repeat(13) })],
+      phases: [
+        { id: 'p1', label: 'One', nodes: ['n0'] },
+        { id: 'p2', label: 'Two', nodes: ['n1'] },
+      ],
+    }),
+    ascii,
+  );
+  expectOrthogonal(out);
+  expectEndsOnSides(out);
 });
 
 it('refuses lane kinds', async () => {
