@@ -1,0 +1,300 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { DiagramDraft, ThemeName } from '@stackmap/core';
+import { GALLERY } from '@stackmap/core/gallery';
+import { commerceApi } from '@stackmap/core/samples';
+import { layoutCells, type TextMetrics } from '@stackmap/layout';
+import { node24 } from './node24';
+
+type ViewModule = typeof import('../../src/view/app');
+type TestApp = ReturnType<typeof import('tui').createTestApp>;
+
+const deployment = GALLERY['production-deployment'] as DiagramDraft;
+// The map's window: the screen less the header, the footer and, at 100 columns or more, the inspector and its gap.
+const viewport = (columns: number, rows: number) => ({ columns: columns - (columns >= 100 ? 39 : 0), rows: rows - 2 });
+
+function at(app: TestApp, text: string): { x: number; y: number } | null {
+  const rows = app.screen();
+  for (let y = 0; y < rows.length; y++) {
+    const x = rows[y]!.indexOf(text);
+    if (x >= 0) return { x, y };
+  }
+  return null;
+}
+
+describe.skipIf(!node24)('view app', () => {
+  let view: ViewModule;
+  let createTestApp: typeof import('tui').createTestApp;
+  let metrics: TextMetrics;
+  beforeAll(async () => {
+    view = await import('../../src/view/app');
+    ({ createTestApp } = await import('tui'));
+    ({ tuiMetrics: metrics } = await import('../../src/view/metrics'));
+  });
+
+  function start(size = { columns: 120, rows: 32 }, theme: ThemeName = 'dark') {
+    const quit = vi.fn();
+    const viewApp = view.createViewApp({ theme, metrics, quit });
+    const app = createTestApp({ ...size, mouse: true, view: viewApp.view, keys: viewApp.keys });
+    return { app, viewApp, quit };
+  }
+
+  async function open(draft: DiagramDraft, size = { columns: 120, rows: 32 }, theme: ThemeName = 'dark') {
+    const started = start(size, theme);
+    const layout = await layoutCells(draft, metrics);
+    started.viewApp.show(layout);
+    started.app.frame.redraw();
+    return { ...started, layout };
+  }
+
+  it('shows stackmap and an empty map before a diagram arrives', () => {
+    const { app, viewApp } = start();
+    app.press('tab');
+    app.press('t');
+    expect(app.screen()[0]).toContain('stackmap');
+    const map = viewport(120, 32);
+    expect(app.screen().slice(1, -1).every((row) => row.slice(0, map.columns).trim() === '')).toBe(true);
+    expect(viewApp.snapshot().selected).toBeNull();
+  });
+
+  it('shows the title and kind', async () => {
+    const { app } = await open(commerceApi);
+    expect(app.screen()[0]).toContain(commerceApi.title);
+    expect(app.screen()[0]).toContain(commerceApi.kind);
+  });
+
+  it('selects in draft order with Tab and Shift+Tab', async () => {
+    const forward = await open(commerceApi);
+    forward.app.press('tab');
+    expect(forward.viewApp.snapshot().selected).toBe(commerceApi.nodes[0]!.id);
+    forward.app.press('tab');
+    expect(forward.viewApp.snapshot().selected).toBe(commerceApi.nodes[1]!.id);
+    const back = await open(commerceApi);
+    back.app.press('shift+tab');
+    expect(back.viewApp.snapshot().selected).toBe(commerceApi.nodes.at(-1)!.id);
+  });
+
+  it('reveals a selected card that is off screen', async () => {
+    const { app, viewApp, layout } = await open(deployment, { columns: 80, rows: 24 });
+    const window = viewport(80, 24);
+    const offScreen = (id: string | null) => !!id && layout.nodes[id]!.x + layout.nodes[id]!.w > 80;
+    for (let i = 0; i < deployment.nodes.length && !offScreen(viewApp.snapshot().selected); i++) app.press('tab');
+    const { selected, camera } = viewApp.snapshot();
+    expect(offScreen(selected)).toBe(true);
+    const card = layout.nodes[selected!]!;
+    expect(card.x).toBeGreaterThanOrEqual(camera.x);
+    expect(card.x + card.w).toBeLessThanOrEqual(camera.x + window.columns);
+    expect(card.y).toBeGreaterThanOrEqual(camera.y);
+    expect(card.y + card.h).toBeLessThanOrEqual(camera.y + window.rows);
+  });
+
+  it('traces with t', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    app.press('tab');
+    expect(app.screen().at(-1)).not.toContain('trace ●');
+    app.press('t');
+    expect(viewApp.snapshot().trace).toBe(true);
+    expect(app.screen().at(-1)).toContain('trace ●');
+  });
+
+  it('selects the first search match as you type and keeps it on Enter', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    app.press('/');
+    expect(viewApp.snapshot().searching).toBe(true);
+    app.type('orders');
+    expect(viewApp.snapshot().selected).toBe('orders');
+    app.press('enter');
+    expect(viewApp.snapshot()).toMatchObject({ selected: 'orders', searching: false });
+  });
+
+  it('matches title, subtitle and id but not type', async () => {
+    const draft: DiagramDraft = {
+      kind: 'architecture',
+      title: 'Jobs',
+      nodes: [
+        { id: 'inbox', type: 'queue', card: { title: 'Inbox' } },
+        { id: 'worker', type: 'service', card: { title: 'Worker', subtitle: 'Drains the Queue' } },
+      ],
+      edges: [{ id: 'drain', from: 'inbox', to: 'worker' }],
+    };
+    const { app, viewApp } = await open(draft);
+    app.press('/');
+    app.type('queue');
+    expect(viewApp.snapshot().selected).toBe('worker');
+    app.press('escape');
+    app.press('/');
+    app.type('INBOX');
+    expect(viewApp.snapshot().selected).toBe('inbox');
+  });
+
+  it('restores the earlier selection when search is cancelled', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    app.press('tab');
+    app.press('/');
+    app.type('redis');
+    expect(viewApp.snapshot().selected).toBe('sessions');
+    app.press('escape');
+    expect(viewApp.snapshot()).toMatchObject({ selected: commerceApi.nodes[0]!.id, searching: false });
+  });
+
+  it('opens views with digits and shows all with 0', async () => {
+    const draft: DiagramDraft = {
+      ...commerceApi,
+      views: [...commerceApi.views!, { id: 'edge', label: 'Edge', nodes: ['edge', 'commerce-api-1'] }],
+    };
+    const { app, viewApp } = await open(draft);
+    expect(app.screen()[0]).toContain('1·Data tier');
+    expect(app.screen()[0]).toContain('2·Edge');
+    expect(app.screen().at(-1)).toContain('1-2 views');
+    app.press('2');
+    expect(viewApp.snapshot().view).toBe(1);
+    app.press('7');
+    expect(viewApp.snapshot().view).toBe(1);
+    app.press('0');
+    expect(viewApp.snapshot().view).toBeNull();
+
+    const plain = await open({ ...commerceApi, views: undefined });
+    expect(plain.app.screen()[0]).not.toContain('1·');
+    expect(plain.app.screen().at(-1)).not.toContain('1-');
+    plain.app.press('1');
+    expect(plain.viewApp.snapshot().view).toBeNull();
+  });
+
+  it('steps back with Esc: search, trace, selection, view', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    app.press('1');
+    app.press('tab');
+    app.press('t');
+    app.press('/');
+    expect(viewApp.snapshot()).toMatchObject({ view: 0, selected: 'orders', trace: true, searching: true });
+    app.press('escape');
+    expect(viewApp.snapshot()).toMatchObject({ view: 0, selected: 'orders', trace: true, searching: false });
+    app.press('escape');
+    expect(viewApp.snapshot()).toMatchObject({ view: 0, selected: 'orders', trace: false });
+    app.press('escape');
+    expect(viewApp.snapshot()).toMatchObject({ view: 0, selected: null });
+    app.press('escape');
+    expect(viewApp.snapshot().view).toBeNull();
+  });
+
+  it('selects with a click and clears on empty space', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    const title = at(app, 'OpenShip Edge')!;
+    app.click(title.x, title.y);
+    expect(viewApp.snapshot().selected).toBe('edge');
+    expect(app.screen()[2]![2]).toBe(' ');
+    app.click(2, 2);
+    expect(viewApp.snapshot().selected).toBeNull();
+  });
+
+  it('pans with arrows, 4 at a time with Shift', async () => {
+    const { app, viewApp } = await open(deployment, { columns: 80, rows: 24 });
+    app.press('right');
+    expect(viewApp.snapshot().camera.x).toBe(1);
+    app.press('shift+right');
+    expect(viewApp.snapshot().camera.x).toBe(5);
+    app.press('down');
+    expect(viewApp.snapshot().camera.y).toBe(1);
+  });
+
+  it('pans with a drag and the wheel without changing the selection', async () => {
+    const { app, viewApp } = await open(deployment, { columns: 80, rows: 24 });
+    const sgr = (code: number, x: number, y: number, end: 'M' | 'm') => `\x1b[<${code};${x + 1};${y + 1}${end}`;
+    app.input(sgr(0, 40, 10, 'M'));
+    app.input(sgr(32, 30, 8, 'M'));
+    app.input(sgr(0, 30, 8, 'm'));
+    expect(viewApp.snapshot()).toMatchObject({ selected: null, camera: { x: 10, y: 2 } });
+    app.wheel(40, 10, 'down');
+    expect(viewApp.snapshot().camera).toEqual({ x: 10, y: 5 });
+  });
+
+  it('hides the inspector below 100 columns and clamps the camera on resize', async () => {
+    const { app } = await open(commerceApi);
+    app.press('tab');
+    expect(at(app, 'Outgoing 3')).not.toBeNull();
+    app.resize(99, 24);
+    expect(at(app, 'Outgoing')).toBeNull();
+
+    const wide = await open(deployment, { columns: 80, rows: 24 });
+    for (let i = 0; i < 200; i++) wide.app.press('shift+right');
+    expect(wide.viewApp.snapshot().camera.x).toBe(wide.layout.width - viewport(80, 24).columns);
+    wide.app.resize(200, 40);
+    expect(wide.viewApp.snapshot().camera.x).toBe(Math.max(0, wide.layout.width - viewport(200, 40).columns));
+  });
+
+  it('ignores a late terminal reply', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    app.press('tab');
+    const before = viewApp.snapshot();
+    app.input('\x1b]11;rgb:0000/0000/0000\x07');
+    expect(viewApp.snapshot()).toEqual(before);
+  });
+
+  it('ignores letters that arrive in a burst', async () => {
+    const { app, viewApp, quit } = await open(commerceApi);
+    app.press('tab');
+    app.input('tq');
+    expect(viewApp.snapshot().trace).toBe(false);
+    expect(quit).not.toHaveBeenCalled();
+    app.input('t');
+    expect(viewApp.snapshot().trace).toBe(true);
+  });
+
+  it('keeps the selection across a reload when the node still exists', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    app.press('1');
+    app.press('tab');
+    viewApp.show(await layoutCells(commerceApi, metrics));
+    expect(viewApp.snapshot()).toMatchObject({ selected: 'orders', view: 0 });
+    const withoutOrders: DiagramDraft = {
+      ...commerceApi,
+      nodes: commerceApi.nodes.filter((n) => n.id !== 'orders'),
+      edges: commerceApi.edges.filter((e) => e.to !== 'orders'),
+      views: [],
+    };
+    viewApp.show(await layoutCells(withoutOrders, metrics));
+    expect(viewApp.snapshot()).toMatchObject({ selected: null, view: null });
+  });
+
+  it('shows the watch report in the footer', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    viewApp.report('✗ 1 error: nodes[2].type is not a node type');
+    app.frame.redraw();
+    expect(app.screen().at(-1)).toContain('✗ 1 error: nodes[2].type is not a node type');
+    viewApp.report(null);
+    app.frame.redraw();
+    expect(app.screen().at(-1)).not.toContain('✗');
+  });
+
+  it('lists every edge in the inspector and links evidence', async () => {
+    const { app } = await open(commerceApi);
+    app.press('/');
+    app.type('orders');
+    app.press('enter');
+    expect(at(app, 'Incoming 3')).not.toBeNull();
+    const evidence = at(app, 'infra/orders/postgres.tf:12')!;
+    expect(app.cell(evidence.x, evidence.y).link).toBe('https://github.com/omsimos/stackmap/blob/main/infra/orders/postgres.tf#L12');
+  });
+
+  it.each(['dark', 'light'] as const)('paints no background in the %s theme', async (theme) => {
+    const { app } = await open(commerceApi, { columns: 120, rows: 32 }, theme);
+    app.press('tab');
+    const rows = app.screen();
+    for (let y = 0; y < rows.length; y++) for (let x = 0; x < 120; x++) expect(app.cell(x, y).bg).toBe('default');
+  });
+
+  it('quits with q and Ctrl+C', async () => {
+    const { app, quit } = await open(commerceApi);
+    app.press('q');
+    expect(quit).toHaveBeenCalledTimes(1);
+    app.press('ctrl+c');
+    expect(quit).toHaveBeenCalledTimes(2);
+  });
+
+  it('links evidence to the source', () => {
+    expect(view.evidenceUrl({ url: 'https://g.com/a/b/blob/main/' }, { file: 'src/x.ts', line: 12 })).toBe(
+      'https://g.com/a/b/blob/main/src/x.ts#L12',
+    );
+    expect(view.evidenceUrl({ url: 'https://g.com/a/b/blob/main' }, { file: 'src/x.ts' })).toBe('https://g.com/a/b/blob/main/src/x.ts');
+    expect(view.evidenceUrl(undefined, { file: 'src/x.ts' })).toBeUndefined();
+  });
+});
