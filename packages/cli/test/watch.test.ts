@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -46,9 +46,10 @@ it('skips a save that leaves the bytes unchanged', async () => {
   const rebuild = vi.fn(async () => {});
   watch = watchFile(file, rebuild, () => {});
   await watch.ready;
-  writeFileSync(file, 'one');
+  await saveUntil(() => rebuild.mock.calls.length, 2);
+  writeFileSync(file, readFileSync(file));
   await pause(300);
-  expect(rebuild).toHaveBeenCalledTimes(1);
+  expect(rebuild).toHaveBeenCalledTimes(2);
 });
 
 it('reports a rebuild that throws through onError without stopping', async () => {
