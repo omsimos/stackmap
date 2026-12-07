@@ -1,6 +1,7 @@
 import type { DiagramDraft, DiagramEdge } from '@stackmap/core';
 import { routeCells, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '@stackmap/layout';
 import { dimmed, type CellStyle, type Palette } from './palette';
+import { printable } from './printable';
 
 /** Nodes and edges drawn at full strength; everything else is dimmed. Null sets dim nothing. */
 export interface Focus { nodes: Set<string> | null; edges: Set<string> | null; selected: string | null }
@@ -55,7 +56,9 @@ function canvas(w: number, h: number, metrics: TextMetrics) {
     ch[i] = c;
     st[i] = style;
   };
-  const write = (x: number, y: number, text: string, style: CellStyle, columns = Infinity) => {
+  /** Every diagram string reaches the grid through here. */
+  const write = (x: number, y: number, raw: string, style: CellStyle, columns = Infinity) => {
+    const text = printable(raw);
     let cx = x;
     for (const { segment } of graphemes.segment(columns === Infinity ? text : metrics.truncate(text, Math.max(0, columns)))) {
       const width = metrics.width(segment);

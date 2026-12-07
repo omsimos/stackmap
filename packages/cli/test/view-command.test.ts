@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi } from '@stackmap/core/samples';
 import { run } from '../src/run';
+import { CONTROL, hostile } from './view/hostile';
 import { node24 } from './view/node24';
 
 type ViewModule = typeof import('../src/view/index');
@@ -115,6 +116,13 @@ describe.skipIf(!node24)('view', () => {
 
   it('prints through the CLI', async () => {
     expect(await cli('view', file('d.json', commerceApi), '--print')).toEqual({ code: 0, stdout: snapshot('commerce-api'), stderr: '' });
+  });
+
+  it('prints a hostile diagram without its control characters', async () => {
+    const r = await cli('view', file('d.json', hostile(commerceApi)), '--print');
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain('\uFFFD');
+    expect(r.stdout.replaceAll('\n', '')).not.toMatch(CONTROL);
   });
 
   it('refuses a lane kind', async () => {

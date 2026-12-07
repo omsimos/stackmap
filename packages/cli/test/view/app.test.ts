@@ -3,6 +3,7 @@ import type { DiagramDraft, ThemeName } from '@stackmap/core';
 import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi } from '@stackmap/core/samples';
 import { layoutCells, type TextMetrics } from '@stackmap/layout';
+import { CONTROL, hostile, OSC52, OSC52_SHOWN } from './hostile';
 import { node24 } from './node24';
 
 type ViewModule = typeof import('../../src/view/app');
@@ -351,5 +352,26 @@ describe.skipIf(!node24)('view app', () => {
     );
     expect(view.evidenceUrl({ url: 'https://g.com/a/b/blob/main' }, { file: 'src/x.ts' })).toBe('https://g.com/a/b/blob/main/src/x.ts');
     expect(view.evidenceUrl(undefined, { file: 'src/x.ts' })).toBeUndefined();
+  });
+
+  it('draws control characters from the diagram and the watch report as U+FFFD', async () => {
+    const { app, viewApp } = await open(hostile(commerceApi));
+    viewApp.report(`${OSC52}cannot read d.json`);
+    app.frame.redraw();
+    const cells = () => app.screen().flatMap((_, y) => Array.from({ length: 120 }, (_, x) => app.cell(x, y).text));
+    expect(app.screen().join('\n')).toContain(`${OSC52_SHOWN}Note`);
+    expect(app.screen().at(-1)).toContain(`${OSC52_SHOWN}cannot read d.json`);
+    expect(cells().some((c) => CONTROL.test(c))).toBe(false);
+    app.press('tab');
+    expect(app.screen().join('\n')).toContain(`${OSC52_SHOWN}OpenShip Edge`);
+    expect(app.screen().join('\n')).toContain(`│   ${OSC52_SHOWN}call`);
+    expect(cells().some((c) => CONTROL.test(c))).toBe(false);
+  });
+
+  it('keeps control characters out of evidence links', () => {
+    const url = view.evidenceUrl({ url: `https://g.com/a\x1b]8;;/blob/main` }, { file: `src/${OSC52}x y.ts`, line: 3 })!;
+    expect(url).not.toMatch(CONTROL);
+    expect(url).toBe('https://g.com/a]8;;/blob/main/src/%5D52%3Bc%3BaGk%3Dx%20y.ts#L3');
+    expect(view.evidenceUrl({ url: 'https://g.com' }, { file: 'src/\ud800.ts' })).toBe('https://g.com/src/%EF%BF%BD.ts');
   });
 });
