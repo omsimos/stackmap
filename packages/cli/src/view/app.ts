@@ -2,6 +2,7 @@ import { drawBox, type Frame, Input, type Key, matchesShortcut, type Mouse, type
 import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, ThemeName } from '@stackmap/core';
 import type { CellLayout, TextMetrics } from '@stackmap/layout';
 import { paletteFor, type CellStyle } from './palette';
+import { printable, urlPath, urlWithoutControls } from './printable';
 import { NO_FOCUS, rasterize, type Focus, type Raster } from './raster';
 
 export interface ViewAppOptions { theme: ThemeName; metrics: TextMetrics; quit: () => void }
@@ -31,7 +32,7 @@ const ARROWS: Partial<Record<Key['name'], [number, number]>> = { left: [-1, 0], 
 
 export function evidenceUrl(source: { url: string } | undefined, ev: { file: string; line?: number }): string | undefined {
   if (!source) return undefined;
-  return `${source.url.replace(/\/$/, '')}/${ev.file}${ev.line === undefined ? '' : `#L${ev.line}`}`;
+  return `${urlWithoutControls(source.url).replace(/\/$/, '')}/${urlPath(ev.file)}${ev.line === undefined ? '' : `#L${ev.line}`}`;
 }
 
 interface Graph {
@@ -273,8 +274,9 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return searching ? false : command(key);
   }
 
+  /** Every string the app draws goes through here. */
   const put = (frame: Frame, x: number, y: number, value: string, style: CellStyle | null, clip?: Rect) =>
-    text(frame, x, y, value, style ? styleOf(style) : undefined, clip);
+    text(frame, x, y, printable(value), style ? styleOf(style) : undefined, clip);
 
   function segments(frame: Frame, x: number, y: number, parts: Segment[], clip: Rect) {
     let at = x;

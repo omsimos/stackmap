@@ -5,6 +5,7 @@ import { commerceApi, groupedPlatform } from '@stackmap/core/samples';
 import { layoutCells, type CellLayout, type TextMetrics } from '@stackmap/layout';
 import { paletteFor } from '../../src/view/palette';
 import { NO_FOCUS, rasterize, rasterText, type Raster } from '../../src/view/raster';
+import { CONTROL, hostile, OSC52_SHOWN } from './hostile';
 import { node24 } from './node24';
 
 const DRAWN_KINDS = new Set(['architecture', 'dataflow', 'sequence']);
@@ -103,5 +104,17 @@ describe.skipIf(!node24)('rasterize', () => {
       expect(x + 1).toBeLessThan(card.x + card.w - 1);
       expect(raster.ch[i + 1]).toBe('');
     }
+  });
+
+  it.each([
+    ['commerce-api', commerceApi],
+    ['grouped-platform', groupedPlatform],
+  ] as const)('draws control characters in %s as U+FFFD, in the columns they were measured in', async (_, draft) => {
+    const layout = await layoutCells(hostile(draft), metrics);
+    const text = rasterText(rasterize(layout, dark, NO_FOCUS, metrics));
+    expect(text.replaceAll('\n', '')).not.toMatch(CONTROL);
+    expect(text.split('\n').every((line) => metrics.width(line) <= layout.width)).toBe(true);
+    expect(text).toContain(OSC52_SHOWN);
+    expect(text).toBe(await print(hostile(draft, OSC52_SHOWN)));
   });
 });
