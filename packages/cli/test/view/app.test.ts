@@ -4,7 +4,6 @@ import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi } from '@stackmap/core/samples';
 import { layoutCells, type TextMetrics } from '@stackmap/layout';
 import { paletteFor } from '../../src/view/palette';
-import { bigDigits } from '../../src/view/pixels';
 import { IDLE_MS } from '../../src/view/traffic';
 import { CONTROL, hostile, OSC52, OSC52_SHOWN } from './hostile';
 import { node24 } from './node24';
@@ -15,6 +14,13 @@ type TestApp = ReturnType<typeof import('tui').createTestApp>;
 const deployment = GALLERY['production-deployment'] as DiagramDraft;
 // The map's window: the screen less the header, the footer and, at 100 columns or more, the inspector and its gap.
 const viewport = (columns: number, rows: number) => ({ columns: columns - (columns >= 100 ? 39 : 0), rows: rows - 2 });
+/** The map's window less the scrollbars a layout of `size` needs in it. */
+function scrolled(columns: number, rows: number, size: { width: number; height: number }) {
+  const map = viewport(columns, rows);
+  const h = size.width > map.columns;
+  const v = size.height > map.rows - Number(h);
+  return { columns: map.columns - Number(v), rows: map.rows - Number(h) };
+}
 
 function at(app: TestApp, text: string): { x: number; y: number } | null {
   const rows = app.screen();
@@ -231,9 +237,9 @@ describe.skipIf(!node24)('view app', () => {
 
     const wide = await open(deployment, { columns: 80, rows: 24 });
     for (let i = 0; i < 200; i++) wide.app.press('shift+right');
-    expect(wide.viewApp.snapshot().camera.x).toBe(wide.layout.width - viewport(80, 24).columns);
+    expect(wide.viewApp.snapshot().camera.x).toBe(wide.layout.width - scrolled(80, 24, wide.layout).columns);
     wide.app.resize(200, 40);
-    expect(wide.viewApp.snapshot().camera.x).toBe(Math.max(0, wide.layout.width - viewport(200, 40).columns));
+    expect(wide.viewApp.snapshot().camera.x).toBe(Math.max(0, wide.layout.width - scrolled(200, 40, wide.layout).columns));
   });
 
   it('traces upstream through a node already reached downstream', async () => {
@@ -457,16 +463,16 @@ describe.skipIf(!node24)('view app', () => {
     for (const hint of hints) expect(['tab select', 't trace', '/ search', '1 view', '? keys', 'q quit']).toContain(hint);
   });
 
-  it('shows an overview of a map larger than the screen, steers by click and hides with m', async () => {
-    const { app, viewApp } = await open(deployment, { columns: 80, rows: 24 });
-    const label = at(app, 'overview')!;
-    expect(label).not.toBeNull();
-    app.click(78, 21);
-    expect(viewApp.snapshot().camera.x).toBeGreaterThan(0);
-    app.press('m');
-    expect(at(app, 'overview')).toBeNull();
-    const small = await open(commerceApi);
-    expect(at(small.app, 'overview')).toBeNull();
+  it('shows scrollbars on a map larger than the screen and pans by clicking them', async () => {
+    const { app, viewApp, layout } = await open(deployment, { columns: 80, rows: 24 });
+    const map = scrolled(80, 24, layout);
+    const bottom = app.screen()[1 + map.rows]!.slice(0, map.columns);
+    expect(bottom).toMatch(/^━+─+$/);
+    app.click(map.columns - 1, 1 + map.rows);
+    expect(viewApp.snapshot().camera.x).toBe(layout.width - map.columns);
+    expect(app.screen()[1 + map.rows]!.slice(0, map.columns)).toMatch(/^─+━+$/);
+    const small = await open({ kind: 'architecture', title: 'One', nodes: [{ id: 'a', type: 'service', card: { title: 'Alone' } }], edges: [] });
+    expect(small.app.screen().some((row) => /[┃━]/.test(row.slice(0, 81)))).toBe(false);
   });
 
   it('glides the camera to a selected card and lands where a jump would', async () => {
@@ -552,24 +558,12 @@ describe.skipIf(!node24)('view app', () => {
     expect(lines()).toBe(still);
   });
 
-  it('counts nodes and edges in big digits and bars each type, for the open view', async () => {
+  it('counts nodes and edges and bars each type, for the open view', async () => {
     const { app } = await open(commerceApi);
-    const digits = (n: number) => bigDigits(n)[0];
-    const types = new Set(commerceApi.nodes.map((n) => n.type));
-    expect(at(app, digits(commerceApi.nodes.length))).not.toBeNull();
-    expect(at(app, 'nodes')).not.toBeNull();
-    for (const type of types) expect(at(app, type)).not.toBeNull();
+    expect(at(app, `${commerceApi.nodes.length} nodes · ${commerceApi.edges.length} edges`)).not.toBeNull();
+    for (const type of new Set(commerceApi.nodes.map((n) => n.type))) expect(at(app, type)).not.toBeNull();
     const first = commerceApi.views![0]!;
     app.press('1');
-    expect(at(app, digits(first.nodes.length))).not.toBeNull();
-  });
-
-  it('counts the numbers up when they change', async () => {
-    const { app } = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
-    const total = bigDigits(commerceApi.nodes.length)[0];
-    app.advance(16);
-    expect(at(app, total)).toBeNull();
-    settle(app, 1000);
-    expect(at(app, total)).not.toBeNull();
+    expect(at(app, `${first.nodes.length} nodes ·`)).not.toBeNull();
   });
 });

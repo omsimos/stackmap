@@ -1,10 +1,8 @@
 import { createTransition, defaultTheme, drawBox, drawMatches, type Frame, Input, type Key, matchesShortcut, type Mouse, paint, type Rect, type StyleInput, text, type Theme, type Transition, wrap } from 'tui';
 import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, NodeType, ThemeName } from '@stackmap/core';
 import { routeCells, type CellLayout, type CellPoint, type TextMetrics } from '@stackmap/layout';
-import { createMinimap, fitMinimap, minimapCell, type MinimapFit } from './minimap';
 import { createLens, createSweep, PING_MS, type Point, RIPPLE, SWEEP_BAND, type Sweep } from './motion';
 import { mix, paletteFor, type CellStyle } from './palette';
-import { bigDigits } from './pixels';
 import { printable, urlPath, urlWithoutControls } from './printable';
 import { NO_FOCUS, rasterize, type Focus, type Raster } from './raster';
 import { rankMatches } from './search';
@@ -42,8 +40,6 @@ export interface ViewApp {
 }
 
 const INSPECTOR = { columns: 38, minScreen: 100 } as const;
-/** In the inspector's column it takes the bottom rows; on a narrow screen it floats over the map's corner. */
-const MINIMAP = { rows: 9, floating: { columns: 26, rows: 8 }, minMap: { columns: 48, rows: 14 } } as const;
 const SEARCH_FIELD = 24;
 const RESULTS = { columns: 44, rows: 8 } as const;
 /** a cut view tab keeps its digit and at least three letters, as `2·Asy…` */
@@ -131,7 +127,7 @@ const HELP: [keys: string, action: string][] = [
   ['/', 'search · ↑↓ pick · enter keep'],
   ['1-9  0', 'open a view · show everything'],
   ['arrows', 'pan · shift moves 4 at a time'],
-  ['m', 'overview on or off'],
+  ['scrollbars', 'click or drag to pan'],
   ['esc', 'step back'],
   ['?', 'these keys'],
   ['q', 'quit'],
@@ -154,7 +150,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   const palette = paletteFor(options.theme);
   const { metrics } = options;
   const motion = options.motion ?? true;
-  const minimap = createMinimap(palette);
   const lens = createLens(motion);
   const traffic = createTraffic(motion);
   const muted = palette.muted;
@@ -188,15 +183,14 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   let sweep: Sweep | null = null;
   let hovered: string | null = null;
   let help = false;
-  let overview = true;
-  let overviewFit: MinimapFit | null = null;
-  let steering = false;
+  /** the map's scrollbars this frame, each null while the map fits that way */
+  let bars: { v: Rect | null; h: Rect | null } = { v: null, h: null };
+  let steering: 'v' | 'h' | null = null;
   let results: string[] = [];
   let pick = 0;
   let routes = new Map<string, CellPoint[]>();
   let lanesKey = '';
-  /** where each packet's head is this frame, for the overview */
-  let flying: (Point & { color: string })[] = [];
+  let packets = 0;
   /** the last packet to land on each card, by frame time */
   const pings = new Map<string, { from: string; time: number }>();
   /** the ring spreading from a newly selected card; a null start asks the next frame to start it */
@@ -247,10 +241,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     }, 'glide');
   }
 
-  function centreOn(at: Point, how: 'glide' | 'jump') {
-    aim({ x: at.x - Math.floor(map.columns / 2), y: at.y - Math.floor(map.rows / 2) }, how);
-  }
-
   function select(id: string | null) {
     if (id && id !== selected && motion) ripple = { id, start: null };
     selected = id;
@@ -293,20 +283,21 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return true;
   }
 
-  const onOverview = (m: Mouse) => !!overviewFit && inside(area(overviewFit.rect), m.x, m.y);
+  const barAt = (m: Mouse) => (bars.v && inside(area(bars.v), m.x, m.y) ? 'v' : bars.h && inside(area(bars.h), m.x, m.y) ? 'h' : null);
 
   function mouse(m: Mouse): boolean {
-    if (overviewFit && (steering || (m.action === 'press' && m.button === 'left' && onOverview(m)))) {
-      if (m.action === 'release') steering = false;
+    const bar = steering ?? (m.action === 'press' && m.button === 'left' ? barAt(m) : null);
+    if (bar) {
+      if (m.action === 'release') steering = null;
       else {
-        steering = true;
-        centreOn(minimapCell(overviewFit, m.x, m.y), m.action === 'press' ? 'glide' : 'jump');
+        steering = bar;
+        scrollTo(bar, m);
       }
       return true;
     }
     switch (m.action) {
       case 'move': {
-        const over = onOverview(m) ? null : nodeAt(m.x, m.y);
+        const over = nodeAt(m.x, m.y);
         if (over === hovered) return false;
         hovered = over;
         return true;
@@ -362,7 +353,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     if (key.text === 'q') options.quit();
     else if (key.text === 't') trace = !trace;
     else if (key.text === '?') help = true;
-    else if (key.text === 'm') overview = !overview;
     else if (key.text === '/') {
       searching = true;
       query = '';
@@ -463,15 +453,13 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       traffic.route(lanes());
     }
     const moving = traffic.update(frame);
-    flying = [];
+    packets = moving.packets.length;
     for (const a of moving.arrivals) pings.set(a.node, { from: a.from, time: frame.time });
     const heads = new Set<number>();
     for (const { lane, at } of moving.packets) {
       const cells = routes.get(lane.id) ?? [];
       const color = packetColor(lane);
       const head = Math.floor(at);
-      const tip = cells[Math.min(head, cells.length - 1)];
-      if (tip) flying.push({ x: tip.x, y: tip.y, color });
       for (let back = TAIL; back >= 0; back--) {
         const cell = cells[head - back];
         if (!cell || head - back < 1 || head - back >= cells.length - 1) continue;
@@ -655,25 +643,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return Math.round(entry.shown.update(frame));
   }
 
-  /** Numbers in half-block digits, side by side, each over its label. */
-  function bigNumbers(frame: Frame, stats: [key: string, value: number, label: string, style: CellStyle][]): Line[] {
-    const blocks = stats.map(([key, value, label, style]) => ({
-      rows: bigDigits(count(key, value, frame)),
-      label,
-      style,
-      w: Math.max(metrics.width(bigDigits(value)[0]), metrics.width(label)),
-    }));
-    const row = (pick: (b: (typeof blocks)[number]) => Segment): Line => ({
-      text: '',
-      style: muted,
-      parts: blocks.flatMap((b, i): Segment[] => {
-        const [value, style] = pick(b);
-        return [...(i ? [['   ', muted] satisfies Segment] : []), [value.padEnd(b.w), style]];
-      }),
-    });
-    return [0, 1, 2].map((y) => row((b) => [b.rows[y]!, b.style])).concat(row((b) => [b.label, muted]));
-  }
-
   /** A thin bar for each type, as long as its share of all the nodes. */
   function typeBars(frame: Frame, nodes: DiagramNode[], columns: number): Line[] {
     const tally = new Map<NodeType, number>();
@@ -732,7 +701,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       const nodes = members ? draft.nodes.filter((n) => members.has(n.id)) : draft.nodes;
       const edges = members ? viewFocus(graph, open!.nodes).edges!.size : draft.edges.length;
       gap();
-      lines.push(...bigNumbers(frame, [['nodes', nodes.length, 'nodes', palette.selected], ['edges', edges, 'edges', strong]]));
+      lines.push({ text: `${nodes.length} nodes · ${edges} edges`, style: muted });
       gap();
       lines.push(...typeBars(frame, nodes, columns));
       for (const note of draft.notes ?? []) {
@@ -800,22 +769,41 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     }
   }
 
-  /** Where the overview goes this frame, or null when the whole map already fits. */
-  function overviewBox(side: number, columns: number): Rect | null {
-    if (!overview || !layout || (layout.width <= map.columns && layout.height <= map.rows)) return null;
-    if (side) return { x: columns - side, y: map.y + map.rows - MINIMAP.rows, columns: side, rows: MINIMAP.rows };
-    if (map.columns < MINIMAP.minMap.columns || map.rows < MINIMAP.minMap.rows) return null;
-    const { columns: w, rows: h } = MINIMAP.floating;
-    return { x: map.x + map.columns - w, y: map.y + map.rows - h, columns: w, rows: h };
+  /** A scrollbar's thumb: `view` of `total` cells, scrolled to `at`, on a track `length` cells long. */
+  function thumb(length: number, view: number, total: number, at: number) {
+    const size = Math.max(1, Math.min(length, Math.round((length * view) / total)));
+    return { size, pos: total > view ? Math.round(((length - size) * at) / (total - view)) : 0 };
   }
 
-  function drawOverview(frame: Frame, box: Rect) {
+  function drawScrollbars(frame: Frame) {
     if (!layout) return;
-    surfaceOf(frame, box, surface.raised);
-    const inner = frameBox(frame, box, rule);
-    put(frame, box.x + 2, box.y, ' overview ', heading, { ...box, columns: box.columns - 2, rows: 1 });
-    overviewFit = fitMinimap(inner, layout);
-    minimap.draw(frame, overviewFit, layout, focus(), { x: shown.x, y: shown.y, columns: map.columns, rows: map.rows }, flying);
+    ground = surface.page;
+    if (bars.v) {
+      const { size, pos } = thumb(bars.v.rows, map.rows, layout.height, shown.y);
+      for (let i = 0; i < bars.v.rows; i++) {
+        const on = i >= pos && i < pos + size;
+        put(frame, bars.v.x, bars.v.y + i, on ? '┃' : '│', on ? muted : track);
+      }
+    }
+    if (bars.h) {
+      const { size, pos } = thumb(bars.h.columns, map.columns, layout.width, shown.x);
+      for (let i = 0; i < bars.h.columns; i++) {
+        const on = i >= pos && i < pos + size;
+        put(frame, bars.h.x + i, bars.h.y, on ? '━' : '─', on ? muted : track);
+      }
+    }
+  }
+
+  /** Pans so the thumb of the bar under the mouse centres on it, as dragging a scrollbar does. */
+  function scrollTo(axis: 'v' | 'h', m: Mouse) {
+    const bar = bars[axis];
+    if (!bar || !layout) return;
+    const [length, view, total, at] =
+      axis === 'v' ? [bar.rows, map.rows, layout.height, m.y - bar.y] : [bar.columns, map.columns, layout.width, m.x - bar.x];
+    const { size } = thumb(length, view, total, 0);
+    const share = Math.max(0, Math.min(1, (at - size / 2) / Math.max(1, length - size)));
+    const to = Math.round(share * (total - view));
+    aim(axis === 'v' ? { x: camera.x, y: to } : { x: to, y: camera.y }, m.action === 'press' ? 'glide' : 'jump');
   }
 
   function drawResults(frame: Frame, columns: number) {
@@ -869,14 +857,22 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const { columns, rows } = frame.rect;
     const side = columns >= INSPECTOR.minScreen ? INSPECTOR.columns : 0;
     map = { x: 0, y: 1, columns: columns - (side ? side + 1 : 0), rows: Math.max(0, rows - 2) };
+    // A bar takes the map's last column or row, which can make the map too small the other way too.
+    const wide = (v: boolean) => !!layout && layout.width > map.columns - Number(v);
+    const tall = (h: boolean) => !!layout && layout.height > map.rows - Number(h);
+    const v = tall(wide(tall(false)));
+    const h = wide(v);
+    map = { ...map, columns: map.columns - Number(v), rows: map.rows - Number(h) };
+    bars = {
+      v: v ? { x: map.x + map.columns, y: map.y, columns: 1, rows: map.rows } : null,
+      h: h ? { x: map.x, y: map.y + map.rows, columns: map.columns, rows: 1 } : null,
+    };
     const fits = clamped(camera);
     if (fits.x !== camera.x || fits.y !== camera.y) aim(fits, 'jump');
     surfaceOf(frame, frame.rect, surface.page);
     drawMap(frame);
-    const mini = overviewBox(side, columns);
-    if (side) drawInspector(frame, { x: columns - side, y: 1, columns: side, rows: map.rows - (mini ? MINIMAP.rows : 0) });
-    overviewFit = null;
-    if (mini) drawOverview(frame, mini);
+    drawScrollbars(frame);
+    if (side) drawInspector(frame, { x: columns - side, y: 1, columns: side, rows: rows - 2 });
     drawHeader(frame, columns);
     drawFooter(frame, rows - 1, columns);
     drawResults(frame, columns);
@@ -908,6 +904,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     report: (message) => {
       status = message;
     },
-    snapshot: () => ({ selected, trace, view, searching, camera: { ...camera }, hovered, help, packets: flying.length }),
+    snapshot: () => ({ selected, trace, view, searching, camera: { ...camera }, hovered, help, packets }),
   };
 }

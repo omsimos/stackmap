@@ -1,6 +1,5 @@
 import type { Frame } from 'tui';
 import { describe, expect, it } from 'vitest';
-import { bigDigits } from '../../src/view/pixels';
 import { createTraffic, IDLE_MS, type Lane } from '../../src/view/traffic';
 
 /** Steps `traffic` through `ms` of frames 16 ms apart, collecting where packets land and whether it asked for more. */
@@ -54,12 +53,5 @@ describe('traffic', () => {
     const traffic = createTraffic(false);
     traffic.route([lane]);
     expect(run(traffic, 0, 1000)).toEqual({ landed: [], animating: false, packets: 0 });
-  });
-});
-
-describe('pixels', () => {
-  it('draws digits three cells wide with a gap between them', () => {
-    expect(bigDigits(10)).toEqual(['▄█  █▀█', ' █  █ █', '▀▀▀ ▀▀▀']);
-    expect(bigDigits(7)).toEqual(['▀▀█', ' ▄▀', ' ▀ ']);
   });
 });
