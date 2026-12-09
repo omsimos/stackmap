@@ -187,6 +187,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   let camera = { x: 0, y: 0 };
   let shown: Point = { x: 0, y: 0 };
   let sweep: Sweep | null = null;
+  /** set until the first frame with a map aims the camera at the diagram's first card */
+  let opening = false;
   let hovered: string | null = null;
   let help = false;
   /** the map's scrollbars this frame, each null while the map fits that way */
@@ -379,6 +381,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     if (key.name === 'char' && !key.alone) return false;
     traffic.wake();
     sweep = null;
+    opening = false;
     if (key.mouse) return mouse(key.mouse);
     if (matchesShortcut(key, 'ctrl+c')) {
       options.quit();
@@ -892,6 +895,10 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       v: layout && layout.height > map.rows ? { x: box.x + box.columns - 1, y: map.y, columns: 1, rows: map.rows } : null,
       h: layout && layout.width > map.columns ? { x: map.x, y: map.y + map.rows, columns: map.columns, rows: 1 } : null,
     };
+    const first = opening && layout ? layout.nodes[layout.draft.nodes[0]?.id ?? ''] : undefined;
+    // A wide map's top-left corner is often empty: open across from the first card instead.
+    if (first) aim({ x: first.x + Math.floor((first.w - map.columns) / 2), y: 0 }, 'jump');
+    opening = false;
     const fits = clamped(camera);
     if (fits.x !== camera.x || fits.y !== camera.y) aim(fits, 'jump');
     surfaceOf(frame, frame.rect, surface.page);
@@ -905,7 +912,10 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function show(next: CellLayout) {
     const openId = view === null ? undefined : views()[view]?.id;
-    if (!layout) sweep = createSweep(motion);
+    if (!layout) {
+      sweep = createSweep(motion);
+      opening = true;
+    }
     layout = next;
     graph = indexGraph(next.draft);
     routes = new Map(Object.entries(next.edges).map(([id, points]) => [id, routeCells(points)]));

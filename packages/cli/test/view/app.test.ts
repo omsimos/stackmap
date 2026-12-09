@@ -206,12 +206,27 @@ describe.skipIf(!node24)('view app', () => {
 
   it('pans with arrows, 4 at a time with Shift', async () => {
     const { app, viewApp } = await open(deployment, { columns: 80, rows: 24 });
+    const { x, y } = viewApp.snapshot().camera;
     app.press('right');
-    expect(viewApp.snapshot().camera.x).toBe(1);
+    expect(viewApp.snapshot().camera.x).toBe(x + 1);
     app.press('shift+right');
-    expect(viewApp.snapshot().camera.x).toBe(5);
+    expect(viewApp.snapshot().camera.x).toBe(x + 5);
     app.press('down');
-    expect(viewApp.snapshot().camera.y).toBe(1);
+    expect(viewApp.snapshot().camera.y).toBe(y + 1);
+  });
+
+  it('opens a map wider than the screen across from its first card', async () => {
+    const leaves = Array.from({ length: 10 }, (_, i) => ({ id: `leaf${i}`, type: 'service' as const, card: { title: `Leaf ${i}` } }));
+    const draft: DiagramDraft = {
+      kind: 'architecture',
+      title: 'Fan',
+      direction: 'DOWN',
+      nodes: [{ id: 'hub', type: 'gateway', card: { title: 'Hub' } }, ...leaves],
+      edges: leaves.map((leaf) => ({ id: `hub-${leaf.id}`, from: 'hub', to: leaf.id })),
+    };
+    const { app, layout } = await open(draft, { columns: 80, rows: 24 });
+    expect(layout.nodes.hub!.x).toBeGreaterThan(viewport(80, 24).columns);
+    expect(at(app, 'Hub')).not.toBeNull();
   });
 
   it('pans with a drag and the wheel without changing the selection', async () => {
