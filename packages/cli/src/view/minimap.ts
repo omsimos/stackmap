@@ -41,13 +41,16 @@ export function createMinimap(palette: Palette) {
   const canvas = createCanvas('blocks');
   const edge = rgb(palette.edge.fg);
   const faint = rgb(palette.faint.fg);
-  const window = rgb(palette.selected.fg);
+  const window = rgb(palette.muted.fg);
+  const chosen = rgb(palette.selected.fg);
 
   function draw(frame: Frame, fit: MinimapFit, layout: CellLayout, focus: Focus, view: Rect) {
     const { scale, offset } = fit;
     const px = (x: number) => offset.x + x / scale;
     const py = (y: number) => offset.y + (y * PIXELS_DOWN) / scale;
     canvas.resize(fit.rect.columns, fit.rect.rows);
+    // An empty pixel shows the terminal's own background, not the panel's.
+    canvas.clear(rgb(palette.surface.raised));
     // Focused edges last, so they draw over the faint ones they cross.
     const edges = Object.entries(layout.edges).sort(([a], [b]) => Number(!!focus.edges?.has(a)) - Number(!!focus.edges?.has(b)));
     for (const [id, points] of edges) {
@@ -61,7 +64,7 @@ export function createMinimap(palette: Palette) {
       const card = layout.nodes[n.id];
       if (!card) continue;
       const lit = focus.nodes === null || focus.nodes.has(n.id);
-      const color = focus.selected === n.id ? window : rgb(lit ? palette.accent(n.type) : palette.quiet(n.type));
+      const color = focus.selected === n.id ? chosen : rgb(lit ? palette.accent(n.type) : palette.quiet(n.type));
       canvas.rect(px(card.x), py(card.y), Math.max(1, card.w / scale), Math.max(1, (card.h * PIXELS_DOWN) / scale), color);
     }
     const [left, top] = [px(view.x), py(view.y)];

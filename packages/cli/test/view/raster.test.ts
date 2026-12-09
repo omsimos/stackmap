@@ -53,6 +53,23 @@ describe.skipIf(!node24)('rasterize', () => {
     expect(commerceApi.nodes.some((n) => n.id !== from && n.id !== to && topLeft(n.id)?.dim === true)).toBe(true);
   });
 
+  it('paints cards in focus with their fill, and only the view gets surfaces and grid dots', async () => {
+    const layout = await layoutCells(commerceApi, metrics);
+    const { id, from, to } = commerceApi.edges[0]!;
+    const focus = { nodes: new Set([from, to]), edges: new Set([id]), selected: from };
+    const painted = rasterize(layout, dark, focus, metrics, true);
+    const inside = (node: string) => painted.st[cellAt(painted, layout.nodes[node]!.x + 1, layout.nodes[node]!.y + 1)];
+    const type = (node: string) => commerceApi.nodes.find((n) => n.id === node)!.type;
+    expect(inside(to)?.bg).toBe(dark.card(type(to)).fill);
+    const outside = commerceApi.nodes.find((n) => !focus.nodes.has(n.id))!;
+    expect(inside(outside.id)?.bg).not.toBe(dark.card(outside.type).fill);
+    expect(painted.st.every((style) => style?.bg)).toBe(true);
+    const plain = rasterize(layout, dark, focus, metrics);
+    const dots = (r: Raster) => r.ch.filter((c) => c === '·').length;
+    expect(dots(painted)).toBeGreaterThan(dots(plain));
+    expect(plain.st.some((style) => style?.bg)).toBe(false);
+  });
+
   it('keeps group and stage titles whole where a line crosses them', () => {
     const layout: CellLayout = {
       draft: {

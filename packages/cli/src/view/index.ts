@@ -1,4 +1,4 @@
-import { runApp, type Frame, type Key } from 'tui';
+import { runApp, type Frame, type Key, type Theme } from 'tui';
 import { isLaneKind, type DiagramDraft } from '@stackmap/core';
 import { layoutCells } from '@stackmap/layout';
 import { announceLayout, validateFile, type CommandResult } from '../commands';
@@ -29,7 +29,7 @@ export interface ViewOptions {
   /** false holds the map still, as a test's screen needs; on by default */
   motion?: boolean;
   /** tests pass createTestApp here; defaults to tui's runApp */
-  runner?: (options: { view(frame: Frame): void; keys(key: Key): boolean; mouse: true }) => ViewRun;
+  runner?: (options: { view(frame: Frame): void; keys(key: Key): boolean; mouse: true; theme: Theme }) => ViewRun;
 }
 
 const finished: CommandResult = { code: 0, stdout: '', stderr: '' };
@@ -75,7 +75,7 @@ export async function viewCommand(file: string, draft: DiagramDraft | null, opti
   const watcher = options.watch ? watchFile(file, async () => status(await reload(file, app)), (e) => status(e.message)) : undefined;
   if (first) app.show(first);
   try {
-    run = runner({ view: app.view, keys: app.keys, mouse: true });
+    run = runner({ view: app.view, keys: app.keys, mouse: true, theme: app.theme });
     await run.done();
   } finally {
     await watcher?.close();

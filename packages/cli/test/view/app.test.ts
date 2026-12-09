@@ -3,6 +3,7 @@ import type { DiagramDraft, ThemeName } from '@stackmap/core';
 import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi } from '@stackmap/core/samples';
 import { layoutCells, type TextMetrics } from '@stackmap/layout';
+import { paletteFor } from '../../src/view/palette';
 import { CONTROL, hostile, OSC52, OSC52_SHOWN } from './hostile';
 import { node24 } from './node24';
 
@@ -35,7 +36,7 @@ describe.skipIf(!node24)('view app', () => {
   function start(size = { columns: 120, rows: 32 }, theme: ThemeName = 'dark', motion = false) {
     const quit = vi.fn();
     const viewApp = view.createViewApp({ theme, metrics, quit, motion });
-    const app = createTestApp({ ...size, mouse: true, view: viewApp.view, keys: viewApp.keys });
+    const app = createTestApp({ ...size, mouse: true, view: viewApp.view, keys: viewApp.keys, theme: viewApp.theme });
     return { app, viewApp, quit };
   }
 
@@ -143,8 +144,8 @@ describe.skipIf(!node24)('view app', () => {
       views: [...commerceApi.views!, { id: 'edge', label: 'Edge', nodes: ['edge', 'commerce-api-1'] }],
     };
     const { app, viewApp } = await open(draft);
-    expect(app.screen()[0]).toContain('1·Data tier');
-    expect(app.screen()[0]).toContain('2·Edge');
+    expect(app.screen()[0]).toContain(' 1 Data tier ');
+    expect(app.screen()[0]).toContain(' 2 Edge ');
     expect(app.screen().at(-1)).toContain('1-2 views');
     app.press('2');
     expect(viewApp.snapshot().view).toBe(1);
@@ -154,7 +155,7 @@ describe.skipIf(!node24)('view app', () => {
     expect(viewApp.snapshot().view).toBeNull();
 
     const plain = await open({ ...commerceApi, views: undefined });
-    expect(plain.app.screen()[0]).not.toContain('1·');
+    expect(plain.app.screen()[0]).not.toContain(' 1 ');
     expect(plain.app.screen().at(-1)).not.toContain('1-');
     plain.app.press('1');
     expect(plain.viewApp.snapshot().view).toBeNull();
@@ -331,11 +332,14 @@ describe.skipIf(!node24)('view app', () => {
     expect(app.cell(evidence.x, evidence.y).link).toBe('https://github.com/omsimos/stackmap/blob/main/infra/orders/postgres.tf#L12');
   });
 
-  it.each(['dark', 'light'] as const)('paints no background in the %s theme', async (theme) => {
+  it.each(['dark', 'light'] as const)('paints every cell from the %s theme, never the terminal’s own', async (theme) => {
     const { app } = await open(commerceApi, { columns: 120, rows: 32 }, theme);
-    app.press('tab');
-    const rows = app.screen();
-    for (let y = 0; y < rows.length; y++) for (let x = 0; x < 120; x++) expect(app.cell(x, y).bg).toBe('default');
+    const { surface, card } = paletteFor(theme);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 120; x++) expect(app.cell(x, y).bg).not.toBe('default');
+    for (const y of [0, 31]) for (let x = 0; x < 120; x++) expect(app.cell(x, y).bg).toBe(surface.raised);
+    const edge = at(app, 'OpenShip Edge')!;
+    expect(app.cell(edge.x, edge.y).bg).toBe(card(commerceApi.nodes.find((n) => n.id === 'edge')!.type).fill);
+    expect(new Set(app.screen().slice(1, -1).flatMap((row, y) => [...row].map((_, x) => app.cell(x, y + 1).bg)))).toContain(surface.page);
   });
 
   it('quits with q and Ctrl+C', async () => {
@@ -436,7 +440,7 @@ describe.skipIf(!node24)('view app', () => {
     viewApp.report('cannot read live.json: ENOENT: no such file or directory');
     app.frame.redraw();
     const footer = app.screen().at(-1)!;
-    const hints = footer.slice(0, footer.indexOf('cannot read')).trim().split(' · ');
+    const hints = footer.slice(0, footer.indexOf('cannot read')).trim().split(/\s{3,}/);
     expect(hints.length).toBeGreaterThan(0);
     for (const hint of hints) expect(['tab select', 't trace', '/ search', '1 view', '? keys', 'q quit']).toContain(hint);
   });

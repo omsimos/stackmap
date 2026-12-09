@@ -25,6 +25,20 @@ describe.each(['dark', 'light'] as const)('%s palette', (theme) => {
     for (const type of NODE_TYPES) expect(p.quiet(type)).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
+  it('keeps text readable on every surface and card', () => {
+    const { page, raised, overlay, highlight, group } = p.surface;
+    const grounds = [page, raised, overlay, highlight, group, ...NODE_TYPES.map((t) => p.card(t).fill)];
+    for (const bg of grounds) for (const s of [p.text, p.muted]) expect(contrast(s.fg!, bg), `${s.fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(p.surface.onPill, p.surface.pill)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps each type label readable on its chip', () => {
+    for (const type of NODE_TYPES) {
+      const { accent, tile } = p.card(type);
+      expect(contrast(accent, tile), type).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it('never paints a background', () => {
     for (const s of styles) expect(s).not.toHaveProperty('bg');
   });

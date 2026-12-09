@@ -6,6 +6,8 @@ import { printable } from './printable';
 /** Nodes and edges drawn at full strength; everything else is dimmed. Null sets dim nothing. */
 export interface Focus { nodes: Set<string> | null; edges: Set<string> | null; selected: string | null }
 export const NO_FOCUS: Focus = { nodes: null, edges: null, selected: null };
+/** A dot of the background grid every `GRID.x` columns and `GRID.y` rows, as the web viewer's stage has. */
+const GRID = { x: 6, y: 3 } as const;
 /** Row-major cells. A wide character's second cell holds `''`, so a row's text is always `w` columns. */
 export interface Raster { w: number; h: number; ch: string[]; st: (CellStyle | null)[] }
 
@@ -90,9 +92,21 @@ function canvas(w: number, h: number, metrics: TextMetrics) {
   return { ch, st, put, write, box, clear };
 }
 
-export function rasterize(layout: CellLayout, palette: Palette, focus: Focus, metrics: TextMetrics): Raster {
+/** `painted` fills groups and cards and dots the empty page, for the view; `--print` leaves it out to stay plain text. */
+export function rasterize(layout: CellLayout, palette: Palette, focus: Focus, metrics: TextMetrics, painted = false): Raster {
   const { draft, width: w, height: h } = layout;
   const { ch, st, put, write, box, clear } = canvas(w, h, metrics);
+  const ground = new Array<string | null>(w * h).fill(palette.surface.page);
+  /** Null covers a rect without painting it, so no grid dot shows through a card out of focus. */
+  const fill = (rc: CellRect, color: string | null) => {
+    for (let y = Math.max(0, rc.y); y < Math.min(h, rc.y + rc.h); y++) {
+      for (let x = Math.max(0, rc.x); x < Math.min(w, rc.x + rc.w); x++) {
+        const i = y * w + x;
+        ground[i] = color ?? (ground[i] === palette.surface.page ? null : ground[i]!);
+      }
+    }
+  };
+  const isDimmed = (id: string) => focus.nodes !== null && !focus.nodes.has(id);
   const edgeDimmed = (id: string) => focus.edges !== null && !focus.edges.has(id);
   const forNode = (id: string, style: CellStyle) => (focus.nodes !== null && !focus.nodes.has(id) ? dimmed(style) : style);
   const forEdge = (e: DiagramEdge, style: CellStyle) => (edgeDimmed(e.id) ? dimmed(style) : style);
@@ -100,7 +114,9 @@ export function rasterize(layout: CellLayout, palette: Palette, focus: Focus, me
   const groups = [...(draft.groups ?? [])].sort((a, b) => groupDepth(draft, a.id) - groupDepth(draft, b.id));
   for (const g of groups) {
     const rc = layout.groups[g.id];
-    if (rc) box(rc, g.tone === 'security' ? palette.tone.security : palette.group, SQUARE);
+    if (!rc) continue;
+    fill(rc, palette.surface.group);
+    box(rc, g.tone === 'security' ? palette.tone.security : palette.group, SQUARE);
   }
 
   for (const [id, line] of Object.entries(layout.lifelines ?? {})) {
@@ -152,9 +168,14 @@ export function rasterize(layout: CellLayout, palette: Palette, focus: Focus, me
     const rc = layout.nodes[n.id];
     if (!rc) continue;
     const accent = forNode(n.id, { fg: palette.accent(n.type) });
+    const colors = palette.card(n.type);
+    // Out of focus, a card loses its fill: what is in focus stands out as solid tiles.
+    if (painted) fill(rc, isDimmed(n.id) ? null : colors.fill);
+    const border = painted && focus.selected !== n.id ? forNode(n.id, { fg: colors.border }) : accent;
+    const chip = painted && !isDimmed(n.id) ? { ...accent, bg: colors.tile } : accent;
     clear(rc);
-    box(rc, focus.selected === n.id ? forNode(n.id, palette.selected) : accent, ROUND);
-    write(rc.x + 2, rc.y, ` ${n.type} `, accent, rc.w - 4);
+    box(rc, focus.selected === n.id ? forNode(n.id, palette.selected) : border, ROUND);
+    write(rc.x + 2, rc.y, ` ${n.type} `, chip, rc.w - 4);
     write(rc.x + 2, rc.y + 1, n.card.title, forNode(n.id, { ...palette.text, bold: true }), rc.w - 4);
     if (n.card.subtitle) write(rc.x + 2, rc.y + 2, n.card.subtitle, forNode(n.id, palette.muted), rc.w - 4);
   }
@@ -166,7 +187,28 @@ export function rasterize(layout: CellLayout, palette: Palette, focus: Focus, me
     // The type label sits on the top border: a tee there would cut it.
     if (tee && (border === '─' || border === '│')) put(x.at.x, x.at.y, tee, x.style);
   }
+  if (painted) paintGround(ch, st, ground, w, palette);
   return { w, h, ch, st };
+}
+
+/** Dots the empty page, then gives every cell its ground as background; equal styles stay one object, so runs stay long. */
+function paintGround(ch: string[], st: (CellStyle | null)[], covered: (string | null)[], w: number, palette: Palette) {
+  const ground = covered.map((g) => g ?? palette.surface.page);
+  const dot: CellStyle = { fg: palette.surface.grid };
+  const grounded = new Map<CellStyle | null, Map<string, CellStyle>>();
+  for (let i = 0; i < ch.length; i++) {
+    if (ch[i] === ' ' && covered[i] === palette.surface.page && (i % w) % GRID.x === 0 && Math.floor(i / w) % GRID.y === 0) {
+      ch[i] = '·';
+      st[i] = dot;
+    }
+    const style = st[i] ?? null;
+    if (style?.bg) continue;
+    let byGround = grounded.get(style);
+    if (!byGround) grounded.set(style, (byGround = new Map()));
+    let next = byGround.get(ground[i]!);
+    if (!next) byGround.set(ground[i]!, (next = { ...style, bg: ground[i] }));
+    st[i] = next;
+  }
 }
 
 export function rasterText({ w, h, ch }: Raster): string {

@@ -1,4 +1,4 @@
-import { drawBox, drawMatches, type Frame, Input, type Key, matchesShortcut, type Mouse, paint, type Rect, type StyleInput, text, wrap } from 'tui';
+import { defaultTheme, drawBox, drawMatches, type Frame, Input, type Key, matchesShortcut, type Mouse, paint, type Rect, type StyleInput, text, type Theme, wrap } from 'tui';
 import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, ThemeName } from '@stackmap/core';
 import { routeCells, type CellLayout, type CellPoint, type TextMetrics } from '@stackmap/layout';
 import { createMinimap, fitMinimap, minimapCell, type MinimapFit } from './minimap';
@@ -27,6 +27,8 @@ export interface ViewSnapshot {
 }
 export interface ViewApp {
   view(frame: Frame): void;
+  /** what tui's own parts, the search field, draw with: the diagram's theme rather than the terminal's palette */
+  theme: Theme;
   keys(key: Key): boolean;
   /** a new valid diagram: keeps the selection, view and camera when their ids still exist */
   show(layout: CellLayout): void;
@@ -144,6 +146,18 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   const muted = palette.muted;
   const heading: CellStyle = { ...palette.muted, bold: true };
   const strong: CellStyle = { ...palette.text, bold: true };
+  const { surface } = palette;
+  const pill: CellStyle = { fg: surface.onPill, bg: surface.pill, bold: true };
+  const rule: CellStyle = { fg: surface.rule };
+  const glow: CellStyle = { ...palette.selected };
+  const ring: CellStyle = { ...palette.text, bold: true };
+  const theme: Theme = {
+    ...defaultTheme,
+    primary: styleOf(palette.selected),
+    muted: styleOf(palette.muted),
+    match: styleOf({ ...palette.selected, underline: true }),
+    surface: styleOf({ bg: surface.overlay, fg: palette.text.fg }),
+  };
 
   let layout: CellLayout | null = null;
   let graph: Graph | null = null;
@@ -185,7 +199,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   function raster(): Raster | null {
     if (!layout) return null;
     const key = `${selected}|${trace}|${view}|${version}`;
-    if (cache?.key !== key) cache = { key, raster: rasterize(layout, palette, focus(), metrics) };
+    if (cache?.key !== key) cache = { key, raster: rasterize(layout, palette, focus(), metrics, true) };
     return cache.raster;
   }
 
@@ -362,9 +376,31 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return searching ? false : command(key);
   }
 
+  /** The surface under what is drawn next: a style without a background of its own takes it. */
+  let ground = surface.page;
+
+  /** Paints `rect` and makes its color the ground for what is drawn on it. */
+  function surfaceOf(frame: Frame, rect: Rect, color: string) {
+    ground = color;
+    paint(frame, rect, styleOf({ bg: color }));
+  }
+
   /** Every string the app draws goes through here. */
   const put = (frame: Frame, x: number, y: number, value: string, style: CellStyle | null, clip?: Rect) =>
-    text(frame, x, y, printable(value), style ? styleOf(style) : undefined, clip);
+    text(frame, x, y, printable(value), styleOf(style?.bg ? style : { ...style, bg: ground }), clip);
+
+  const frameBox = (frame: Frame, box: Rect, style: CellStyle) =>
+    drawBox(frame.cells, box, { border: 'rounded', style: frame.styles.style(styleOf({ ...style, bg: ground })) });
+
+  /** An overlay style on a raster cell keeps the cell's background, so the pulse and the ring never punch holes. */
+  const grounded = new Map<CellStyle, Map<string | undefined, CellStyle>>();
+  function onCell(over: CellStyle, under: CellStyle | null | undefined): CellStyle {
+    let byBg = grounded.get(over);
+    if (!byBg) grounded.set(over, (byBg = new Map()));
+    let style = byBg.get(under?.bg);
+    if (!style) byBg.set(under?.bg, (style = { ...over, bg: under?.bg }));
+    return style;
+  }
 
   function segments(frame: Frame, x: number, y: number, parts: Segment[], clip: Rect) {
     let at = x;
@@ -381,32 +417,32 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       pulseFrom ??= frame.time;
       const running = motion && frame.time - pulseFrom < PULSE.runsMs;
       const step = pulseStep(running, frame.time - pulseFrom);
-      const glow: CellStyle = { ...palette.selected };
       for (const id of edges) {
         const cells = routes.get(id) ?? [];
         for (let i = 1; i < cells.length - 1; i++) {
           const at = cells[i]!.y * r.w + cells[i]!.x;
-          if (lit(i, step) && LINE_GLYPH.test(r.ch[at] ?? '')) over.set(at, glow);
+          if (lit(i, step) && LINE_GLYPH.test(r.ch[at] ?? '')) over.set(at, onCell(glow, r.st[at]));
         }
       }
       if (running) frame.animate();
     }
     const card = hovered && hovered !== selected ? layout.nodes[hovered] : undefined;
     if (card) {
-      const ring: CellStyle = { ...palette.text, bold: true };
+      const lift = (at: number) => over.set(at, onCell(ring, r.st[at]));
       for (let x = card.x; x < card.x + card.w; x++) {
-        over.set(card.y * r.w + x, ring);
-        over.set((card.y + card.h - 1) * r.w + x, ring);
+        lift(card.y * r.w + x);
+        lift((card.y + card.h - 1) * r.w + x);
       }
       for (let y = card.y; y < card.y + card.h; y++) {
-        over.set(y * r.w + card.x, ring);
-        over.set(y * r.w + card.x + card.w - 1, ring);
+        lift(y * r.w + card.x);
+        lift(y * r.w + card.x + card.w - 1);
       }
     }
     return over;
   }
 
   function drawMap(frame: Frame) {
+    surfaceOf(frame, map, surface.page);
     const r = raster();
     if (!r) return;
     const centre = (room: number, size: number) => Math.max(0, Math.floor((room - size) / 2));
@@ -415,7 +451,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const over = highlights(frame, r);
     const band = sweep?.update(frame, map.columns + 2 * map.rows) ?? null;
     if (band === null) sweep = null;
-    const glow: CellStyle = { ...palette.selected };
     const columns = Math.min(map.columns, r.w);
     for (let row = 0; row < Math.min(map.rows, r.h); row++) {
       const base = (shown.y + row) * r.w + shown.x;
@@ -423,7 +458,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       const styleAt = (col: number) => {
         const d = col + 2 * row - (band ?? Infinity);
         if (d >= SWEEP_BAND) return undefined;
-        return d >= 0 ? glow : (over.get(base + col) ?? r.st[base + col] ?? null);
+        return d >= 0 ? onCell(glow, r.st[base + col]) : (over.get(base + col) ?? r.st[base + col] ?? null);
       };
       for (let start = 0, end = 0; start < columns; start = end) {
         const style = styleAt(start);
@@ -439,17 +474,18 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function drawHeader(frame: Frame, columns: number) {
     const row: Rect = { x: 0, y: 0, columns, rows: 1 };
+    surfaceOf(frame, row, surface.raised);
     const searchAt = columns - 1 - (searching ? SEARCH_FIELD + 2 : metrics.width('/ search'));
     const left: Rect = { ...row, columns: Math.max(0, searchAt - 2) };
     const draft = graph?.draft;
-    let x = segments(frame, 1, 0, draft ? [[draft.title, strong], [` · ${draft.kind}`, muted]] : [['stackmap', strong]], left) + 2;
+    let x = segments(frame, 1, 0, draft ? [[draft.title, strong], [`  ${draft.kind}`, muted]] : [['stackmap', strong]], left) + 2;
     for (const [i, v] of views().entries()) {
-      const tab = metrics.truncate(`${i + 1}·${v.label}`, left.columns - x - 1);
+      const tab = metrics.truncate(` ${i + 1} ${v.label} `, left.columns - x - 1);
       if (metrics.width(tab) < MIN_TAB) break;
-      x = put(frame, x + 1, 0, tab, i === view ? palette.selected : muted, left) + 1;
+      x = put(frame, x + 1, 0, tab, i === view ? pill : muted, left);
     }
     if (!searching) {
-      put(frame, searchAt, 0, '/ search', muted, row);
+      segments(frame, searchAt, 0, [['/', strong], [' search', muted]], row);
       return;
     }
     put(frame, searchAt, 0, '/', palette.selected, row);
@@ -472,22 +508,22 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function drawFooter(frame: Frame, y: number, columns: number) {
     const count = views().length;
-    const hint = (value: string): Segment[] => [[value, muted]];
+    surfaceOf(frame, { x: 0, y, columns, rows: 1 }, surface.raised);
+    const hint = (key: string, action: string): Segment[] => [[key, strong], [` ${action}`, muted]];
     const hints: Segment[][] = searching
       ? [
-          ...(query.trim() && !results.length ? [hint('no match')] : []),
-          hint('type to find'),
-          ...(results.length > 1 ? [hint('↑↓ pick')] : []),
-          hint('enter keep'),
-          hint('esc cancel'),
+          ...(query.trim() && !results.length ? [[['no match', palette.tone.error]] satisfies Segment[]] : []),
+          ...(results.length > 1 ? [hint('↑↓', 'pick')] : []),
+          hint('enter', 'keep'),
+          hint('esc', 'cancel'),
         ]
       : [
-          hint('tab select'),
-          [['t trace', muted], ...(trace ? ([[' ●', palette.selected]] satisfies Segment[]) : [])],
-          hint('/ search'),
-          ...(count ? [hint(count === 1 ? '1 view' : `1-${count} views`)] : []),
-          hint('? keys'),
-          hint('q quit'),
+          hint('tab', 'select'),
+          [...hint('t', 'trace'), ...(trace ? ([[' ●', palette.selected]] satisfies Segment[]) : [])],
+          hint('/', 'search'),
+          ...(count ? [hint(count === 1 ? '1' : `1-${count}`, count === 1 ? 'view' : 'views')] : []),
+          hint('?', 'keys'),
+          hint('q', 'quit'),
         ];
     const report = status ?? hoverLine();
     const shown = report ? metrics.truncate(report, Math.max(0, columns - 2)) : '';
@@ -496,7 +532,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     // Whole hints only: a hint cut in half reads as a different key.
     let x = 1;
     for (const [i, parts] of hints.entries()) {
-      const segs: Segment[] = i ? [[' · ', muted], ...parts] : parts;
+      const segs: Segment[] = i ? [['   ', muted], ...parts] : parts;
       const width = segs.reduce((sum, [value]) => sum + metrics.width(value), 0);
       if (x - 1 + width > room) break;
       x = segments(frame, x, y, segs, { x: 0, y, columns: columns - 1, rows: 1 });
@@ -550,7 +586,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       lines.push({ text: 'Evidence', style: heading });
       for (const ev of n.evidence) lines.push(...evidenceLines(draft, ev));
     }
-    return { title: [n.type, { fg: palette.accent(n.type), bold: true }], lines };
+    const { accent, tile } = palette.card(n.type);
+    return { title: [n.type, { fg: accent, bg: tile, bold: true }], lines };
   }
 
   function evidenceLines(draft: DiagramDraft, ev: Evidence): Line[] {
@@ -562,7 +599,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   }
 
   function drawInspector(frame: Frame, box: Rect) {
-    const inner = drawBox(frame.cells, box, { border: 'rounded', style: frame.styles.style(styleOf(palette.group)) });
+    surfaceOf(frame, box, surface.raised);
+    const inner = frameBox(frame, box, rule);
     const { title, lines } = inspectorLines();
     if (title) put(frame, box.x + 2, box.y, ` ${title[0]} `, title[1], { ...box, columns: box.columns - 2, rows: 1 });
     const pane: Rect = { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows };
@@ -589,8 +627,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function drawOverview(frame: Frame, box: Rect) {
     if (!layout) return;
-    paint(frame, box);
-    const inner = drawBox(frame.cells, box, { border: 'rounded', style: frame.styles.style(styleOf(palette.group)) });
+    surfaceOf(frame, box, surface.raised);
+    const inner = frameBox(frame, box, rule);
     put(frame, box.x + 2, box.y, ' overview ', heading, { ...box, columns: box.columns - 2, rows: 1 });
     overviewFit = fitMinimap(inner, layout);
     minimap.draw(frame, overviewFit, layout, focus(), { x: shown.x, y: shown.y, columns: map.columns, rows: map.rows });
@@ -601,8 +639,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const w = Math.min(RESULTS.columns, columns - 2);
     const visible = Math.min(results.length, RESULTS.rows);
     const box: Rect = { x: columns - w, y: 1, columns: w, rows: visible + 2 };
-    paint(frame, box);
-    const inner = drawBox(frame.cells, box, { border: 'rounded', style: frame.styles.style(styleOf(palette.group)) });
+    surfaceOf(frame, box, surface.overlay);
+    const inner = frameBox(frame, box, palette.group);
     put(frame, box.x + 2, box.y, ` ${results.length} found `, heading, { ...box, columns: box.columns - 2, rows: 1 });
     const first = Math.max(0, Math.min(pick - visible + 1, results.length - visible));
     const needle = printable(query.trim());
@@ -613,12 +651,14 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       const y = inner.y + row;
       const picked = index === pick;
       const line: Rect = { x: inner.x, y, columns: inner.columns, rows: 1 };
+      surfaceOf(frame, line, picked ? surface.highlight : surface.overlay);
       const type = metrics.truncate(n.type, 12);
       const typeAt = inner.x + inner.columns - 1 - metrics.width(type);
       put(frame, inner.x, y, picked ? '›' : ' ', palette.selected, line);
       const titleClip: Rect = { ...line, columns: Math.max(0, typeAt - inner.x - 1) };
       const title = metrics.truncate(printable(n.card.title), titleClip.columns - 2);
-      drawMatches(frame, inner.x + 2, y, title, needle, styleOf(picked ? strong : palette.text), titleClip, styleOf({ ...palette.selected, underline: true }));
+      const on = (style: CellStyle) => styleOf({ ...style, bg: ground });
+      drawMatches(frame, inner.x + 2, y, title, needle, on(picked ? strong : palette.text), titleClip, on({ ...palette.selected, underline: true }));
       put(frame, typeAt, y, type, { fg: palette.accent(n.type) }, line);
     }
   }
@@ -630,8 +670,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const w = Math.min(frame.rect.columns, keyWidth + actionWidth + 7);
     const h = Math.min(frame.rect.rows, HELP.length + 4);
     const box: Rect = { x: Math.max(0, Math.floor((frame.rect.columns - w) / 2)), y: Math.max(0, Math.floor((frame.rect.rows - h) / 2)), columns: w, rows: h };
-    paint(frame, box);
-    const inner = drawBox(frame.cells, box, { border: 'rounded', style: frame.styles.style(styleOf(palette.selected)) });
+    surfaceOf(frame, box, surface.overlay);
+    const inner = frameBox(frame, box, palette.selected);
     put(frame, box.x + 2, box.y, ' keys ', palette.selected, { ...box, columns: box.columns - 2, rows: 1 });
     for (const [i, [k, action]] of HELP.entries()) {
       const y = inner.y + 1 + i;
@@ -647,6 +687,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     map = { x: 0, y: 1, columns: columns - (side ? side + 1 : 0), rows: Math.max(0, rows - 2) };
     const fits = clamped(camera);
     if (fits.x !== camera.x || fits.y !== camera.y) aim(fits, 'jump');
+    surfaceOf(frame, frame.rect, surface.page);
     drawMap(frame);
     const mini = overviewBox(side, columns);
     if (side) drawInspector(frame, { x: columns - side, y: 1, columns: side, rows: map.rows - (mini ? MINIMAP.rows : 0) });
@@ -677,6 +718,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   return {
     view: draw,
+    theme,
     keys,
     show,
     report: (message) => {
