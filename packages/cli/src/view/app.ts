@@ -166,8 +166,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   const glow: CellStyle = { ...palette.selected };
   const ring: CellStyle = { ...palette.text, bold: true };
   const track: CellStyle = { fg: surface.rule };
-  /** Color means a node's type in stackmap, so a key stands out by weight in the primary color, its label muted. */
-  const hotkey: CellStyle = { fg: surface.pill, bold: true };
+  const hotkey: CellStyle = { fg: palette.brand, bold: true };
   const theme: Theme = {
     ...defaultTheme,
     primary: styleOf(palette.selected),

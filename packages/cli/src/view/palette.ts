@@ -24,15 +24,13 @@ export interface Palette {
   text: CellStyle;
   muted: CellStyle;
   edge: CellStyle;
-  /** halfway from an edge to the page: lines that must not crowd out what they connect */
-  faint: CellStyle;
   group: CellStyle;
   selected: CellStyle;
   link: CellStyle;
+  /** stackmap's brand accent, the site's `--brand-accent`: keys in the shortcut hints */
+  brand: string;
   tone: Record<EdgeTone, CellStyle>;
   accent(type: NodeType): string;
-  /** the type's quiet color: a card's border on the web page, a node out of focus on the minimap */
-  quiet(type: NodeType): string;
 }
 
 /** No role sets `bg`: `--print` draws on the terminal's own background, and the view paints `surface` under them. */
@@ -58,18 +56,18 @@ export function paletteFor(theme: ThemeName): Palette {
     text: { fg: t.text },
     muted: { fg: t.textMuted },
     edge: { fg: t.edge },
-    faint: { fg: mix(t.edge, t.page) },
     // groupBorder is 2.95:1 on the light page, short of the 3:1 a line needs.
     group: { fg: t.textMuted },
     selected: { fg: t.primary, bold: true },
     link: { fg: t.tints.database.accent, underline: true },
+    // The site's ACCENT (site/lib/theme.ts) is this same accent, written out there as hex.
+    brand: t.tints.database.accent,
     tone: {
       main: { fg: t.text, bold: true },
       security: { fg: t.tints.security.accent },
       error: { fg: t.tints.failure.accent },
     },
     accent: (type) => tint(type).accent,
-    quiet: (type) => tint(type).border,
   };
 }
 

@@ -5,7 +5,7 @@ import { paletteFor } from '../../src/view/palette';
 describe.each(['dark', 'light'] as const)('%s palette', (theme) => {
   const p = paletteFor(theme);
   const page = tokens[theme].page;
-  const styles = [p.text, p.muted, p.edge, p.faint, p.group, p.selected, p.link, ...Object.values(p.tone)];
+  const styles = [p.text, p.muted, p.edge, p.group, p.selected, p.link, ...Object.values(p.tone)];
 
   it('keeps text readable on the page', () => {
     for (const s of [p.text, p.muted]) expect(contrast(s.fg!, page)).toBeGreaterThanOrEqual(4.5);
@@ -16,20 +16,12 @@ describe.each(['dark', 'light'] as const)('%s palette', (theme) => {
       expect(contrast(fg!, page)).toBeGreaterThanOrEqual(3);
   });
 
-  it('keeps faint lines quieter than edges, yet visible', () => {
-    expect(contrast(p.faint.fg!, page)).toBeLessThan(contrast(p.edge.fg!, page));
-    expect(contrast(p.faint.fg!, page)).toBeGreaterThan(1.5);
-  });
-
-  it('gives every node type a quiet color for the overview', () => {
-    for (const type of NODE_TYPES) expect(p.quiet(type)).toMatch(/^#[0-9a-f]{6}$/i);
-  });
-
   it('keeps text readable on every surface and card', () => {
     const { page, raised, overlay, highlight, group } = p.surface;
     const grounds = [page, raised, overlay, highlight, group, ...NODE_TYPES.map((t) => p.card(t).fill)];
     for (const bg of grounds) for (const s of [p.text, p.muted]) expect(contrast(s.fg!, bg), `${s.fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     expect(contrast(p.surface.onPill, p.surface.pill)).toBeGreaterThanOrEqual(4.5);
+    for (const bg of [p.surface.page, p.surface.raised]) expect(contrast(p.brand, bg), `keys on ${bg}`).toBeGreaterThanOrEqual(4.5);
   });
 
   it('keeps each type label readable on its chip', () => {
