@@ -1,6 +1,6 @@
 import type { DiagramDraft, DiagramEdge } from '@stackmap/core';
 import { routeCells, type CellLayout, type CellPoint, type CellRect, type TextMetrics } from '@stackmap/layout';
-import { dimmed, type CellStyle, type Palette } from './palette';
+import { dimmed, mix, type CellStyle, type Palette } from './palette';
 import { printable } from './printable';
 
 /** Nodes and edges drawn at full strength; everything else is dimmed. Null sets dim nothing. */
@@ -194,7 +194,8 @@ export function rasterize(layout: CellLayout, palette: Palette, focus: Focus, me
 /** Dots the empty page, then gives every cell its ground as background; equal styles stay one object, so runs stay long. */
 function paintGround(ch: string[], st: (CellStyle | null)[], covered: (string | null)[], w: number, palette: Palette) {
   const ground = covered.map((g) => g ?? palette.surface.page);
-  const dot: CellStyle = { fg: palette.surface.grid };
+  // Half the web stage's grid: a cell-sized dot weighs more than the web's hairline one.
+  const dot: CellStyle = { fg: mix(palette.surface.grid, palette.surface.page, 0.5) };
   const grounded = new Map<CellStyle | null, Map<string, CellStyle>>();
   for (let i = 0; i < ch.length; i++) {
     if (ch[i] === ' ' && covered[i] === palette.surface.page && (i % w) % GRID.x === 0 && Math.floor(i / w) % GRID.y === 0) {

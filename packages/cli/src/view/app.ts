@@ -166,7 +166,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   const glow: CellStyle = { ...palette.selected };
   const ring: CellStyle = { ...palette.text, bold: true };
   const track: CellStyle = { fg: surface.rule };
-  const hotkey: CellStyle = { ...palette.tone.error, bold: true };
+  /** Color means a node's type in stackmap, so a key stands out by weight in the primary color, its label muted. */
+  const hotkey: CellStyle = { fg: surface.pill, bold: true };
   const theme: Theme = {
     ...defaultTheme,
     primary: styleOf(palette.selected),
@@ -601,9 +602,9 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     );
   }
 
-  /** A shortcut as btop shows one: the key in the hotkey color, inside its word when the word starts with it. */
+  /** A shortcut as btop shows one: the key picked out, inside its word when the word starts with it. */
   const hint = (key: string, action: string): Segment[] =>
-    /^\w$/.test(key) && action.startsWith(key) ? [[key, hotkey], [action.slice(1), palette.text]] : [[key, hotkey], [` ${action}`, palette.text]];
+    /^\w$/.test(key) && action.startsWith(key) ? [[key, hotkey], [action.slice(1), muted]] : [[key, hotkey], [` ${action}`, muted]];
 
   const width = (parts: Segment[]) => parts.reduce((sum, [value]) => sum + metrics.width(value), 0);
 
