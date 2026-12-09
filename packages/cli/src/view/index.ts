@@ -26,6 +26,8 @@ export interface ViewOptions {
   env: NodeJS.ProcessEnv;
   /** a line to show the user now, before the terminal is taken */
   progress?: (line: string) => void;
+  /** false holds the map still, as a test's screen needs; on by default */
+  motion?: boolean;
   /** tests pass createTestApp here; defaults to tui's runApp */
   runner?: (options: { view(frame: Frame): void; keys(key: Key): boolean; mouse: true }) => ViewRun;
 }
@@ -64,7 +66,7 @@ export async function viewCommand(file: string, draft: DiagramDraft | null, opti
   const runner = options.runner ?? ((o) => runApp({ ...o, input: stdin, output: stdout }));
 
   let run: ViewRun | undefined;
-  const app = createViewApp({ theme, metrics: tuiMetrics, quit: () => run?.stop() });
+  const app = createViewApp({ theme, metrics: tuiMetrics, quit: () => run?.stop(), motion: options.motion });
   const status = (message: string | null) => {
     app.report(message);
     run?.redraw();

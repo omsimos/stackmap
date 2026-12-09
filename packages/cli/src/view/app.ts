@@ -1,17 +1,29 @@
-import { drawBox, type Frame, Input, type Key, matchesShortcut, type Mouse, type Rect, type StyleInput, text, wrap } from 'tui';
+import { drawBox, drawMatches, type Frame, Input, type Key, matchesShortcut, type Mouse, paint, type Rect, type StyleInput, text, wrap } from 'tui';
 import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, ThemeName } from '@stackmap/core';
-import type { CellLayout, TextMetrics } from '@stackmap/layout';
+import { routeCells, type CellLayout, type CellPoint, type TextMetrics } from '@stackmap/layout';
+import { createMinimap, fitMinimap, minimapCell, type MinimapFit } from './minimap';
+import { createLens, createSweep, lit, type Point, PULSE, pulseStep, SWEEP_BAND, type Sweep } from './motion';
 import { paletteFor, type CellStyle } from './palette';
 import { printable, urlPath, urlWithoutControls } from './printable';
 import { NO_FOCUS, rasterize, type Focus, type Raster } from './raster';
+import { rankMatches } from './search';
 
-export interface ViewAppOptions { theme: ThemeName; metrics: TextMetrics; quit: () => void }
+export interface ViewAppOptions {
+  theme: ThemeName;
+  metrics: TextMetrics;
+  quit: () => void;
+  /** false: the camera jumps, the map opens at once and edges hold still, as a test needs */
+  motion?: boolean;
+}
 export interface ViewSnapshot {
   selected: string | null;
   trace: boolean;
   view: number | null;
   searching: boolean;
+  /** where the camera is going; the map glides there */
   camera: { x: number; y: number };
+  hovered: string | null;
+  help: boolean;
 }
 export interface ViewApp {
   view(frame: Frame): void;
@@ -24,7 +36,10 @@ export interface ViewApp {
 }
 
 const INSPECTOR = { columns: 38, minScreen: 100 } as const;
+/** In the inspector's column it takes the bottom rows; on a narrow screen it floats over the map's corner. */
+const MINIMAP = { rows: 9, floating: { columns: 26, rows: 8 }, minMap: { columns: 48, rows: 14 } } as const;
 const SEARCH_FIELD = 24;
+const RESULTS = { columns: 44, rows: 8 } as const;
 /** a cut view tab keeps its digit and at least three letters, as `2·Asy…` */
 const MIN_TAB = 6;
 const PAN = { key: 1, shift: 4, wheelRows: 3, wheelColumns: 6 } as const;
@@ -92,6 +107,21 @@ function viewFocus(graph: Graph, members: string[]): Focus {
   return { nodes, edges, selected: null };
 }
 
+const LINE_GLYPH = /^[─│╭╮╰╯├┤┬┴┼┄┆▶◀▼▲]$/;
+
+const HELP: [keys: string, action: string][] = [
+  ['tab  shift+tab', 'select the next or last node'],
+  ['click', 'select · drag to pan · wheel scrolls'],
+  ['t', 'trace everything upstream and downstream'],
+  ['/', 'search · ↑↓ pick · enter keep'],
+  ['1-9  0', 'open a view · show everything'],
+  ['arrows', 'pan · shift moves 4 at a time'],
+  ['m', 'overview on or off'],
+  ['esc', 'step back'],
+  ['?', 'these keys'],
+  ['q', 'quit'],
+];
+
 const isHex = (color: string | undefined): color is `#${string}` => color?.startsWith('#') === true;
 const styleOf = ({ fg, bg, ...rest }: CellStyle): StyleInput => ({
   ...rest,
@@ -108,6 +138,9 @@ interface Line { text: string; style: CellStyle; wrap?: boolean; hang?: string }
 export function createViewApp(options: ViewAppOptions): ViewApp {
   const palette = paletteFor(options.theme);
   const { metrics } = options;
+  const motion = options.motion ?? true;
+  const minimap = createMinimap(palette);
+  const lens = createLens(motion);
   const muted = palette.muted;
   const heading: CellStyle = { ...palette.muted, bold: true };
   const strong: CellStyle = { ...palette.text, bold: true };
@@ -122,6 +155,18 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   let query = '';
   let beforeSearch: string | null = null;
   let camera = { x: 0, y: 0 };
+  let shown: Point = { x: 0, y: 0 };
+  let sweep: Sweep | null = null;
+  let hovered: string | null = null;
+  let help = false;
+  let overview = true;
+  let overviewFit: MinimapFit | null = null;
+  let steering = false;
+  let results: string[] = [];
+  let pick = 0;
+  let routes = new Map<string, CellPoint[]>();
+  /** frame time the pulse started from; null asks the next frame to start it */
+  let pulseFrom: number | null = null;
   let drag: { x: number; y: number; camera: { x: number; y: number }; moved: boolean } | null = null;
   let status: string | null = null;
   let map: Rect = { x: 0, y: 0, columns: 0, rows: 0 };
@@ -144,19 +189,29 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return cache.raster;
   }
 
-  function clampCamera() {
+  function clamped({ x, y }: Point): Point {
     const [w, h] = layout ? [layout.width, layout.height] : [0, 0];
-    camera.x = Math.max(0, Math.min(camera.x, w - map.columns));
-    camera.y = Math.max(0, Math.min(camera.y, h - map.rows));
+    return { x: Math.max(0, Math.min(x, w - map.columns)), y: Math.max(0, Math.min(y, h - map.rows)) };
+  }
+
+  /** Moves the camera: a glide for the app's own moves, a jump when the user's hand moves it. */
+  function aim(to: Point, how: 'glide' | 'jump') {
+    camera = clamped(to);
+    lens[how](camera);
   }
 
   function reveal(id: string) {
     const card = layout?.nodes[id];
     if (!card) return;
     // Right edge first, then left, so a card wider than the map shows its start.
-    camera.x = Math.min(Math.max(camera.x, card.x + card.w - map.columns), card.x);
-    camera.y = Math.min(Math.max(camera.y, card.y + card.h - map.rows), card.y);
-    clampCamera();
+    aim({
+      x: Math.min(Math.max(camera.x, card.x + card.w - map.columns), card.x),
+      y: Math.min(Math.max(camera.y, card.y + card.h - map.rows), card.y),
+    }, 'glide');
+  }
+
+  function centreOn(at: Point, how: 'glide' | 'jump') {
+    aim({ x: at.x - Math.floor(map.columns / 2), y: at.y - Math.floor(map.rows / 2) }, how);
   }
 
   function select(id: string | null) {
@@ -164,12 +219,19 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     if (id) reveal(id);
   }
 
-  function matches(value: string): string[] {
-    const needle = value.trim().toLowerCase();
-    if (!needle || !graph) return [];
-    return graph.draft.nodes
-      .filter((n) => [n.id, n.card.title, n.card.subtitle ?? ''].some((field) => field.toLowerCase().includes(needle)))
-      .map((n) => n.id);
+  const ranked = (value: string) => (graph ? rankMatches(graph.draft, value, (id) => !!layout?.nodes[id]) : []);
+
+  function find(value: string) {
+    query = value;
+    results = ranked(value);
+    pick = 0;
+    if (results[0]) select(results[0]);
+  }
+
+  function choose(step: 1 | -1) {
+    if (!results.length) return;
+    pick = (pick + step + results.length) % results.length;
+    select(results[pick] ?? null);
   }
 
   function cycle(step: 1 | -1) {
@@ -184,32 +246,45 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function nodeAt(x: number, y: number): string | null {
     if (!layout || !inside(area(map), x, y)) return null;
-    const [cx, cy] = [x - map.x - centring.x + camera.x, y - map.y - centring.y + camera.y];
+    const [cx, cy] = [x - map.x - centring.x + shown.x, y - map.y - centring.y + shown.y];
     return Object.entries(layout.nodes).find(([, card]) => inside(card, cx, cy))?.[0] ?? null;
   }
 
   function panBy(dx: number, dy: number) {
-    camera.x += dx;
-    camera.y += dy;
-    clampCamera();
+    aim({ x: camera.x + dx, y: camera.y + dy }, 'jump');
     return true;
   }
 
+  const onOverview = (m: Mouse) => !!overviewFit && inside(area(overviewFit.rect), m.x, m.y);
+
   function mouse(m: Mouse): boolean {
+    if (overviewFit && (steering || (m.action === 'press' && m.button === 'left' && onOverview(m)))) {
+      if (m.action === 'release') steering = false;
+      else {
+        steering = true;
+        centreOn(minimapCell(overviewFit, m.x, m.y), m.action === 'press' ? 'glide' : 'jump');
+      }
+      return true;
+    }
     switch (m.action) {
+      case 'move': {
+        const over = onOverview(m) ? null : nodeAt(m.x, m.y);
+        if (over === hovered) return false;
+        hovered = over;
+        return true;
+      }
       case 'scroll-down': return panBy(0, PAN.wheelRows);
       case 'scroll-up': return panBy(0, -PAN.wheelRows);
       case 'scroll-right': return panBy(PAN.wheelColumns, 0);
       case 'scroll-left': return panBy(-PAN.wheelColumns, 0);
       case 'press':
         if (m.button !== 'left' || !inside(area(map), m.x, m.y)) return false;
-        drag = { x: m.x, y: m.y, camera: { ...camera }, moved: false };
+        drag = { x: m.x, y: m.y, camera: { ...shown }, moved: false };
         return true;
       case 'drag':
         if (!drag) return false;
         drag.moved ||= m.x !== drag.x || m.y !== drag.y;
-        camera = { x: drag.camera.x - (m.x - drag.x), y: drag.camera.y - (m.y - drag.y) };
-        clampCamera();
+        aim({ x: drag.camera.x - (m.x - drag.x), y: drag.camera.y - (m.y - drag.y) }, 'jump');
         return true;
       case 'release': {
         if (!drag) return false;
@@ -224,7 +299,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   }
 
   function back(): boolean {
-    if (searching) {
+    if (help) help = false;
+    else if (searching) {
       searching = false;
       selected = beforeSearch;
     } else if (trace) trace = false;
@@ -247,9 +323,12 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     if (key.name !== 'char' || key.ctrl || key.alt) return false;
     if (key.text === 'q') options.quit();
     else if (key.text === 't') trace = !trace;
+    else if (key.text === '?') help = true;
+    else if (key.text === 'm') overview = !overview;
     else if (key.text === '/') {
       searching = true;
       query = '';
+      results = [];
       beforeSearch = selected;
     } else if (key.text === '0') view = null;
     else if (/^[1-9]$/.test(key.text) && views()[Number(key.text) - 1]) {
@@ -264,12 +343,22 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   function keys(key: Key): boolean {
     // Letters in a burst (an unbracketed paste, a split terminal reply) are data, never commands.
     if (key.name === 'char' && !key.alone) return false;
+    pulseFrom = null;
+    sweep = null;
     if (key.mouse) return mouse(key.mouse);
     if (matchesShortcut(key, 'ctrl+c')) {
       options.quit();
       return true;
     }
     if (key.name === 'escape') return back();
+    if (help) {
+      help = false;
+      return true;
+    }
+    if (searching && (key.name === 'up' || key.name === 'down')) {
+      choose(key.name === 'up' ? -1 : 1);
+      return true;
+    }
     return searching ? false : command(key);
   }
 
@@ -283,22 +372,67 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return at;
   }
 
+  /** Styles laid over the raster this frame, by cell: the pulse on focused edges and the hovered card's border. */
+  function highlights(frame: Frame, r: Raster): Map<number, CellStyle> {
+    const over = new Map<number, CellStyle>();
+    if (!layout) return over;
+    const { edges } = focus();
+    if (selected && edges?.size) {
+      pulseFrom ??= frame.time;
+      const running = motion && frame.time - pulseFrom < PULSE.runsMs;
+      const step = pulseStep(running, frame.time - pulseFrom);
+      const glow: CellStyle = { ...palette.selected };
+      for (const id of edges) {
+        const cells = routes.get(id) ?? [];
+        for (let i = 1; i < cells.length - 1; i++) {
+          const at = cells[i]!.y * r.w + cells[i]!.x;
+          if (lit(i, step) && LINE_GLYPH.test(r.ch[at] ?? '')) over.set(at, glow);
+        }
+      }
+      if (running) frame.animate();
+    }
+    const card = hovered && hovered !== selected ? layout.nodes[hovered] : undefined;
+    if (card) {
+      const ring: CellStyle = { ...palette.text, bold: true };
+      for (let x = card.x; x < card.x + card.w; x++) {
+        over.set(card.y * r.w + x, ring);
+        over.set((card.y + card.h - 1) * r.w + x, ring);
+      }
+      for (let y = card.y; y < card.y + card.h; y++) {
+        over.set(y * r.w + card.x, ring);
+        over.set(y * r.w + card.x + card.w - 1, ring);
+      }
+    }
+    return over;
+  }
+
   function drawMap(frame: Frame) {
     const r = raster();
     if (!r) return;
     const centre = (room: number, size: number) => Math.max(0, Math.floor((room - size) / 2));
     centring = { x: centre(map.columns, r.w), y: centre(map.rows, r.h) };
+    shown = clamped(lens.update(frame));
+    const over = highlights(frame, r);
+    const band = sweep?.update(frame, map.columns + 2 * map.rows) ?? null;
+    if (band === null) sweep = null;
+    const glow: CellStyle = { ...palette.selected };
     const columns = Math.min(map.columns, r.w);
     for (let row = 0; row < Math.min(map.rows, r.h); row++) {
-      const base = (camera.y + row) * r.w + camera.x;
+      const base = (shown.y + row) * r.w + shown.x;
+      // The sweep draws diagonals before `band`, lights the next SWEEP_BAND and hides the rest.
+      const styleAt = (col: number) => {
+        const d = col + 2 * row - (band ?? Infinity);
+        if (d >= SWEEP_BAND) return undefined;
+        return d >= 0 ? glow : (over.get(base + col) ?? r.st[base + col] ?? null);
+      };
       for (let start = 0, end = 0; start < columns; start = end) {
-        const style = r.st[base + start] ?? null;
+        const style = styleAt(start);
         let run = '';
         // A wide character cut by the left edge leaves its second half, `''`, which must still take a column.
-        for (end = start; end < columns && (r.st[base + end] ?? null) === style; end++) {
-          run += r.ch[base + end] || (end === 0 ? ' ' : '');
+        for (end = start; end < columns && styleAt(end) === style; end++) {
+          run += style === undefined ? ' ' : r.ch[base + end] || (end === start ? ' ' : '');
         }
-        put(frame, map.x + centring.x + start, map.y + centring.y + row, run, style, map);
+        if (style !== undefined) put(frame, map.x + centring.x + start, map.y + centring.y + row, run, style, map);
       }
     }
   }
@@ -326,11 +460,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
         label: 'Search nodes',
         value: query,
         placeholder: 'title, subtitle or id',
-        onValueChange: (value) => {
-          query = value;
-          const hit = matches(value)[0];
-          if (hit) select(hit);
-        },
+        onValueChange: find,
         onSubmit: () => {
           searching = false;
           frame.redraw();
@@ -342,17 +472,42 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function drawFooter(frame: Frame, y: number, columns: number) {
     const count = views().length;
-    const parts: Segment[] = searching
-      ? [[`type to find · enter keep · esc cancel${query.trim() && !matches(query).length ? ' · no match' : ''}`, muted]]
+    const hint = (value: string): Segment[] => [[value, muted]];
+    const hints: Segment[][] = searching
+      ? [
+          ...(query.trim() && !results.length ? [hint('no match')] : []),
+          hint('type to find'),
+          ...(results.length > 1 ? [hint('↑↓ pick')] : []),
+          hint('enter keep'),
+          hint('esc cancel'),
+        ]
       : [
-          ['tab select · t trace', muted],
-          ...(trace ? ([[' ●', palette.selected]] satisfies Segment[]) : []),
-          [` · / search · ${count === 1 ? '1 view · ' : count > 1 ? `1-${count} views · ` : ''}arrows pan · esc back · q quit`, muted],
+          hint('tab select'),
+          [['t trace', muted], ...(trace ? ([[' ●', palette.selected]] satisfies Segment[]) : [])],
+          hint('/ search'),
+          ...(count ? [hint(count === 1 ? '1 view' : `1-${count} views`)] : []),
+          hint('? keys'),
+          hint('q quit'),
         ];
-    const report = status ? metrics.truncate(status, Math.max(0, columns - 2)) : '';
-    const reportAt = columns - 1 - metrics.width(report);
-    segments(frame, 1, y, parts, { x: 0, y, columns: report ? reportAt - 2 : columns - 1, rows: 1 });
-    if (report) put(frame, reportAt, y, report, muted);
+    const report = status ?? hoverLine();
+    const shown = report ? metrics.truncate(report, Math.max(0, columns - 2)) : '';
+    const reportAt = columns - 1 - metrics.width(shown);
+    const room = (shown ? reportAt - 2 : columns - 1) - 1;
+    // Whole hints only: a hint cut in half reads as a different key.
+    let x = 1;
+    for (const [i, parts] of hints.entries()) {
+      const segs: Segment[] = i ? [[' · ', muted], ...parts] : parts;
+      const width = segs.reduce((sum, [value]) => sum + metrics.width(value), 0);
+      if (x - 1 + width > room) break;
+      x = segments(frame, x, y, segs, { x: 0, y, columns: columns - 1, rows: 1 });
+    }
+    if (shown) put(frame, reportAt, y, shown, status ? muted : strong);
+  }
+
+  function hoverLine(): string | null {
+    const n = hovered ? graph?.nodes.get(hovered) : undefined;
+    if (!n || !graph) return null;
+    return `${n.card.title} · ${n.type} · ←${graph.into.get(n.id)?.length ?? 0} →${graph.out.get(n.id)?.length ?? 0}`;
   }
 
   function inspectorLines(): { title: Segment | null; lines: Line[] } {
@@ -423,25 +578,99 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     }
   }
 
+  /** Where the overview goes this frame, or null when the whole map already fits. */
+  function overviewBox(side: number, columns: number): Rect | null {
+    if (!overview || !layout || (layout.width <= map.columns && layout.height <= map.rows)) return null;
+    if (side) return { x: columns - side, y: map.y + map.rows - MINIMAP.rows, columns: side, rows: MINIMAP.rows };
+    if (map.columns < MINIMAP.minMap.columns || map.rows < MINIMAP.minMap.rows) return null;
+    const { columns: w, rows: h } = MINIMAP.floating;
+    return { x: map.x + map.columns - w, y: map.y + map.rows - h, columns: w, rows: h };
+  }
+
+  function drawOverview(frame: Frame, box: Rect) {
+    if (!layout) return;
+    paint(frame, box);
+    const inner = drawBox(frame.cells, box, { border: 'rounded', style: frame.styles.style(styleOf(palette.group)) });
+    put(frame, box.x + 2, box.y, ' overview ', heading, { ...box, columns: box.columns - 2, rows: 1 });
+    overviewFit = fitMinimap(inner, layout);
+    minimap.draw(frame, overviewFit, layout, focus(), { x: shown.x, y: shown.y, columns: map.columns, rows: map.rows });
+  }
+
+  function drawResults(frame: Frame, columns: number) {
+    if (!searching || !results.length || !graph) return;
+    const w = Math.min(RESULTS.columns, columns - 2);
+    const visible = Math.min(results.length, RESULTS.rows);
+    const box: Rect = { x: columns - w, y: 1, columns: w, rows: visible + 2 };
+    paint(frame, box);
+    const inner = drawBox(frame.cells, box, { border: 'rounded', style: frame.styles.style(styleOf(palette.group)) });
+    put(frame, box.x + 2, box.y, ` ${results.length} found `, heading, { ...box, columns: box.columns - 2, rows: 1 });
+    const first = Math.max(0, Math.min(pick - visible + 1, results.length - visible));
+    const needle = printable(query.trim());
+    for (let row = 0; row < visible; row++) {
+      const index = first + row;
+      const n = graph.nodes.get(results[index]!);
+      if (!n) continue;
+      const y = inner.y + row;
+      const picked = index === pick;
+      const line: Rect = { x: inner.x, y, columns: inner.columns, rows: 1 };
+      const type = metrics.truncate(n.type, 12);
+      const typeAt = inner.x + inner.columns - 1 - metrics.width(type);
+      put(frame, inner.x, y, picked ? '›' : ' ', palette.selected, line);
+      const titleClip: Rect = { ...line, columns: Math.max(0, typeAt - inner.x - 1) };
+      const title = metrics.truncate(printable(n.card.title), titleClip.columns - 2);
+      drawMatches(frame, inner.x + 2, y, title, needle, styleOf(picked ? strong : palette.text), titleClip, styleOf({ ...palette.selected, underline: true }));
+      put(frame, typeAt, y, type, { fg: palette.accent(n.type) }, line);
+    }
+  }
+
+  function drawHelp(frame: Frame) {
+    if (!help) return;
+    const keyWidth = Math.max(...HELP.map(([k]) => metrics.width(k)));
+    const actionWidth = Math.max(...HELP.map(([, a]) => metrics.width(a)));
+    const w = Math.min(frame.rect.columns, keyWidth + actionWidth + 7);
+    const h = Math.min(frame.rect.rows, HELP.length + 4);
+    const box: Rect = { x: Math.max(0, Math.floor((frame.rect.columns - w) / 2)), y: Math.max(0, Math.floor((frame.rect.rows - h) / 2)), columns: w, rows: h };
+    paint(frame, box);
+    const inner = drawBox(frame.cells, box, { border: 'rounded', style: frame.styles.style(styleOf(palette.selected)) });
+    put(frame, box.x + 2, box.y, ' keys ', palette.selected, { ...box, columns: box.columns - 2, rows: 1 });
+    for (const [i, [k, action]] of HELP.entries()) {
+      const y = inner.y + 1 + i;
+      if (y >= inner.y + inner.rows) break;
+      put(frame, inner.x + 1, y, k, strong, inner);
+      put(frame, inner.x + 3 + keyWidth, y, action, muted, inner);
+    }
+  }
+
   function draw(frame: Frame) {
     const { columns, rows } = frame.rect;
     const side = columns >= INSPECTOR.minScreen ? INSPECTOR.columns : 0;
     map = { x: 0, y: 1, columns: columns - (side ? side + 1 : 0), rows: Math.max(0, rows - 2) };
-    clampCamera();
+    const fits = clamped(camera);
+    if (fits.x !== camera.x || fits.y !== camera.y) aim(fits, 'jump');
     drawMap(frame);
-    if (side) drawInspector(frame, { x: columns - side, y: 1, columns: side, rows: map.rows });
+    const mini = overviewBox(side, columns);
+    if (side) drawInspector(frame, { x: columns - side, y: 1, columns: side, rows: map.rows - (mini ? MINIMAP.rows : 0) });
+    overviewFit = null;
+    if (mini) drawOverview(frame, mini);
     drawHeader(frame, columns);
     drawFooter(frame, rows - 1, columns);
+    drawResults(frame, columns);
+    drawHelp(frame);
   }
 
   function show(next: CellLayout) {
     const openId = view === null ? undefined : views()[view]?.id;
+    if (!layout) sweep = createSweep(motion);
     layout = next;
     graph = indexGraph(next.draft);
+    routes = new Map(Object.entries(next.edges).map(([id, points]) => [id, routeCells(points)]));
     version++;
     const exists = (id: string | null) => (id && graph?.nodes.has(id) ? id : null);
     selected = exists(selected);
     beforeSearch = exists(beforeSearch);
+    hovered = exists(hovered);
+    results = ranked(query);
+    pick = Math.max(0, results.indexOf(selected ?? ''));
     const reopened = views().findIndex((v) => v.id === openId);
     view = reopened < 0 ? null : reopened;
   }
@@ -453,6 +682,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     report: (message) => {
       status = message;
     },
-    snapshot: () => ({ selected, trace, view, searching, camera: { ...camera } }),
+    snapshot: () => ({ selected, trace, view, searching, camera: { ...camera }, hovered, help }),
   };
 }

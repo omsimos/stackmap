@@ -93,6 +93,7 @@ describe.skipIf(!node24)('view', () => {
     stdin: process.stdin,
     stdout: process.stdout,
     env: {},
+    motion: false,
     ...overrides,
   });
 

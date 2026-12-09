@@ -32,15 +32,15 @@ describe.skipIf(!node24)('view app', () => {
     ({ tuiMetrics: metrics } = await import('../../src/view/metrics'));
   });
 
-  function start(size = { columns: 120, rows: 32 }, theme: ThemeName = 'dark') {
+  function start(size = { columns: 120, rows: 32 }, theme: ThemeName = 'dark', motion = false) {
     const quit = vi.fn();
-    const viewApp = view.createViewApp({ theme, metrics, quit });
+    const viewApp = view.createViewApp({ theme, metrics, quit, motion });
     const app = createTestApp({ ...size, mouse: true, view: viewApp.view, keys: viewApp.keys });
     return { app, viewApp, quit };
   }
 
-  async function open(draft: DiagramDraft, size = { columns: 120, rows: 32 }, theme: ThemeName = 'dark') {
-    const started = start(size, theme);
+  async function open(draft: DiagramDraft, size = { columns: 120, rows: 32 }, theme: ThemeName = 'dark', motion = false) {
+    const started = start(size, theme, motion);
     const layout = await layoutCells(draft, metrics);
     started.viewApp.show(layout);
     started.app.frame.redraw();
@@ -373,5 +373,141 @@ describe.skipIf(!node24)('view app', () => {
     expect(url).not.toMatch(CONTROL);
     expect(url).toBe('https://g.com/a]8;;/blob/main/src/%5D52%3Bc%3BaGk%3Dx%20y.ts#L3');
     expect(view.evidenceUrl({ url: 'https://g.com' }, { file: 'src/\ud800.ts' })).toBe('https://g.com/src/%EF%BF%BD.ts');
+  });
+
+  const sgr = (code: number, x: number, y: number, end: 'M' | 'm' = 'M') => `\x1b[<${code};${x + 1};${y + 1}${end}`;
+  const settle = (app: TestApp, ms = 1500) => {
+    for (let t = 0; t < ms; t += 16) app.advance(16);
+  };
+
+  it('lists ranked search results and picks one with the arrows', async () => {
+    const draft: DiagramDraft = {
+      kind: 'architecture',
+      title: 'Shop',
+      nodes: [
+        { id: 'store', type: 'database', card: { title: 'Store', subtitle: 'Keeps orders' } },
+        { id: 'orders', type: 'service', card: { title: 'Orders' } },
+        { id: 'worker', type: 'queue', card: { title: 'Order worker' } },
+      ],
+      edges: [{ id: 'write', from: 'orders', to: 'store' }],
+    };
+    const { app, viewApp } = await open(draft);
+    app.press('/');
+    app.type('ord');
+    expect(at(app, '3 found')).not.toBeNull();
+    expect(viewApp.snapshot().selected).toBe('orders');
+    app.press('down');
+    expect(viewApp.snapshot().selected).toBe('worker');
+    app.press('down');
+    expect(viewApp.snapshot().selected).toBe('store');
+    app.press('up');
+    app.press('enter');
+    expect(viewApp.snapshot()).toMatchObject({ selected: 'worker', searching: false });
+    expect(at(app, '3 found')).toBeNull();
+  });
+
+  it('shows every key in the help and closes it with the next key', async () => {
+    const { app, viewApp, quit } = await open(commerceApi);
+    app.press('?');
+    expect(viewApp.snapshot().help).toBe(true);
+    expect(at(app, 'trace everything upstream and downstream')).not.toBeNull();
+    app.press('q');
+    expect(quit).not.toHaveBeenCalled();
+    expect(viewApp.snapshot().help).toBe(false);
+    expect(at(app, 'trace everything upstream and downstream')).toBeNull();
+    app.press('?');
+    app.press('escape');
+    expect(viewApp.snapshot()).toMatchObject({ help: false, selected: null });
+  });
+
+  it('names the card under the mouse in the footer', async () => {
+    const { app, viewApp } = await open(commerceApi);
+    const title = at(app, 'OpenShip Edge')!;
+    app.input(sgr(35, title.x, title.y));
+    expect(viewApp.snapshot().hovered).toBe('edge');
+    expect(app.screen().at(-1)).toMatch(/OpenShip Edge · \w+ · ←\d+ →\d+/);
+    app.input(sgr(35, 2, 2));
+    expect(viewApp.snapshot().hovered).toBeNull();
+    expect(app.screen().at(-1)).not.toContain('OpenShip Edge');
+  });
+
+  it('drops whole hints when the watch report crowds the footer', async () => {
+    const { app, viewApp } = await open(commerceApi, { columns: 80, rows: 24 });
+    viewApp.report('cannot read live.json: ENOENT: no such file or directory');
+    app.frame.redraw();
+    const footer = app.screen().at(-1)!;
+    const hints = footer.slice(0, footer.indexOf('cannot read')).trim().split(' · ');
+    expect(hints.length).toBeGreaterThan(0);
+    for (const hint of hints) expect(['tab select', 't trace', '/ search', '1 view', '? keys', 'q quit']).toContain(hint);
+  });
+
+  it('shows an overview of a map larger than the screen, steers by click and hides with m', async () => {
+    const { app, viewApp } = await open(deployment, { columns: 80, rows: 24 });
+    const label = at(app, 'overview')!;
+    expect(label).not.toBeNull();
+    app.click(78, 21);
+    expect(viewApp.snapshot().camera.x).toBeGreaterThan(0);
+    app.press('m');
+    expect(at(app, 'overview')).toBeNull();
+    const small = await open(commerceApi);
+    expect(at(small.app, 'overview')).toBeNull();
+  });
+
+  it('glides the camera to a selected card and lands where a jump would', async () => {
+    const size = { columns: 80, rows: 24 };
+    const gliding = await open(deployment, size, 'dark', true);
+    const jumping = await open(deployment, size);
+    settle(gliding.app);
+    const offScreen = (id: string | null) => !!id && jumping.layout.nodes[id]!.x > size.columns;
+    for (let i = 0; i < deployment.nodes.length && !offScreen(jumping.viewApp.snapshot().selected); i++) {
+      gliding.app.press('tab');
+      jumping.app.press('tab');
+    }
+    expect(gliding.viewApp.snapshot().camera).toEqual(jumping.viewApp.snapshot().camera);
+    expect(gliding.app.screen()).not.toEqual(jumping.app.screen());
+    settle(gliding.app);
+    settle(jumping.app);
+    expect(gliding.app.screen()).toEqual(jumping.app.screen());
+  });
+
+  it('draws the map in when it opens, and a key finishes at once', async () => {
+    const opening = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
+    expect(at(opening.app, 'OpenShip Edge')).toBeNull();
+    settle(opening.app);
+    expect(at(opening.app, 'OpenShip Edge')).not.toBeNull();
+    const hurried = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
+    hurried.app.press('t');
+    expect(at(hurried.app, 'OpenShip Edge')).not.toBeNull();
+  });
+
+  it('runs a pulse along the selected card’s edges until the view goes idle', async () => {
+    const { app } = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
+    app.press('/');
+    app.type('orders');
+    app.press('enter');
+    const lit = () => {
+      const cells: string[] = [];
+      for (let y = 1; y < 31; y++) {
+        for (let x = 0; x < 81; x++) {
+          const cell = app.cell(x, y);
+          if (cell.bold && /[─│╭╮╰╯├┤┬┴┼┄┆]/.test(cell.text)) cells.push(`${x},${y}`);
+        }
+      }
+      return cells.join(' ');
+    };
+    settle(app, 400);
+    const before = lit();
+    app.advance(70);
+    expect(before).not.toBe('');
+    expect(lit()).not.toBe(before);
+    settle(app, 9000);
+    const resting = lit();
+    app.advance(70);
+    expect(lit()).toBe(resting);
+    app.press('right');
+    settle(app, 400);
+    const woken = lit();
+    app.advance(70);
+    expect(lit()).not.toBe(woken);
   });
 });
