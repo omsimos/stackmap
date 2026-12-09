@@ -175,9 +175,10 @@ export function rasterize(layout: CellLayout, palette: Palette, focus: Focus, me
     const chip = painted && !isDimmed(n.id) ? { ...accent, bg: colors.tile } : accent;
     clear(rc);
     box(rc, focus.selected === n.id ? forNode(n.id, palette.selected) : border, ROUND);
-    write(rc.x + 2, rc.y, ` ${n.type} `, chip, rc.w - 4);
+    // A compact card is as wide as its title: a type chip that would be cut is left out, the border keeps the tint.
+    if (metrics.width(n.type) + 2 <= rc.w - 4) write(rc.x + 2, rc.y, ` ${n.type} `, chip);
     write(rc.x + 2, rc.y + 1, n.card.title, forNode(n.id, { ...palette.text, bold: true }), rc.w - 4);
-    if (n.card.subtitle) write(rc.x + 2, rc.y + 2, n.card.subtitle, forNode(n.id, palette.muted), rc.w - 4);
+    if (n.card.subtitle && rc.h > 3) write(rc.x + 2, rc.y + 2, n.card.subtitle, forNode(n.id, palette.muted), rc.w - 4);
   }
 
   for (const x of exits) {

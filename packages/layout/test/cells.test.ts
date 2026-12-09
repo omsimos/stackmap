@@ -345,3 +345,20 @@ it('lays out 400 nodes and 1000 labelled edges', async () => {
   for (const e of edges) expect(out.edges[e.id]!.length, e.id).toBeGreaterThanOrEqual(2);
   expectLabelsApart(out);
 }, 60_000);
+
+describe('compact cells', () => {
+  it('sizes a compact card to its title alone, three rows tall', () => {
+    const card = node('service', { title: 'orders', subtitle: 'A subtitle much longer than the title' });
+    expect(cardCells(card, ascii, 'compact')).toEqual({ w: 10, h: 3 });
+    expect(cardCells(node('service', { title: 'a' }), ascii, 'compact').w).toBe(8);
+    expect(cardCells(card, ascii).h).toBe(4);
+  });
+
+  it('packs a diagram into less room than full cards, and still routes every edge', async () => {
+    const full = await layoutCells(groupedPlatform, ascii);
+    const compact = await layoutCells(groupedPlatform, ascii, 'compact');
+    expect(compact.width * compact.height).toBeLessThan(full.width * full.height);
+    expectEndsOnSides(compact);
+    expectOrthogonal(compact);
+  });
+});

@@ -150,6 +150,19 @@ describe.skipIf(!node24)('view', () => {
     expect(await result).toEqual({ code: 0, stdout: '', stderr: '' });
   });
 
+  it('zooms out to titles only with -, and back in with =', async () => {
+    const ui = headless();
+    const result = view.viewCommand(file('d.json', commerceApi), commerceApi, options({ runner: ui.runner }));
+    await ui.shows('Public routing');
+    ui.press('-');
+    await vi.waitFor(() => expect(ui.screen().join('\n')).not.toContain('Public routing'), { timeout: 8000, interval: 50 });
+    expect(ui.screen().join('\n')).toContain('OpenShip Edge');
+    ui.press('=');
+    await ui.shows('Public routing');
+    ui.press('q');
+    expect(await result).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
   it('keeps the last good map when a watched file is deleted', async () => {
     const ui = headless();
     const f = file('d.json', commerceApi);

@@ -1,11 +1,11 @@
 import { runApp, type Frame, type Key, type Theme } from 'tui';
 import { isLaneKind, type DiagramDraft } from '@stackmap/core';
-import { layoutCells } from '@stackmap/layout';
+import { layoutCells, type CellDensity } from '@stackmap/layout';
 import { announceLayout, validateFile, type CommandResult } from '../commands';
 import { formatDiagnostic, summary } from '../format';
 import { undrawnKind } from '../view-gate';
 import { watchFile } from '../watch';
-import { createViewApp, type ViewApp } from './app';
+import { createViewApp } from './app';
 import { tuiMetrics } from './metrics';
 import { paletteFor } from './palette';
 import { NO_FOCUS, rasterize, rasterText } from './raster';
@@ -40,8 +40,8 @@ function layoutOf(draft: DiagramDraft | null, progress?: (line: string) => void)
   return layoutCells(draft, tuiMetrics);
 }
 
-/** Reads the file again and shows it: null when it did, else the one line the footer shows instead. */
-async function reload(file: string, app: ViewApp): Promise<string | null> {
+/** Reads the file again and shows it: null when it did, else the one line the map's frame shows instead. */
+async function reload(file: string, display: (draft: DiagramDraft) => Promise<void>): Promise<string | null> {
   let result;
   try {
     result = validateFile(file);
@@ -53,7 +53,7 @@ async function reload(file: string, app: ViewApp): Promise<string | null> {
     return error ? formatDiagnostic(error).split('\n').map((line) => line.trim()).join(' · ') : summary(result.diagnostics);
   }
   if (isLaneKind(result.diagram.kind)) return undrawnKind(result.diagram.kind);
-  app.show(await layoutCells(result.diagram, tuiMetrics));
+  await display(result.diagram);
   return null;
 }
 
@@ -66,13 +66,33 @@ export async function viewCommand(file: string, draft: DiagramDraft | null, opti
   const runner = options.runner ?? ((o) => runApp({ ...o, input: stdin, output: stdout }));
 
   let run: ViewRun | undefined;
-  const app = createViewApp({ theme, metrics: tuiMetrics, quit: () => run?.stop(), motion: options.motion });
+  let current = draft;
+  let density: CellDensity = 'full';
+  let latest = 0;
+  /** Lays `next` out at the current density and shows it, unless a later call has started meanwhile. */
+  const display = async (next: DiagramDraft) => {
+    current = next;
+    const mine = ++latest;
+    const layout = await layoutCells(next, tuiMetrics, density);
+    if (mine === latest) app.show(layout);
+  };
+  const app = createViewApp({
+    theme,
+    metrics: tuiMetrics,
+    quit: () => run?.stop(),
+    motion: options.motion,
+    zoom: async (next) => {
+      density = next;
+      if (current) await display(current);
+      run?.redraw();
+    },
+  });
   const status = (message: string | null) => {
     app.report(message);
     run?.redraw();
   };
   // Started before the app takes the terminal, so a directory it can't watch fails on the normal screen.
-  const watcher = options.watch ? watchFile(file, async () => status(await reload(file, app)), (e) => status(e.message)) : undefined;
+  const watcher = options.watch ? watchFile(file, async () => status(await reload(file, display)), (e) => status(e.message)) : undefined;
   if (first) app.show(first);
   try {
     run = runner({ view: app.view, keys: app.keys, mouse: true, theme: app.theme });

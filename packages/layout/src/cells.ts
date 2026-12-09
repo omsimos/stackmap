@@ -34,6 +34,10 @@ export interface CellLayout {
 }
 
 const CARD = { min: 14, max: 30 } as const;
+/** Compact cards hold only their title, so they shrink to it, down to `min`. */
+const COMPACT_CARD = { min: 8 } as const;
+/** `compact` draws each card as its title alone and packs the cards closer: a map zoomed out, still in words. */
+export type CellDensity = 'full' | 'compact';
 /** RIGHT: labels sit inline on the run between layers, so that gap grows to fit the widest, within these bounds. */
 const LABEL_GAP = { min: 10, max: 28, pad: 8 } as const;
 const GROUP = 'group:';
@@ -43,22 +47,23 @@ const MESSAGE_ROWS = 3;
 const SELF_CALL = { rows: 4, reach: 4, labelAt: 2, margin: 2 } as const;
 const LIFELINE_GAP = { min: 6, pad: 4 } as const;
 
-export function cardCells(node: DiagramNode, metrics: TextMetrics): { w: number; h: number } {
+export function cardCells(node: DiagramNode, metrics: TextMetrics, density: CellDensity = 'full'): { w: number; h: number } {
   const { title, subtitle } = node.card;
+  if (density === 'compact') return { w: Math.min(CARD.max, Math.max(COMPACT_CARD.min, metrics.width(title) + 4)), h: 3 };
   const widest = Math.max(metrics.width(title) + 4, metrics.width(subtitle ?? '') + 4, metrics.width(node.type) + 6);
   return { w: Math.min(CARD.max, Math.max(CARD.min, widest)), h: subtitle ? 4 : 3 };
 }
 
-export async function layoutCells(draft: DiagramDraft, metrics: TextMetrics): Promise<CellLayout> {
+export async function layoutCells(draft: DiagramDraft, metrics: TextMetrics, density: CellDensity = 'full'): Promise<CellLayout> {
   if (isLaneKind(draft.kind)) throw new Error(`layoutCells: ${draft.kind} diagrams are not supported`);
-  if (draft.kind === 'sequence') return layoutSequenceCells(draft, metrics);
-  return layoutGraphCells(draft, metrics);
+  if (draft.kind === 'sequence') return layoutSequenceCells(draft, metrics, density);
+  return layoutGraphCells(draft, metrics, density);
 }
 
 // A cell is about twice as tall as it is wide, so the gaps differ by axis. Edges keep two cells off a card's interior:
 // one cell off, a run would lie on the border that grows round it.
-const spacing = (right: boolean, layerGap: number): Record<string, string> => ({
-  'elk.spacing.nodeNode': right ? '4' : '6',
+const spacing = (right: boolean, layerGap: number, compact: boolean): Record<string, string> => ({
+  'elk.spacing.nodeNode': compact ? (right ? '2' : '3') : right ? '4' : '6',
   'elk.layered.spacing.nodeNodeBetweenLayers': String(layerGap),
   'elk.spacing.edgeNode': '2',
   'elk.spacing.edgeEdge': right ? '1' : '2',
@@ -69,10 +74,11 @@ const spacing = (right: boolean, layerGap: number): Record<string, string> => ({
 
 const loopPort = (edge: string, end: 'out' | 'in') => ({ id: `${edge}:${end}`, width: 0, height: 0, layoutOptions: { 'elk.port.side': 'NORTH' } });
 
-async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Promise<CellLayout> {
+async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics, density: CellDensity): Promise<CellLayout> {
+  const compact = density === 'compact';
   const right = (draft.direction ?? 'RIGHT') === 'RIGHT';
   const widest = Math.max(0, ...draft.edges.map((e) => metrics.width(e.label ?? '')));
-  const gaps = spacing(right, right ? Math.min(LABEL_GAP.max, Math.max(LABEL_GAP.min, widest + LABEL_GAP.pad)) : 4);
+  const gaps = spacing(right, right ? Math.min(LABEL_GAP.max, Math.max(LABEL_GAP.min, widest + LABEL_GAP.pad)) : 4, compact);
   const stages = draft.phases?.length ? stagePartitions(draft) : null;
   const titleWidth = Math.max(0, ...(draft.phases ?? []).map((p) => metrics.width(p.label)));
   const top = 1 + (stages && right ? 2 : 0);
@@ -100,7 +106,7 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
   for (const g of draft.groups ?? []) {
     groupNodes.set(g.id, {
       id: `${GROUP}${g.id}`,
-      layoutOptions: { 'elk.padding': '[top=3,left=3,bottom=2,right=3]', ...gaps },
+      layoutOptions: { 'elk.padding': compact ? '[top=3,left=2,bottom=1,right=2]' : '[top=3,left=3,bottom=2,right=3]', ...gaps },
       children: [],
       width: metrics.width(g.label) + 6,
       height: 3,
@@ -111,7 +117,7 @@ async function layoutGraphCells(draft: DiagramDraft, metrics: TextMetrics): Prom
   const loops = new Map<string, string[]>();
   for (const e of draft.edges) if (e.from === e.to) loops.set(e.from, [...(loops.get(e.from) ?? []), e.id]);
   for (const n of draft.nodes) {
-    const { w, h } = cardCells(n, metrics);
+    const { w, h } = cardCells(n, metrics, density);
     const partition = stages?.get(n.id);
     // ELK lays out the interior; the border grows round it afterwards.
     const elkNode: ElkNode = { id: n.id, width: w - 2, height: h - 2, layoutOptions: {} };
@@ -251,7 +257,7 @@ function loopBeside(card: CellRect): CellPoint[] {
 }
 
 /** Participants in one row of cards, a lifeline under each, and one message every MESSAGE_ROWS rows in draft order. */
-function layoutSequenceCells(draft: DiagramDraft, metrics: TextMetrics): CellLayout {
+function layoutSequenceCells(draft: DiagramDraft, metrics: TextMetrics, density: CellDensity): CellLayout {
   const order = draft.nodes.map((n) => n.id);
   const index = new Map(order.map((id, i) => [id, i]));
   const gaps: number[] = order.slice(1).map(() => LIFELINE_GAP.min);
@@ -270,7 +276,7 @@ function layoutSequenceCells(draft: DiagramDraft, metrics: TextMetrics): CellLay
   const centres: number[] = [];
   let next = 2;
   draft.nodes.forEach((n, i) => {
-    const size = cardCells(n, metrics);
+    const size = cardCells(n, metrics, density);
     const half = Math.floor(size.w / 2);
     const x = Math.max(next, i > 0 ? centres[i - 1]! + gaps[i - 1]! - half : 0);
     nodes[n.id] = { x, y: 1, ...size };

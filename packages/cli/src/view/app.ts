@@ -1,6 +1,6 @@
 import { createTransition, defaultTheme, drawBox, drawMatches, type Frame, Input, type Key, matchesShortcut, type Mouse, paint, type Rect, type StyleInput, text, type Theme, type Transition, wrap } from 'tui';
 import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, NodeType, ThemeName } from '@stackmap/core';
-import { routeCells, type CellLayout, type CellPoint, type TextMetrics } from '@stackmap/layout';
+import { routeCells, type CellDensity, type CellLayout, type CellPoint, type TextMetrics } from '@stackmap/layout';
 import { createLens, createSweep, PING_MS, type Point, RIPPLE, SWEEP_BAND, type Sweep } from './motion';
 import { mix, paletteFor, type CellStyle } from './palette';
 import { printable, urlPath, urlWithoutControls } from './printable';
@@ -14,6 +14,8 @@ export interface ViewAppOptions {
   quit: () => void;
   /** false: the camera jumps, the map opens at once and edges hold still, as a test needs */
   motion?: boolean;
+  /** asks for the diagram laid out at `density`; the layout comes back through `show` */
+  zoom?: (density: CellDensity) => void;
 }
 export interface ViewSnapshot {
   selected: string | null;
@@ -26,6 +28,7 @@ export interface ViewSnapshot {
   help: boolean;
   /** packets running along edges this frame */
   packets: number;
+  zoom: CellDensity;
 }
 export interface ViewApp {
   view(frame: Frame): void;
@@ -131,6 +134,7 @@ const HELP: [keys: string, action: string][] = [
   ['/', 'search · ↑↓ pick · enter keep'],
   ['1-9  0', 'open a view · show everything'],
   ['arrows', 'pan · shift moves 4 at a time'],
+  ['-  =', 'zoom out to titles only · zoom back in'],
   ['scrollbars', 'click or drag to pan'],
   ['esc', 'step back'],
   ['?', 'these keys'],
@@ -189,6 +193,9 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   let sweep: Sweep | null = null;
   /** set until the first frame with a map aims the camera at the diagram's first card */
   let opening = false;
+  let density: CellDensity = 'full';
+  /** set while a zoom's layout is on its way, so its arrival keeps the selection in view */
+  let zooming = false;
   let hovered: string | null = null;
   let help = false;
   /** the map's scrollbars this frame, each null while the map fits that way */
@@ -228,9 +235,17 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return cache.raster;
   }
 
+  /** The camera's reach on one axis: half a window past either end when the map overflows it, so an end card can sit mid-screen. */
+  function reach(size: number, view: number): [low: number, high: number] {
+    if (size <= view) return [0, 0];
+    const half = Math.floor(view / 2);
+    return [-half, size - view + half];
+  }
+
   function clamped({ x, y }: Point): Point {
     const [w, h] = layout ? [layout.width, layout.height] : [0, 0];
-    return { x: Math.max(0, Math.min(x, w - map.columns)), y: Math.max(0, Math.min(y, h - map.rows)) };
+    const fit = (at: number, [low, high]: [number, number]) => Math.max(low, Math.min(at, high));
+    return { x: fit(x, reach(w, map.columns)), y: fit(y, reach(h, map.rows)) };
   }
 
   /** Moves the camera: a glide for the app's own moves, a jump when the user's hand moves it. */
@@ -366,6 +381,12 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       query = '';
       results = [];
       beforeSearch = selected;
+    } else if (key.text === '-' || key.text === '=' || key.text === '+') {
+      const next: CellDensity = key.text === '-' ? 'compact' : 'full';
+      if (next === density) return true;
+      density = next;
+      zooming = true;
+      options.zoom?.(next);
     } else if (key.text === '0') view = null;
     else if (/^[1-9]$/.test(key.text) && views()[Number(key.text) - 1]) {
       view = Number(key.text) - 1;
@@ -545,8 +566,9 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const over = highlights(frame, r);
     const band = sweep?.update(frame, map.columns + 2 * map.rows) ?? null;
     if (band === null) sweep = null;
-    const columns = Math.min(map.columns, r.w);
-    for (let row = 0; row < Math.min(map.rows, r.h); row++) {
+    // Past the map's ends the camera shows bare page: only the columns and rows over the raster are drawn.
+    const [first, columns] = [Math.max(0, -shown.x), Math.min(map.columns, r.w - shown.x)];
+    for (let row = Math.max(0, -shown.y); row < Math.min(map.rows, r.h - shown.y); row++) {
       const base = (shown.y + row) * r.w + shown.x;
       // The sweep draws diagonals before `band`, lights the next SWEEP_BAND and hides the rest.
       const styleAt = (col: number) => {
@@ -554,7 +576,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
         if (d >= SWEEP_BAND) return undefined;
         return d >= 0 ? onCell(glow, r.st[base + col]) : (over.get(base + col)?.st ?? r.st[base + col] ?? null);
       };
-      for (let start = 0, end = 0; start < columns; start = end) {
+      for (let start = first, end = first; start < columns; start = end) {
         const style = styleAt(start);
         let run = '';
         // A wide character cut by the left edge leaves its second half, `''`, which must still take a column.
@@ -659,6 +681,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     notches(frame, box.x + 2, bottom, [
       hint('tab', 'select'),
       hint('←↑↓→', 'pan'),
+      density === 'full' ? hint('-', 'zoom out') : hint('=', 'zoom in'),
       ...(selected || view !== null ? [hint('esc', 'back')] : []),
     ], 'bottom', end - reportWidth - 1);
     if (shown) notches(frame, box.x + 2, bottom, [[[shown, status ? muted : strong]]], 'bottom', end, 'right');
@@ -808,10 +831,11 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     }
   }
 
-  /** A scrollbar's thumb: `view` of `total` cells, scrolled to `at`, on a track `length` cells long. */
+  /** A scrollbar's thumb on a track `length` long, for a `view` of a map `total` long with the camera at `at`. */
   function thumb(length: number, view: number, total: number, at: number) {
-    const size = Math.max(1, Math.min(length, Math.round((length * view) / total)));
-    return { size, pos: total > view ? Math.round(((length - size) * at) / (total - view)) : 0 };
+    const [low, high] = reach(total, view);
+    const size = Math.max(1, Math.min(length, Math.round((length * view) / (high - low + view))));
+    return { size, pos: high > low ? Math.round(((length - size) * (at - low)) / (high - low)) : 0 };
   }
 
   /** Thumbs on the frame's right border and in the padding under the map, as long as the share of the map on screen. */
@@ -835,7 +859,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       axis === 'v' ? [bar.rows, map.rows, layout.height, m.y - bar.y] : [bar.columns, map.columns, layout.width, m.x - bar.x];
     const { size } = thumb(length, view, total, 0);
     const share = Math.max(0, Math.min(1, (at - size / 2) / Math.max(1, length - size)));
-    const to = Math.round(share * (total - view));
+    const [low, high] = reach(total, view);
+    const to = low + Math.round(share * (high - low));
     aim(axis === 'v' ? { x: camera.x, y: to } : { x: to, y: camera.y }, m.action === 'press' ? 'glide' : 'jump');
   }
 
@@ -897,7 +922,8 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     };
     const first = opening && layout ? layout.nodes[layout.draft.nodes[0]?.id ?? ''] : undefined;
     // A wide map's top-left corner is often empty: open across from the first card instead.
-    if (first) aim({ x: first.x + Math.floor((first.w - map.columns) / 2), y: 0 }, 'jump');
+    // It opens inside the map, not in the room the camera has past its ends.
+    if (first && layout) aim({ x: Math.max(0, Math.min(first.x + Math.floor((first.w - map.columns) / 2), layout.width - map.columns)), y: 0 }, 'jump');
     opening = false;
     const fits = clamped(camera);
     if (fits.x !== camera.x || fits.y !== camera.y) aim(fits, 'jump');
@@ -928,6 +954,11 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     pick = Math.max(0, results.indexOf(selected ?? ''));
     const reopened = views().findIndex((v) => v.id === openId);
     view = reopened < 0 ? null : reopened;
+    if (zooming) {
+      zooming = false;
+      if (selected) reveal(selected);
+      else opening = true;
+    }
   }
 
   return {
@@ -938,6 +969,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     report: (message) => {
       status = message;
     },
-    snapshot: () => ({ selected, trace, view, searching, camera: { ...camera }, hovered, help, packets }),
+    snapshot: () => ({ selected, trace, view, searching, camera: { ...camera }, hovered, help, packets, zoom: density }),
   };
 }

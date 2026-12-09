@@ -16,6 +16,8 @@ const deployment = GALLERY['production-deployment'] as DiagramDraft;
 // inspector and its gap. It starts at MAP.x, MAP.y.
 const MAP = { x: 3, y: 3 } as const;
 const viewport = (columns: number, rows: number) => ({ columns: columns - (columns >= 100 ? 41 : 0) - 6, rows: rows - 5 });
+/** The camera's last column or row: half a window past the map's end when the map overflows the window. */
+const farthest = (size: number, view: number) => (size > view ? size - view + Math.floor(view / 2) : 0);
 /** The shortcuts cut into a border row, as `┐trace┌` or `┘tab select└`. */
 const notched = (row: string) => [...row.matchAll(/[┐┘]([^┐┘┌└]+)[┌└]/g)].map((m) => m[1]!);
 
@@ -215,6 +217,19 @@ describe.skipIf(!node24)('view app', () => {
     expect(viewApp.snapshot().camera.y).toBe(y + 1);
   });
 
+  it('pans past the map’s ends until an end card sits mid-screen, and no further', async () => {
+    const { app, viewApp, layout } = await open(deployment, { columns: 80, rows: 24 });
+    const map = viewport(80, 24);
+    for (let i = 0; i < 60; i++) app.press('shift+left');
+    expect(viewApp.snapshot().camera.x).toBe(-Math.floor(map.columns / 2));
+    for (let i = 0; i < 200; i++) app.press('shift+right');
+    expect(viewApp.snapshot().camera.x).toBe(farthest(layout.width, map.columns));
+    const small = await open({ kind: 'architecture', title: 'One', nodes: [{ id: 'a', type: 'service', card: { title: 'Alone' } }], edges: [] });
+    small.app.press('shift+left');
+    small.app.press('shift+up');
+    expect(small.viewApp.snapshot().camera).toEqual({ x: 0, y: 0 });
+  });
+
   it('opens a map wider than the screen across from its first card', async () => {
     const leaves = Array.from({ length: 10 }, (_, i) => ({ id: `leaf${i}`, type: 'service' as const, card: { title: `Leaf ${i}` } }));
     const draft: DiagramDraft = {
@@ -249,9 +264,9 @@ describe.skipIf(!node24)('view app', () => {
 
     const wide = await open(deployment, { columns: 80, rows: 24 });
     for (let i = 0; i < 200; i++) wide.app.press('shift+right');
-    expect(wide.viewApp.snapshot().camera.x).toBe(wide.layout.width - viewport(80, 24).columns);
+    expect(wide.viewApp.snapshot().camera.x).toBe(farthest(wide.layout.width, viewport(80, 24).columns));
     wide.app.resize(200, 40);
-    expect(wide.viewApp.snapshot().camera.x).toBe(Math.max(0, wide.layout.width - viewport(200, 40).columns));
+    expect(wide.viewApp.snapshot().camera.x).toBe(farthest(wide.layout.width, viewport(200, 40).columns));
   });
 
   it('traces upstream through a node already reached downstream', async () => {
@@ -480,9 +495,9 @@ describe.skipIf(!node24)('view app', () => {
     const { app, viewApp, layout } = await open(deployment, { columns: 80, rows: 24 });
     const map = viewport(80, 24);
     const bar = () => app.screen()[MAP.y + map.rows]!.slice(MAP.x, MAP.x + map.columns);
-    expect(bar()).toMatch(/^━+ +$/);
+    expect(bar()).toMatch(/^ +━+ +$/);
     app.click(MAP.x + map.columns - 1, MAP.y + map.rows);
-    expect(viewApp.snapshot().camera.x).toBe(layout.width - map.columns);
+    expect(viewApp.snapshot().camera.x).toBe(farthest(layout.width, map.columns));
     expect(bar()).toMatch(/^ +━+$/);
     const small = await open({ kind: 'architecture', title: 'One', nodes: [{ id: 'a', type: 'service', card: { title: 'Alone' } }], edges: [] });
     expect(small.app.screen().some((row) => /[┃━]/.test(row.slice(0, 81)))).toBe(false);
