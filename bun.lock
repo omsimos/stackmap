@@ -35,7 +35,7 @@
         "@stackmap/schema": "workspace:*",
         "@stackmap/viewer": "workspace:*",
         "tsup": "^8.5.1",
-        "tui": "0.3.0",
+        "tui": "0.4.1",
         "zod": "^4.6.5",
       },
     },
@@ -1204,7 +1204,7 @@
 
     "tsup": ["tsup@8.5.1", "", { "dependencies": { "bundle-require": "^5.1.0", "cac": "^6.7.14", "chokidar": "^4.0.3", "consola": "^3.4.0", "debug": "^4.4.0", "esbuild": "^0.27.0", "fix-dts-default-cjs-exports": "^1.0.0", "joycon": "^3.1.1", "picocolors": "^1.1.1", "postcss-load-config": "^6.0.1", "resolve-from": "^5.0.0", "rollup": "^4.34.8", "source-map": "^0.7.6", "sucrase": "^3.35.0", "tinyexec": "^0.3.2", "tinyglobby": "^0.2.11", "tree-kill": "^1.2.2" }, "peerDependencies": { "@microsoft/api-extractor": "^7.36.0", "@swc/core": "^1", "postcss": "^8.4.12", "typescript": ">=4.5.0" }, "optionalPeers": ["@microsoft/api-extractor", "@swc/core", "postcss", "typescript"], "bin": { "tsup": "dist/cli-default.js", "tsup-node": "dist/cli-node.js" } }, "sha512-xtgkqwdhpKWr3tKPmCkvYmS9xnQK3m3XgxZHwSUjvfTjp7YfXe5tT3GgWi0F2N+ZSMsOeWeZFh7ZZFg5iPhing=="],
 
-    "tui": ["tui@0.3.0", "", { "bin": { "tui": "bin/tui.js" } }, "sha512-FOJXyJvkjDFgKmO/daNAp5b10CKjtYCLFXDMNbtuOfRe6MaSbNRsE6Jo6mMY0XqKFmoNFFa77vf63AISVSYIcQ=="],
+    "tui": ["tui@0.4.1", "", { "bin": { "tui": "bin/tui.js" } }, "sha512-GupKS3ViU7dPO8k+rV0+nrwsCUrPJswAcKqH2LC94c5IP7ftbh6Ux8GLkk2mwZftgmDf0KcefcuGUQV9Bvkzbw=="],
 
     "tunnel": ["tunnel@0.0.6", "", {}, "sha512-1h/Lnq9yajKY2PEbBadPXj3VxsDDu844OnaAo52UVmIzIvwwtBPIuNvkjuzBlTWpfJyUbG3ez0KSBibQkj4ojg=="],
 

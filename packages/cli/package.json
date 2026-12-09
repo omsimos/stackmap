@@ -58,7 +58,7 @@
     "@stackmap/schema": "workspace:*",
     "@stackmap/viewer": "workspace:*",
     "tsup": "^8.5.1",
-    "tui": "0.3.0",
+    "tui": "0.4.1",
     "zod": "^4.6.5"
   }
 }

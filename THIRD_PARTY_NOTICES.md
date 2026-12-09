@@ -19,7 +19,7 @@ stackmap is MIT-licensed (see [LICENSE](LICENSE)). It builds on the work below.
 | Component | Version | License | Copyright |
 |---|---|---|---|
 | zod | 4.6.5 | MIT | 2025 Colin McDonnell |
-| tui | 0.3.0 | Apache-2.0 | 2026 Vercel, Inc. |
+| tui | 0.4.1 | Apache-2.0 | 2026 Vercel, Inc. |
 
 ## Runtime dependency (installed by npm, not bundled)
 
