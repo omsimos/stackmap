@@ -74,7 +74,7 @@ export function paletteFor(theme: ThemeName): Palette {
 }
 
 /** `a` moved `amount` of the way to `b`. */
-function mix(a: string, b: string, amount = 0.5): string {
+export function mix(a: string, b: string, amount = 0.5): string {
   const channel = (hex: string, i: number) => Number.parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
   const blend = (i: number) => Math.round(channel(a, i) + (channel(b, i) - channel(a, i)) * amount);
   return `#${[0, 1, 2].map((i) => blend(i).toString(16).padStart(2, '0')).join('')}`;

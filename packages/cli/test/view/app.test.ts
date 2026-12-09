@@ -4,6 +4,8 @@ import { GALLERY } from '@stackmap/core/gallery';
 import { commerceApi } from '@stackmap/core/samples';
 import { layoutCells, type TextMetrics } from '@stackmap/layout';
 import { paletteFor } from '../../src/view/palette';
+import { bigDigits } from '../../src/view/pixels';
+import { IDLE_MS } from '../../src/view/traffic';
 import { CONTROL, hostile, OSC52, OSC52_SHOWN } from './hostile';
 import { node24 } from './node24';
 
@@ -383,6 +385,11 @@ describe.skipIf(!node24)('view app', () => {
   const settle = (app: TestApp, ms = 1500) => {
     for (let t = 0; t < ms; t += 16) app.advance(16);
   };
+  /** Past the idle time and long enough for the slowest packet to land. */
+  const rest = (app: TestApp) => {
+    for (let t = 0; t < IDLE_MS + 12000; t += 50) app.advance(50);
+  };
+  const mapCells = (app: TestApp) => app.screen().slice(1, -1).map((row) => row.slice(0, 81)).join('\n');
 
   it('lists ranked search results and picks one with the arrows', async () => {
     const draft: DiagramDraft = {
@@ -469,8 +476,8 @@ describe.skipIf(!node24)('view app', () => {
     }
     expect(gliding.viewApp.snapshot().camera).toEqual(jumping.viewApp.snapshot().camera);
     expect(gliding.app.screen()).not.toEqual(jumping.app.screen());
-    settle(gliding.app);
-    settle(jumping.app);
+    rest(gliding.app);
+    rest(jumping.app);
     expect(gliding.app.screen()).toEqual(jumping.app.screen());
   });
 
@@ -484,34 +491,75 @@ describe.skipIf(!node24)('view app', () => {
     expect(at(hurried.app, 'OpenShip Edge')).not.toBeNull();
   });
 
-  it('runs a pulse along the selected card’s edges until the view goes idle', async () => {
-    const { app } = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
+  it('runs packets along the edges, lands them once the view goes idle and starts again on a key', async () => {
+    const { app, viewApp } = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
+    settle(app, 400);
+    expect(viewApp.snapshot().packets).toBeGreaterThan(0);
+    expect(mapCells(app)).toContain('●');
+    const before = mapCells(app);
+    app.advance(100);
+    expect(mapCells(app)).not.toBe(before);
+    rest(app);
+    expect(viewApp.snapshot().packets).toBe(0);
+    const resting = mapCells(app);
+    expect(resting).not.toContain('●');
+    app.advance(100);
+    expect(mapCells(app)).toBe(resting);
+    app.press('right');
+    settle(app, 400);
+    expect(viewApp.snapshot().packets).toBeGreaterThan(0);
+  });
+
+  it('runs packets only on the selected card’s edges', async () => {
+    const { app, viewApp } = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
+    settle(app, 400);
+    const everywhere = viewApp.snapshot().packets;
     app.press('/');
     app.type('orders');
     app.press('enter');
-    const lit = () => {
-      const cells: string[] = [];
-      for (let y = 1; y < 31; y++) {
-        for (let x = 0; x < 81; x++) {
-          const cell = app.cell(x, y);
-          if (cell.bold && /[─│╭╮╰╯├┤┬┴┼┄┆]/.test(cell.text)) cells.push(`${x},${y}`);
-        }
-      }
-      return cells.join(' ');
-    };
     settle(app, 400);
-    const before = lit();
-    app.advance(70);
-    expect(before).not.toBe('');
-    expect(lit()).not.toBe(before);
-    settle(app, 9000);
-    const resting = lit();
-    app.advance(70);
-    expect(lit()).toBe(resting);
-    app.press('right');
+    expect(viewApp.snapshot().packets).toBeGreaterThan(0);
+    expect(viewApp.snapshot().packets).toBeLessThan(everywhere);
+  });
+
+  it('holds the edges still without motion', async () => {
+    const { app, viewApp } = await open(commerceApi);
     settle(app, 400);
-    const woken = lit();
-    app.advance(70);
-    expect(lit()).not.toBe(woken);
+    expect(viewApp.snapshot().packets).toBe(0);
+    expect(mapCells(app)).not.toContain('●');
+  });
+
+  it('spreads a ring from a card as it is selected', async () => {
+    const draft: DiagramDraft = { kind: 'architecture', title: 'One', nodes: [{ id: 'a', type: 'service', card: { title: 'Alone' } }], edges: [] };
+    const { app } = await open(draft, { columns: 120, rows: 32 }, 'dark', true);
+    settle(app);
+    const lines = () => [...mapCells(app)].filter((c) => c === '─').length;
+    const still = lines();
+    app.press('tab');
+    app.advance(100);
+    expect(lines()).toBeGreaterThan(still);
+    settle(app, 1000);
+    expect(lines()).toBe(still);
+  });
+
+  it('counts nodes and edges in big digits and bars each type, for the open view', async () => {
+    const { app } = await open(commerceApi);
+    const digits = (n: number) => bigDigits(n)[0];
+    const types = new Set(commerceApi.nodes.map((n) => n.type));
+    expect(at(app, digits(commerceApi.nodes.length))).not.toBeNull();
+    expect(at(app, 'nodes')).not.toBeNull();
+    for (const type of types) expect(at(app, type)).not.toBeNull();
+    const first = commerceApi.views![0]!;
+    app.press('1');
+    expect(at(app, digits(first.nodes.length))).not.toBeNull();
+  });
+
+  it('counts the numbers up when they change', async () => {
+    const { app } = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
+    const total = bigDigits(commerceApi.nodes.length)[0];
+    app.advance(16);
+    expect(at(app, total)).toBeNull();
+    settle(app, 1000);
+    expect(at(app, total)).not.toBeNull();
   });
 });

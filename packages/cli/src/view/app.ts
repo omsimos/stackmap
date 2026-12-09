@@ -1,12 +1,14 @@
-import { defaultTheme, drawBox, drawMatches, type Frame, Input, type Key, matchesShortcut, type Mouse, paint, type Rect, type StyleInput, text, type Theme, wrap } from 'tui';
-import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, ThemeName } from '@stackmap/core';
+import { createTransition, defaultTheme, drawBox, drawMatches, type Frame, Input, type Key, matchesShortcut, type Mouse, paint, type Rect, type StyleInput, text, type Theme, type Transition, wrap } from 'tui';
+import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, NodeType, ThemeName } from '@stackmap/core';
 import { routeCells, type CellLayout, type CellPoint, type TextMetrics } from '@stackmap/layout';
 import { createMinimap, fitMinimap, minimapCell, type MinimapFit } from './minimap';
-import { createLens, createSweep, lit, type Point, PULSE, pulseStep, SWEEP_BAND, type Sweep } from './motion';
-import { paletteFor, type CellStyle } from './palette';
+import { createLens, createSweep, PING_MS, type Point, RIPPLE, SWEEP_BAND, type Sweep } from './motion';
+import { mix, paletteFor, type CellStyle } from './palette';
+import { barCells, bigDigits } from './pixels';
 import { printable, urlPath, urlWithoutControls } from './printable';
 import { NO_FOCUS, rasterize, type Focus, type Raster } from './raster';
 import { rankMatches } from './search';
+import { createTraffic, type Lane } from './traffic';
 
 export interface ViewAppOptions {
   theme: ThemeName;
@@ -24,6 +26,8 @@ export interface ViewSnapshot {
   camera: { x: number; y: number };
   hovered: string | null;
   help: boolean;
+  /** packets running along edges this frame */
+  packets: number;
 }
 export interface ViewApp {
   view(frame: Frame): void;
@@ -110,6 +114,16 @@ function viewFocus(graph: Graph, members: string[]): Focus {
 }
 
 const LINE_GLYPH = /^[─│╭╮╰╯├┤┬┴┼┄┆▶◀▼▲]$/;
+const ARROW_GLYPH = /^[▶◀▼▲]$/;
+const BORDER_GLYPH = /^[─│╭╮╰╯├┤┬┴┼]$/;
+const BLANK_GLYPH = /^[ ·]$/;
+/** A packet is a dot with a tail of `TAIL` cells fading back into its line. */
+const PACKET = { head: '●', tail: 4 } as const;
+/** Steps a fading color takes, so a frame's styles stay few. */
+const SHADES = 6;
+/** The inspector's type bars: label columns, and how many types get one. */
+const BARS = { label: 10, most: 6 } as const;
+const COUNT_MS = 650;
 
 const HELP: [keys: string, action: string][] = [
   ['tab  shift+tab', 'select the next or last node'],
@@ -135,7 +149,7 @@ const inside = (rect: { x: number; y: number; w: number; h: number }, x: number,
 const area = ({ x, y, columns, rows }: Rect) => ({ x, y, w: columns, h: rows });
 
 type Segment = [text: string, style: CellStyle];
-interface Line { text: string; style: CellStyle; wrap?: boolean; hang?: string }
+interface Line { text: string; style: CellStyle; wrap?: boolean; hang?: string; parts?: Segment[] }
 
 export function createViewApp(options: ViewAppOptions): ViewApp {
   const palette = paletteFor(options.theme);
@@ -143,6 +157,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   const motion = options.motion ?? true;
   const minimap = createMinimap(palette);
   const lens = createLens(motion);
+  const traffic = createTraffic(motion);
   const muted = palette.muted;
   const heading: CellStyle = { ...palette.muted, bold: true };
   const strong: CellStyle = { ...palette.text, bold: true };
@@ -179,8 +194,14 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   let results: string[] = [];
   let pick = 0;
   let routes = new Map<string, CellPoint[]>();
-  /** frame time the pulse started from; null asks the next frame to start it */
-  let pulseFrom: number | null = null;
+  let lanesKey = '';
+  /** where each packet's head is this frame, for the overview */
+  let flying: (Point & { color: string })[] = [];
+  /** the last packet to land on each card, by frame time */
+  const pings = new Map<string, { from: string; time: number }>();
+  /** the ring spreading from a newly selected card; a null start asks the next frame to start it */
+  let ripple: { id: string; start: number | null } | null = null;
+  const counts = new Map<string, { target: number; shown: Transition }>();
   let drag: { x: number; y: number; camera: { x: number; y: number }; moved: boolean } | null = null;
   let status: string | null = null;
   let map: Rect = { x: 0, y: 0, columns: 0, rows: 0 };
@@ -196,9 +217,11 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return open ? viewFocus(graph, open.nodes) : NO_FOCUS;
   }
 
+  const focusKey = () => `${selected}|${trace}|${view}|${version}`;
+
   function raster(): Raster | null {
     if (!layout) return null;
-    const key = `${selected}|${trace}|${view}|${version}`;
+    const key = focusKey();
     if (cache?.key !== key) cache = { key, raster: rasterize(layout, palette, focus(), metrics, true) };
     return cache.raster;
   }
@@ -229,6 +252,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   }
 
   function select(id: string | null) {
+    if (id && id !== selected && motion) ripple = { id, start: null };
     selected = id;
     if (id) reveal(id);
   }
@@ -357,7 +381,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   function keys(key: Key): boolean {
     // Letters in a burst (an unbracketed paste, a split terminal reply) are data, never commands.
     if (key.name === 'char' && !key.alone) return false;
-    pulseFrom = null;
+    traffic.wake();
     sweep = null;
     if (key.mouse) return mouse(key.mouse);
     if (matchesShortcut(key, 'ctrl+c')) {
@@ -408,36 +432,113 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return at;
   }
 
-  /** Styles laid over the raster this frame, by cell: the pulse on focused edges and the hovered card's border. */
-  function highlights(frame: Frame, r: Raster): Map<number, CellStyle> {
-    const over = new Map<number, CellStyle>();
-    if (!layout) return over;
+  /** `from` moved `amount` of the way to `to`, in `SHADES` steps; cached, so a fade makes few styles. */
+  const shades = new Map<string, CellStyle>();
+  function shade(from: string, to: string | undefined, amount: number, bold = true): CellStyle {
+    const step = Math.round(Math.max(0, Math.min(1, amount)) * SHADES);
+    const key = `${from}${to}${step}${bold}`;
+    let style = shades.get(key);
+    if (!style) shades.set(key, (style = { fg: to ? mix(from, to, step / SHADES) : from, bold }));
+    return style;
+  }
+
+  const packetColor = (lane: Lane) => palette.accent(graph?.nodes.get(lane.from)?.type ?? 'external');
+
+  /** Runs packets on the edges in focus, or on every edge when nothing is. */
+  function lanes(): Lane[] {
+    if (!graph) return [];
     const { edges } = focus();
-    if (selected && edges?.size) {
-      pulseFrom ??= frame.time;
-      const running = motion && frame.time - pulseFrom < PULSE.runsMs;
-      const step = pulseStep(running, frame.time - pulseFrom);
-      for (const id of edges) {
-        const cells = routes.get(id) ?? [];
-        for (let i = 1; i < cells.length - 1; i++) {
-          const at = cells[i]!.y * r.w + cells[i]!.x;
-          if (lit(i, step) && LINE_GLYPH.test(r.ch[at] ?? '')) over.set(at, onCell(glow, r.st[at]));
+    return graph.draft.edges.flatMap((e) => {
+      const length = routes.get(e.id)?.length ?? 0;
+      return length >= 3 && (!edges || edges.has(e.id)) ? [{ id: e.id, from: e.from, to: e.to, length, kind: e.kind ?? 'sync' }] : [];
+    });
+  }
+
+  /** Cells laid over the raster this frame: packets on the edges, pings, the selection's ripple and the hover ring. */
+  function highlights(frame: Frame, r: Raster): Map<number, { ch?: string; st: CellStyle }> {
+    const over = new Map<number, { ch?: string; st: CellStyle }>();
+    if (!layout) return over;
+    if (lanesKey !== focusKey()) {
+      lanesKey = focusKey();
+      traffic.route(lanes());
+    }
+    const moving = traffic.update(frame);
+    flying = [];
+    for (const a of moving.arrivals) pings.set(a.node, { from: a.from, time: frame.time });
+    const heads = new Set<number>();
+    for (const { lane, at } of moving.packets) {
+      const cells = routes.get(lane.id) ?? [];
+      const color = packetColor(lane);
+      const head = Math.floor(at);
+      const tip = cells[Math.min(head, cells.length - 1)];
+      if (tip) flying.push({ x: tip.x, y: tip.y, color });
+      for (let back = PACKET.tail; back >= 0; back--) {
+        const cell = cells[head - back];
+        if (!cell || head - back < 1 || head - back >= cells.length - 1) continue;
+        const i = cell.y * r.w + cell.x;
+        const glyph = r.ch[i] ?? '';
+        if (!LINE_GLYPH.test(glyph) || heads.has(i)) continue;
+        if (back) over.set(i, { st: onCell(shade(color, r.st[i]?.fg, back / (PACKET.tail + 1)), r.st[i]) });
+        else {
+          heads.add(i);
+          over.set(i, { ch: ARROW_GLYPH.test(glyph) ? glyph : PACKET.head, st: onCell(shade(color, palette.text.fg, 0.35), r.st[i]) });
         }
       }
-      if (running) frame.animate();
     }
-    const card = hovered && hovered !== selected ? layout.nodes[hovered] : undefined;
-    if (card) {
-      const lift = (at: number) => over.set(at, onCell(ring, r.st[at]));
+    const border = (card: { x: number; y: number; w: number; h: number }, paint: (i: number) => void) => {
       for (let x = card.x; x < card.x + card.w; x++) {
-        lift(card.y * r.w + x);
-        lift((card.y + card.h - 1) * r.w + x);
+        paint(card.y * r.w + x);
+        paint((card.y + card.h - 1) * r.w + x);
       }
-      for (let y = card.y; y < card.y + card.h; y++) {
-        lift(y * r.w + card.x);
-        lift(y * r.w + card.x + card.w - 1);
+      for (let y = card.y + 1; y < card.y + card.h - 1; y++) {
+        paint(y * r.w + card.x);
+        paint(y * r.w + card.x + card.w - 1);
       }
+    };
+    for (const [id, ping] of pings) {
+      const age = (frame.time - ping.time) / PING_MS;
+      const card = layout.nodes[id];
+      if (age >= 1 || !card) {
+        pings.delete(id);
+        continue;
+      }
+      const color = palette.accent(graph?.nodes.get(ping.from)?.type ?? 'external');
+      border(card, (i) => {
+        if (BORDER_GLYPH.test(r.ch[i] ?? '')) over.set(i, { st: onCell(shade(color, r.st[i]?.fg, age), r.st[i]) });
+      });
     }
+    if (ripple && ripple.id === selected) {
+      ripple.start ??= frame.time;
+      const age = (frame.time - ripple.start) / RIPPLE.ms;
+      const card = layout.nodes[ripple.id];
+      if (age < 1 && card) {
+        const reach = 1 + Math.floor(age * RIPPLE.reach);
+        const wave = { x: card.x - 2 * reach, y: card.y - reach, w: card.w + 4 * reach, h: card.h + 2 * reach };
+        const style = shade(palette.selected.fg!, surface.page, age);
+        const corners = new Map([
+          [wave.y * r.w + wave.x, '╭'],
+          [wave.y * r.w + wave.x + wave.w - 1, '╮'],
+          [(wave.y + wave.h - 1) * r.w + wave.x, '╰'],
+          [(wave.y + wave.h - 1) * r.w + wave.x + wave.w - 1, '╯'],
+        ]);
+        const inMap = (i: number, x: number) => x >= 0 && x < r.w && i >= 0 && i < r.ch.length;
+        for (let x = wave.x; x < wave.x + wave.w; x++) {
+          for (const y of [wave.y, wave.y + wave.h - 1]) {
+            const i = y * r.w + x;
+            if (inMap(i, x) && BLANK_GLYPH.test(r.ch[i] ?? '')) over.set(i, { ch: corners.get(i) ?? '─', st: onCell(style, r.st[i]) });
+          }
+        }
+        for (let y = wave.y + 1; y < wave.y + wave.h - 1; y++) {
+          for (const x of [wave.x, wave.x + wave.w - 1]) {
+            const i = y * r.w + x;
+            if (inMap(i, x) && BLANK_GLYPH.test(r.ch[i] ?? '')) over.set(i, { ch: '│', st: onCell(style, r.st[i]) });
+          }
+        }
+      } else ripple = null;
+    }
+    if (pings.size || ripple) frame.animate();
+    const card = hovered && hovered !== selected ? layout.nodes[hovered] : undefined;
+    if (card) border(card, (i) => over.set(i, { st: onCell(ring, r.st[i]) }));
     return over;
   }
 
@@ -458,14 +559,14 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       const styleAt = (col: number) => {
         const d = col + 2 * row - (band ?? Infinity);
         if (d >= SWEEP_BAND) return undefined;
-        return d >= 0 ? onCell(glow, r.st[base + col]) : (over.get(base + col) ?? r.st[base + col] ?? null);
+        return d >= 0 ? onCell(glow, r.st[base + col]) : (over.get(base + col)?.st ?? r.st[base + col] ?? null);
       };
       for (let start = 0, end = 0; start < columns; start = end) {
         const style = styleAt(start);
         let run = '';
         // A wide character cut by the left edge leaves its second half, `''`, which must still take a column.
         for (end = start; end < columns && styleAt(end) === style; end++) {
-          run += style === undefined ? ' ' : r.ch[base + end] || (end === start ? ' ' : '');
+          run += style === undefined ? ' ' : (over.get(base + end)?.ch ?? r.ch[base + end]) || (end === start ? ' ' : '');
         }
         if (style !== undefined) put(frame, map.x + centring.x + start, map.y + centring.y + row, run, style, map);
       }
@@ -546,7 +647,67 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return `${n.card.title} · ${n.type} · ←${graph.into.get(n.id)?.length ?? 0} →${graph.out.get(n.id)?.length ?? 0}`;
   }
 
-  function inspectorLines(): { title: Segment | null; lines: Line[] } {
+  /** A number that counts its way to `target` when it changes. */
+  function count(key: string, target: number, frame: Frame): number {
+    if (!motion) return target;
+    let entry = counts.get(key);
+    if (!entry) counts.set(key, (entry = { target: 0, shown: createTransition(0, { duration: COUNT_MS }) }));
+    if (entry.target !== target) {
+      entry.target = target;
+      entry.shown.to(target);
+    }
+    return Math.round(entry.shown.update(frame));
+  }
+
+  /** Numbers in half-block digits, side by side, each over its label. */
+  function bigNumbers(frame: Frame, stats: [key: string, value: number, label: string, style: CellStyle][]): Line[] {
+    const blocks = stats.map(([key, value, label, style]) => ({
+      rows: bigDigits(count(key, value, frame)),
+      label,
+      style,
+      w: Math.max(metrics.width(bigDigits(value)[0]), metrics.width(label)),
+    }));
+    const row = (pick: (b: (typeof blocks)[number]) => Segment): Line => ({
+      text: '',
+      style: muted,
+      parts: blocks.flatMap((b, i): Segment[] => {
+        const [value, style] = pick(b);
+        return [...(i ? [['   ', muted] satisfies Segment] : []), [value.padEnd(b.w), style]];
+      }),
+    });
+    return [0, 1, 2].map((y) => row((b) => [b.rows[y]!, b.style])).concat(row((b) => [b.label, muted]));
+  }
+
+  /** A bar for each type, as long as its share of the most common one, lit brighter toward its end. */
+  function typeBars(frame: Frame, nodes: DiagramNode[], columns: number): Line[] {
+    const tally = new Map<NodeType, number>();
+    for (const n of nodes) tally.set(n.type, (tally.get(n.type) ?? 0) + 1);
+    const types = [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, BARS.most);
+    const most = types[0]?.[1] ?? 1;
+    const label = Math.min(BARS.label, Math.max(0, ...types.map(([type]) => metrics.width(type))));
+    const digits = String(most).length;
+    const width = Math.max(1, columns - label - digits - 2);
+    const track = surface.highlight;
+    return types.map(([type, n]): Line => {
+      const accent = palette.accent(type);
+      const { full, partial } = barCells(count(`type:${type}`, n, frame) / most, width);
+      const lit = Array.from({ length: full }, (_, i): Segment => ['█', shade(mix(accent, surface.raised, 0.6), accent, (i + 1) / full, false)]);
+      return {
+        text: '',
+        style: muted,
+        parts: [
+          [metrics.truncate(type, label).padEnd(label), { fg: accent }],
+          [' ', muted],
+          ...lit,
+          [partial, { fg: accent, bg: track }],
+          [' '.repeat(Math.max(0, width - full - (partial ? 1 : 0))), { bg: track }],
+          [` ${String(n).padStart(digits)}`, muted],
+        ],
+      };
+    });
+  }
+
+  function inspectorLines(frame: Frame, columns: number): { title: Segment | null; lines: Line[] } {
     if (!graph) return { title: null, lines: [] };
     const { draft } = graph;
     const n = selected ? graph.nodes.get(selected) : undefined;
@@ -557,8 +718,13 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       lines.push({ text: open?.label ?? draft.title, style: strong });
       const about = open ? open.caption : draft.subtitle;
       if (about) lines.push({ text: about, style: muted, wrap: true });
+      const members = open ? new Set(open.nodes) : null;
+      const nodes = members ? draft.nodes.filter((n) => members.has(n.id)) : draft.nodes;
+      const edges = members ? viewFocus(graph, open!.nodes).edges!.size : draft.edges.length;
       gap();
-      lines.push({ text: `${draft.nodes.length} nodes · ${draft.edges.length} edges`, style: muted });
+      lines.push(...bigNumbers(frame, [['nodes', nodes.length, 'nodes', palette.selected], ['edges', edges, 'edges', strong]]));
+      gap();
+      lines.push(...typeBars(frame, nodes, columns));
       for (const note of draft.notes ?? []) {
         gap();
         lines.push({ text: note.title, style: heading, wrap: true });
@@ -601,11 +767,16 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   function drawInspector(frame: Frame, box: Rect) {
     surfaceOf(frame, box, surface.raised);
     const inner = frameBox(frame, box, rule);
-    const { title, lines } = inspectorLines();
-    if (title) put(frame, box.x + 2, box.y, ` ${title[0]} `, title[1], { ...box, columns: box.columns - 2, rows: 1 });
     const pane: Rect = { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows };
+    const { title, lines } = inspectorLines(frame, pane.columns);
+    if (title) put(frame, box.x + 2, box.y, ` ${title[0]} `, title[1], { ...box, columns: box.columns - 2, rows: 1 });
     let y = pane.y;
     for (const line of lines) {
+      if (line.parts) {
+        if (y >= pane.y + pane.rows) return;
+        segments(frame, pane.x, y++, line.parts, pane);
+        continue;
+      }
       const hang = line.hang ?? '';
       const rows = line.wrap && line.text ? wrap(line.text, pane.columns - metrics.width(hang)) : [line.text];
       for (const [i, row] of rows.entries()) {
@@ -631,7 +802,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const inner = frameBox(frame, box, rule);
     put(frame, box.x + 2, box.y, ' overview ', heading, { ...box, columns: box.columns - 2, rows: 1 });
     overviewFit = fitMinimap(inner, layout);
-    minimap.draw(frame, overviewFit, layout, focus(), { x: shown.x, y: shown.y, columns: map.columns, rows: map.rows });
+    minimap.draw(frame, overviewFit, layout, focus(), { x: shown.x, y: shown.y, columns: map.columns, rows: map.rows }, flying);
   }
 
   function drawResults(frame: Frame, columns: number) {
@@ -724,6 +895,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     report: (message) => {
       status = message;
     },
-    snapshot: () => ({ selected, trace, view, searching, camera: { ...camera }, hovered, help }),
+    snapshot: () => ({ selected, trace, view, searching, camera: { ...camera }, hovered, help, packets: flying.length }),
   };
 }

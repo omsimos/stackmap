@@ -44,7 +44,8 @@ export function createMinimap(palette: Palette) {
   const window = rgb(palette.muted.fg);
   const chosen = rgb(palette.selected.fg);
 
-  function draw(frame: Frame, fit: MinimapFit, layout: CellLayout, focus: Focus, view: Rect) {
+  /** `packets` are map cells, each lit in its own color over the nodes and edges. */
+  function draw(frame: Frame, fit: MinimapFit, layout: CellLayout, focus: Focus, view: Rect, packets: (Point & { color: string })[] = []) {
     const { scale, offset } = fit;
     const px = (x: number) => offset.x + x / scale;
     const py = (y: number) => offset.y + (y * PIXELS_DOWN) / scale;
@@ -67,6 +68,7 @@ export function createMinimap(palette: Palette) {
       const color = focus.selected === n.id ? chosen : rgb(lit ? palette.accent(n.type) : palette.quiet(n.type));
       canvas.rect(px(card.x), py(card.y), Math.max(1, card.w / scale), Math.max(1, (card.h * PIXELS_DOWN) / scale), color);
     }
+    for (const p of packets) canvas.set(Math.floor(px(p.x)), Math.floor(py(p.y)), rgb(p.color));
     const [left, top] = [px(view.x), py(view.y)];
     const [right, bottom] = [px(view.x + view.columns) - 1, py(view.y + view.rows) - 1];
     canvas.line(left, top, right, top, window);
