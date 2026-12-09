@@ -12,15 +12,12 @@ type ViewModule = typeof import('../../src/view/app');
 type TestApp = ReturnType<typeof import('tui').createTestApp>;
 
 const deployment = GALLERY['production-deployment'] as DiagramDraft;
-// The map's window: the screen less the header, the footer and, at 100 columns or more, the inspector and its gap.
-const viewport = (columns: number, rows: number) => ({ columns: columns - (columns >= 100 ? 39 : 0), rows: rows - 2 });
-/** The map's window less the scrollbars a layout of `size` needs in it. */
-function scrolled(columns: number, rows: number, size: { width: number; height: number }) {
-  const map = viewport(columns, rows);
-  const h = size.width > map.columns;
-  const v = size.height > map.rows - Number(h);
-  return { columns: map.columns - Number(v), rows: map.rows - Number(h) };
-}
+// The map's window: the screen less the header, the map's frame and its padding and, at 100 columns or more, the
+// inspector and its gap. It starts at MAP.x, MAP.y.
+const MAP = { x: 3, y: 3 } as const;
+const viewport = (columns: number, rows: number) => ({ columns: columns - (columns >= 100 ? 41 : 0) - 6, rows: rows - 5 });
+/** The shortcuts cut into a border row, as `┐trace┌` or `┘tab select└`. */
+const notched = (row: string) => [...row.matchAll(/[┐┘]([^┐┘┌└]+)[┌└]/g)].map((m) => m[1]!);
 
 function at(app: TestApp, text: string): { x: number; y: number } | null {
   const rows = app.screen();
@@ -62,7 +59,7 @@ describe.skipIf(!node24)('view app', () => {
     app.press('t');
     expect(app.screen()[0]).toContain('stackmap');
     const map = viewport(120, 32);
-    expect(app.screen().slice(1, -1).every((row) => row.slice(0, map.columns).trim() === '')).toBe(true);
+    expect(app.screen().slice(MAP.y, MAP.y + map.rows).every((row) => row.slice(MAP.x, MAP.x + map.columns).trim() === '')).toBe(true);
     expect(viewApp.snapshot().selected).toBeNull();
   });
 
@@ -100,10 +97,10 @@ describe.skipIf(!node24)('view app', () => {
   it('traces with t', async () => {
     const { app, viewApp } = await open(commerceApi);
     app.press('tab');
-    expect(app.screen().at(-1)).not.toContain('trace ●');
+    expect(notched(app.screen()[1]!)).not.toContain('trace ●');
     app.press('t');
     expect(viewApp.snapshot().trace).toBe(true);
-    expect(app.screen().at(-1)).toContain('trace ●');
+    expect(notched(app.screen()[1]!)).toContain('trace ●');
   });
 
   it('selects the first search match as you type and keeps it on Enter', async () => {
@@ -154,7 +151,7 @@ describe.skipIf(!node24)('view app', () => {
     const { app, viewApp } = await open(draft);
     expect(app.screen()[0]).toContain(' 1 Data tier ');
     expect(app.screen()[0]).toContain(' 2 Edge ');
-    expect(app.screen().at(-1)).toContain('1-2 views');
+    expect(notched(app.screen()[1]!)).toContain('1-2 views');
     app.press('2');
     expect(viewApp.snapshot().view).toBe(1);
     app.press('7');
@@ -164,7 +161,7 @@ describe.skipIf(!node24)('view app', () => {
 
     const plain = await open({ ...commerceApi, views: undefined });
     expect(plain.app.screen()[0]).not.toContain(' 1 ');
-    expect(plain.app.screen().at(-1)).not.toContain('1-');
+    expect(notched(plain.app.screen()[1]!).join(' ')).not.toContain('view');
     plain.app.press('1');
     expect(plain.viewApp.snapshot().view).toBeNull();
   });
@@ -202,8 +199,8 @@ describe.skipIf(!node24)('view app', () => {
     const title = at(app, 'OpenShip Edge')!;
     app.click(title.x, title.y);
     expect(viewApp.snapshot().selected).toBe('edge');
-    expect(app.screen()[2]![2]).toBe(' ');
-    app.click(2, 2);
+    expect(app.screen()[MAP.y + 1]![MAP.x + 2]).toBe(' ');
+    app.click(MAP.x + 2, MAP.y + 1);
     expect(viewApp.snapshot().selected).toBeNull();
   });
 
@@ -237,9 +234,9 @@ describe.skipIf(!node24)('view app', () => {
 
     const wide = await open(deployment, { columns: 80, rows: 24 });
     for (let i = 0; i < 200; i++) wide.app.press('shift+right');
-    expect(wide.viewApp.snapshot().camera.x).toBe(wide.layout.width - scrolled(80, 24, wide.layout).columns);
+    expect(wide.viewApp.snapshot().camera.x).toBe(wide.layout.width - viewport(80, 24).columns);
     wide.app.resize(200, 40);
-    expect(wide.viewApp.snapshot().camera.x).toBe(Math.max(0, wide.layout.width - scrolled(200, 40, wide.layout).columns));
+    expect(wide.viewApp.snapshot().camera.x).toBe(Math.max(0, wide.layout.width - viewport(200, 40).columns));
   });
 
   it('traces upstream through a node already reached downstream', async () => {
@@ -255,7 +252,7 @@ describe.skipIf(!node24)('view app', () => {
         { id: 'other-ingest', from: 'other', to: 'ingest' },
       ],
     };
-    const { app } = await open(draft);
+    const { app } = await open(draft, { columns: 140, rows: 32 });
     app.press('tab');
     const dim = (title: string) => {
       const cell = at(app, title)!;
@@ -344,7 +341,8 @@ describe.skipIf(!node24)('view app', () => {
     const { app } = await open(commerceApi, { columns: 120, rows: 32 }, theme);
     const { surface, card } = paletteFor(theme);
     for (let y = 0; y < 32; y++) for (let x = 0; x < 120; x++) expect(app.cell(x, y).bg).not.toBe('default');
-    for (const y of [0, 31]) for (let x = 0; x < 120; x++) expect(app.cell(x, y).bg).toBe(surface.raised);
+    for (let x = 0; x < 120; x++) expect(app.cell(x, 0).bg).toBe(surface.raised);
+    for (let y = 2; y < 31; y++) expect(app.cell(119 - 2, y).bg).toBe(surface.raised);
     const edge = at(app, 'OpenShip Edge')!;
     expect(app.cell(edge.x, edge.y).bg).toBe(card(commerceApi.nodes.find((n) => n.id === 'edge')!.type).fill);
     expect(new Set(app.screen().slice(1, -1).flatMap((row, y) => [...row].map((_, x) => app.cell(x, y + 1).bg)))).toContain(surface.page);
@@ -376,7 +374,7 @@ describe.skipIf(!node24)('view app', () => {
     expect(cells().some((c) => CONTROL.test(c))).toBe(false);
     app.press('tab');
     expect(app.screen().join('\n')).toContain(`${OSC52_SHOWN}OpenShip Edge`);
-    expect(app.screen().join('\n')).toContain(`│   ${OSC52_SHOWN}call`);
+    expect(app.screen().join('\n')).toContain(`│    ${OSC52_SHOWN}call`);
     expect(cells().some((c) => CONTROL.test(c))).toBe(false);
   });
 
@@ -448,29 +446,29 @@ describe.skipIf(!node24)('view app', () => {
     app.input(sgr(35, title.x, title.y));
     expect(viewApp.snapshot().hovered).toBe('edge');
     expect(app.screen().at(-1)).toMatch(/OpenShip Edge · \w+ · ←\d+ →\d+/);
-    app.input(sgr(35, 2, 2));
+    app.input(sgr(35, MAP.x + 2, MAP.y + 1));
     expect(viewApp.snapshot().hovered).toBeNull();
     expect(app.screen().at(-1)).not.toContain('OpenShip Edge');
   });
 
-  it('drops whole hints when the watch report crowds the footer', async () => {
+  it('drops whole hints when the watch report crowds the frame', async () => {
     const { app, viewApp } = await open(commerceApi, { columns: 80, rows: 24 });
     viewApp.report('cannot read live.json: ENOENT: no such file or directory');
     app.frame.redraw();
-    const footer = app.screen().at(-1)!;
-    const hints = footer.slice(0, footer.indexOf('cannot read')).trim().split(/\s{3,}/);
-    expect(hints.length).toBeGreaterThan(0);
-    for (const hint of hints) expect(['tab select', 't trace', '/ search', '1 view', '? keys', 'q quit']).toContain(hint);
+    const chips = notched(app.screen().at(-1)!);
+    expect(chips.some((chip) => chip.startsWith('cannot read'))).toBe(true);
+    const hints = chips.filter((chip) => !chip.startsWith('cannot read'));
+    for (const hint of hints) expect(['tab select', '←↑↓→ pan', 'esc back']).toContain(hint);
   });
 
   it('shows scrollbars on a map larger than the screen and pans by clicking them', async () => {
     const { app, viewApp, layout } = await open(deployment, { columns: 80, rows: 24 });
-    const map = scrolled(80, 24, layout);
-    const bottom = app.screen()[1 + map.rows]!.slice(0, map.columns);
-    expect(bottom).toMatch(/^━+─+$/);
-    app.click(map.columns - 1, 1 + map.rows);
+    const map = viewport(80, 24);
+    const bar = () => app.screen()[MAP.y + map.rows]!.slice(MAP.x, MAP.x + map.columns);
+    expect(bar()).toMatch(/^━+ +$/);
+    app.click(MAP.x + map.columns - 1, MAP.y + map.rows);
     expect(viewApp.snapshot().camera.x).toBe(layout.width - map.columns);
-    expect(app.screen()[1 + map.rows]!.slice(0, map.columns)).toMatch(/^─+━+$/);
+    expect(bar()).toMatch(/^ +━+$/);
     const small = await open({ kind: 'architecture', title: 'One', nodes: [{ id: 'a', type: 'service', card: { title: 'Alone' } }], edges: [] });
     expect(small.app.screen().some((row) => /[┃━]/.test(row.slice(0, 81)))).toBe(false);
   });

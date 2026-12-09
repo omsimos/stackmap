@@ -39,7 +39,11 @@ export interface ViewApp {
   snapshot(): ViewSnapshot;
 }
 
-const INSPECTOR = { columns: 38, minScreen: 100 } as const;
+const INSPECTOR = { columns: 40, minScreen: 100 } as const;
+/** Room between the map's frame and the map, so cards never touch the border. */
+const PAD = { columns: 2, rows: 1 } as const;
+/** Room between the inspector's frame and its text. */
+const INSET = { columns: 2, rows: 1 } as const;
 const SEARCH_FIELD = 24;
 const RESULTS = { columns: 44, rows: 8 } as const;
 /** a cut view tab keeps its digit and at least three letters, as `2·Asy…` */
@@ -157,10 +161,12 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   const strong: CellStyle = { ...palette.text, bold: true };
   const { surface } = palette;
   const pill: CellStyle = { fg: surface.onPill, bg: surface.pill, bold: true };
-  const rule: CellStyle = { fg: surface.rule };
+  /** halfway between a rule and muted text: a frame that holds its notches without crowding the map */
+  const rule: CellStyle = { fg: mix(surface.rule, palette.muted.fg!, 0.35) };
   const glow: CellStyle = { ...palette.selected };
   const ring: CellStyle = { ...palette.text, bold: true };
   const track: CellStyle = { fg: surface.rule };
+  const hotkey: CellStyle = { ...palette.tone.error, bold: true };
   const theme: Theme = {
     ...defaultTheme,
     primary: styleOf(palette.selected),
@@ -567,10 +573,14 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     for (const [i, v] of views().entries()) {
       const tab = metrics.truncate(` ${i + 1} ${v.label} `, left.columns - x - 1);
       if (metrics.width(tab) < MIN_TAB) break;
-      x = put(frame, x + 1, 0, tab, i === view ? pill : muted, left);
+      if (i === view) x = put(frame, x + 1, 0, tab, pill, left);
+      else {
+        const digit = String(i + 1);
+        x = segments(frame, x + 1, 0, [[' ', muted], [digit, hotkey], [tab.slice(1 + digit.length), muted]], left);
+      }
     }
     if (!searching) {
-      segments(frame, searchAt, 0, [['/', strong], [' search', muted]], row);
+      segments(frame, searchAt, 0, hint('/', 'search'), row);
       return;
     }
     put(frame, searchAt, 0, '/', palette.selected, row);
@@ -591,38 +601,64 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     );
   }
 
-  function drawFooter(frame: Frame, y: number, columns: number) {
-    const count = views().length;
-    surfaceOf(frame, { x: 0, y, columns, rows: 1 }, surface.raised);
-    const hint = (key: string, action: string): Segment[] => [[key, strong], [` ${action}`, muted]];
-    const hints: Segment[][] = searching
-      ? [
-          ...(query.trim() && !results.length ? [[['no match', palette.tone.error]] satisfies Segment[]] : []),
-          ...(results.length > 1 ? [hint('↑↓', 'pick')] : []),
-          hint('enter', 'keep'),
-          hint('esc', 'cancel'),
-        ]
-      : [
-          hint('tab', 'select'),
-          [...hint('t', 'trace'), ...(trace ? ([[' ●', palette.selected]] satisfies Segment[]) : [])],
-          hint('/', 'search'),
-          ...(count ? [hint(count === 1 ? '1' : `1-${count}`, count === 1 ? 'view' : 'views')] : []),
-          hint('?', 'keys'),
-          hint('q', 'quit'),
-        ];
-    const report = status ?? hoverLine();
-    const shown = report ? metrics.truncate(report, Math.max(0, columns - 2)) : '';
-    const reportAt = columns - 1 - metrics.width(shown);
-    const room = (shown ? reportAt - 2 : columns - 1) - 1;
-    // Whole hints only: a hint cut in half reads as a different key.
-    let x = 1;
-    for (const [i, parts] of hints.entries()) {
-      const segs: Segment[] = i ? [['   ', muted], ...parts] : parts;
-      const width = segs.reduce((sum, [value]) => sum + metrics.width(value), 0);
-      if (x - 1 + width > room) break;
-      x = segments(frame, x, y, segs, { x: 0, y, columns: columns - 1, rows: 1 });
+  /** A shortcut as btop shows one: the key in the hotkey color, inside its word when the word starts with it. */
+  const hint = (key: string, action: string): Segment[] =>
+    /^\w$/.test(key) && action.startsWith(key) ? [[key, hotkey], [action.slice(1), palette.text]] : [[key, hotkey], [` ${action}`, palette.text]];
+
+  const width = (parts: Segment[]) => parts.reduce((sum, [value]) => sum + metrics.width(value), 0);
+
+  /**
+   * Cuts `chips` into a border row from `x`, each between notches, while they fit before `limit`; `align` right
+   * ends them at `limit`. Whole chips only: a hint cut in half reads as a different key.
+   */
+  function notches(frame: Frame, x: number, y: number, chips: Segment[][], edge: 'top' | 'bottom', limit: number, align: 'left' | 'right' = 'left') {
+    const [open, close] = edge === 'top' ? ['┐', '┌'] : ['┘', '└'];
+    const fitting: Segment[][] = [];
+    let used = 0;
+    for (const parts of chips) {
+      const w = width(parts) + 2 + (fitting.length ? 1 : 0);
+      if (x + used + w > limit) break;
+      fitting.push(parts);
+      used += w;
     }
-    if (shown) put(frame, reportAt, y, shown, status ? muted : strong);
+    let at = align === 'right' ? limit - used : x;
+    for (const parts of fitting) at = segments(frame, at, y, [[open, rule], ...parts, [close, rule]], { x: 0, y, columns: limit, rows: 1 }) + 1;
+  }
+
+  /** The map's frame: its shortcuts cut into the top and bottom, its scrollbars on the right and bottom. */
+  function drawMapFrame(frame: Frame, box: Rect) {
+    ground = surface.page;
+    frameBox(frame, box, rule);
+    drawScrollbars(frame, box);
+    const count = views().length;
+    const top = box.y;
+    const bottom = box.y + box.rows - 1;
+    const end = box.x + box.columns - 2;
+    if (searching) {
+      notches(frame, box.x + 2, top, [
+        ...(query.trim() && !results.length ? [[['no match', palette.tone.error]] satisfies Segment[]] : []),
+        ...(results.length > 1 ? [hint('↑↓', 'pick')] : []),
+        hint('enter', 'keep'),
+        hint('esc', 'cancel'),
+      ], 'top', end);
+      return;
+    }
+    const right = [hint('?', 'keys'), hint('q', 'quit')];
+    const rightWidth = right.reduce((sum, parts) => sum + width(parts) + 3, 0);
+    notches(frame, box.x + 2, top, [
+      [...hint('t', 'trace'), ...(trace ? ([[' ●', palette.selected]] satisfies Segment[]) : [])],
+      ...(count ? [hint(count === 1 ? '1' : `1-${count}`, count === 1 ? 'view' : 'views')] : []),
+    ], 'top', end - rightWidth - 1);
+    notches(frame, box.x + 2, top, right, 'top', end, 'right');
+    const report = status ?? hoverLine();
+    const shown = report ? metrics.truncate(report, Math.max(0, box.columns - 6)) : '';
+    const reportWidth = shown ? metrics.width(shown) + 3 : 0;
+    notches(frame, box.x + 2, bottom, [
+      hint('tab', 'select'),
+      hint('←↑↓→', 'pan'),
+      ...(selected || view !== null ? [hint('esc', 'back')] : []),
+    ], 'bottom', end - reportWidth - 1);
+    if (shown) notches(frame, box.x + 2, bottom, [[[shown, status ? muted : strong]]], 'bottom', end, 'right');
   }
 
   function hoverLine(): string | null {
@@ -749,7 +785,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   function drawInspector(frame: Frame, box: Rect) {
     surfaceOf(frame, box, surface.raised);
     const inner = frameBox(frame, box, rule);
-    const pane: Rect = { x: inner.x + 1, y: inner.y, columns: Math.max(0, inner.columns - 2), rows: inner.rows };
+    const pane: Rect = { x: inner.x + INSET.columns, y: inner.y + INSET.rows, columns: Math.max(0, inner.columns - 2 * INSET.columns), rows: Math.max(0, inner.rows - 2 * INSET.rows) };
     const { title, lines } = inspectorLines(frame, pane.columns);
     if (title) put(frame, box.x + 2, box.y, ` ${title[0]} `, title[1], { ...box, columns: box.columns - 2, rows: 1 });
     let y = pane.y;
@@ -775,22 +811,16 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return { size, pos: total > view ? Math.round(((length - size) * at) / (total - view)) : 0 };
   }
 
-  function drawScrollbars(frame: Frame) {
+  /** Thumbs on the frame's right border and in the padding under the map, as long as the share of the map on screen. */
+  function drawScrollbars(frame: Frame, box: Rect) {
     if (!layout) return;
-    ground = surface.page;
     if (bars.v) {
       const { size, pos } = thumb(bars.v.rows, map.rows, layout.height, shown.y);
-      for (let i = 0; i < bars.v.rows; i++) {
-        const on = i >= pos && i < pos + size;
-        put(frame, bars.v.x, bars.v.y + i, on ? '┃' : '│', on ? muted : track);
-      }
+      for (let i = pos; i < pos + size; i++) put(frame, bars.v.x, bars.v.y + i, '┃', muted, box);
     }
     if (bars.h) {
       const { size, pos } = thumb(bars.h.columns, map.columns, layout.width, shown.x);
-      for (let i = 0; i < bars.h.columns; i++) {
-        const on = i >= pos && i < pos + size;
-        put(frame, bars.h.x + i, bars.h.y, on ? '━' : '─', on ? muted : track);
-      }
+      put(frame, bars.h.x + pos, bars.h.y, '━'.repeat(size), muted, box);
     }
   }
 
@@ -856,25 +886,19 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   function draw(frame: Frame) {
     const { columns, rows } = frame.rect;
     const side = columns >= INSPECTOR.minScreen ? INSPECTOR.columns : 0;
-    map = { x: 0, y: 1, columns: columns - (side ? side + 1 : 0), rows: Math.max(0, rows - 2) };
-    // A bar takes the map's last column or row, which can make the map too small the other way too.
-    const wide = (v: boolean) => !!layout && layout.width > map.columns - Number(v);
-    const tall = (h: boolean) => !!layout && layout.height > map.rows - Number(h);
-    const v = tall(wide(tall(false)));
-    const h = wide(v);
-    map = { ...map, columns: map.columns - Number(v), rows: map.rows - Number(h) };
+    const box: Rect = { x: 0, y: 1, columns: columns - (side ? side + 1 : 0), rows: Math.max(0, rows - 1) };
+    map = { x: box.x + 1 + PAD.columns, y: box.y + 1 + PAD.rows, columns: Math.max(0, box.columns - 2 - 2 * PAD.columns), rows: Math.max(0, box.rows - 2 - 2 * PAD.rows) };
     bars = {
-      v: v ? { x: map.x + map.columns, y: map.y, columns: 1, rows: map.rows } : null,
-      h: h ? { x: map.x, y: map.y + map.rows, columns: map.columns, rows: 1 } : null,
+      v: layout && layout.height > map.rows ? { x: box.x + box.columns - 1, y: map.y, columns: 1, rows: map.rows } : null,
+      h: layout && layout.width > map.columns ? { x: map.x, y: map.y + map.rows, columns: map.columns, rows: 1 } : null,
     };
     const fits = clamped(camera);
     if (fits.x !== camera.x || fits.y !== camera.y) aim(fits, 'jump');
     surfaceOf(frame, frame.rect, surface.page);
     drawMap(frame);
-    drawScrollbars(frame);
-    if (side) drawInspector(frame, { x: columns - side, y: 1, columns: side, rows: rows - 2 });
+    drawMapFrame(frame, box);
+    if (side) drawInspector(frame, { x: columns - side, y: 1, columns: side, rows: rows - 1 });
     drawHeader(frame, columns);
-    drawFooter(frame, rows - 1, columns);
     drawResults(frame, columns);
     drawHelp(frame);
   }
