@@ -4,7 +4,7 @@ import { routeCells, type CellLayout, type CellPoint, type TextMetrics } from '@
 import { createMinimap, fitMinimap, minimapCell, type MinimapFit } from './minimap';
 import { createLens, createSweep, PING_MS, type Point, RIPPLE, SWEEP_BAND, type Sweep } from './motion';
 import { mix, paletteFor, type CellStyle } from './palette';
-import { barCells, bigDigits } from './pixels';
+import { bigDigits } from './pixels';
 import { printable, urlPath, urlWithoutControls } from './printable';
 import { NO_FOCUS, rasterize, type Focus, type Raster } from './raster';
 import { rankMatches } from './search';
@@ -114,11 +114,10 @@ function viewFocus(graph: Graph, members: string[]): Focus {
 }
 
 const LINE_GLYPH = /^[─│╭╮╰╯├┤┬┴┼┄┆▶◀▼▲]$/;
-const ARROW_GLYPH = /^[▶◀▼▲]$/;
 const BORDER_GLYPH = /^[─│╭╮╰╯├┤┬┴┼]$/;
 const BLANK_GLYPH = /^[ ·]$/;
-/** A packet is a dot with a tail of `TAIL` cells fading back into its line. */
-const PACKET = { head: '●', tail: 4 } as const;
+/** A packet is a glint on its line: the line takes the source's color, fading back over `TAIL` cells behind it. */
+const TAIL = 6;
 /** Steps a fading color takes, so a frame's styles stay few. */
 const SHADES = 6;
 /** The inspector's type bars: label columns, and how many types get one. */
@@ -166,6 +165,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   const rule: CellStyle = { fg: surface.rule };
   const glow: CellStyle = { ...palette.selected };
   const ring: CellStyle = { ...palette.text, bold: true };
+  const track: CellStyle = { fg: surface.rule };
   const theme: Theme = {
     ...defaultTheme,
     primary: styleOf(palette.selected),
@@ -472,17 +472,13 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       const head = Math.floor(at);
       const tip = cells[Math.min(head, cells.length - 1)];
       if (tip) flying.push({ x: tip.x, y: tip.y, color });
-      for (let back = PACKET.tail; back >= 0; back--) {
+      for (let back = TAIL; back >= 0; back--) {
         const cell = cells[head - back];
         if (!cell || head - back < 1 || head - back >= cells.length - 1) continue;
         const i = cell.y * r.w + cell.x;
-        const glyph = r.ch[i] ?? '';
-        if (!LINE_GLYPH.test(glyph) || heads.has(i)) continue;
-        if (back) over.set(i, { st: onCell(shade(color, r.st[i]?.fg, back / (PACKET.tail + 1)), r.st[i]) });
-        else {
-          heads.add(i);
-          over.set(i, { ch: ARROW_GLYPH.test(glyph) ? glyph : PACKET.head, st: onCell(shade(color, palette.text.fg, 0.35), r.st[i]) });
-        }
+        if (!LINE_GLYPH.test(r.ch[i] ?? '') || heads.has(i)) continue;
+        if (!back) heads.add(i);
+        over.set(i, { st: onCell(shade(color, r.st[i]?.fg, back / (TAIL + 1)), r.st[i]) });
       }
     }
     const border = (card: { x: number; y: number; w: number; h: number }, paint: (i: number) => void) => {
@@ -678,30 +674,44 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     return [0, 1, 2].map((y) => row((b) => [b.rows[y]!, b.style])).concat(row((b) => [b.label, muted]));
   }
 
-  /** A bar for each type, as long as its share of the most common one, lit brighter toward its end. */
+  /** A thin bar for each type, as long as its share of all the nodes. */
   function typeBars(frame: Frame, nodes: DiagramNode[], columns: number): Line[] {
     const tally = new Map<NodeType, number>();
     for (const n of nodes) tally.set(n.type, (tally.get(n.type) ?? 0) + 1);
     const types = [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, BARS.most);
-    const most = types[0]?.[1] ?? 1;
     const label = Math.min(BARS.label, Math.max(0, ...types.map(([type]) => metrics.width(type))));
-    const digits = String(most).length;
+    const digits = String(types[0]?.[1] ?? 0).length;
     const width = Math.max(1, columns - label - digits - 2);
-    const track = surface.highlight;
     return types.map(([type, n]): Line => {
       const accent = palette.accent(type);
-      const { full, partial } = barCells(count(`type:${type}`, n, frame) / most, width);
-      const lit = Array.from({ length: full }, (_, i): Segment => ['█', shade(mix(accent, surface.raised, 0.6), accent, (i + 1) / full, false)]);
+      const lit = Math.max(1, Math.round((count(`type:${type}`, n, frame) / Math.max(1, nodes.length)) * width));
       return {
         text: '',
         style: muted,
         parts: [
           [metrics.truncate(type, label).padEnd(label), { fg: accent }],
           [' ', muted],
-          ...lit,
-          [partial, { fg: accent, bg: track }],
-          [' '.repeat(Math.max(0, width - full - (partial ? 1 : 0))), { bg: track }],
+          ['━'.repeat(lit), { fg: accent }],
+          ['━'.repeat(Math.max(0, width - lit)), track],
           [` ${String(n).padStart(digits)}`, muted],
+        ],
+      };
+    });
+  }
+
+  /** Every node in scope, as the dashboard lists its rows: a dot in its type's color, its title, its type. */
+  function nodeList(nodes: DiagramNode[], columns: number): Line[] {
+    return nodes.map((n): Line => {
+      const type = metrics.truncate(n.type, BARS.label);
+      const room = Math.max(0, columns - metrics.width(type) - 3);
+      const title = metrics.truncate(printable(n.card.title), room);
+      return {
+        text: '',
+        style: muted,
+        parts: [
+          ['● ', { fg: palette.accent(n.type) }],
+          [title + ' '.repeat(Math.max(0, room - metrics.width(title))), n.id === hovered ? strong : palette.text],
+          [` ${type}`, muted],
         ],
       };
     });
@@ -730,6 +740,9 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
         lines.push({ text: note.title, style: heading, wrap: true });
         for (const item of note.items) lines.push({ text: `• ${item}`, style: muted, wrap: true, hang: '  ' });
       }
+      gap();
+      lines.push({ text: `Nodes ${nodes.length}`, style: heading });
+      lines.push(...nodeList(nodes, columns));
       return { title: [open ? 'view' : 'diagram', heading], lines };
     }
     lines.push({ text: n.card.title, style: strong, wrap: true });

@@ -1,14 +1,14 @@
 import { createSpring, createTransition, easeInOut, type Frame } from 'tui';
 
 /** Critically damped: a glide that overshot would show the camera past the clamped edge. */
-const GLIDE = { stiffness: 220, damping: 30 } as const;
-const SWEEP_MS = 700;
+const GLIDE = { stiffness: 120, damping: 22 } as const;
+const SWEEP_MS = 1000;
 /** How many diagonals the sweep's lit band spans. */
 export const SWEEP_BAND = 6;
 /** The ring that spreads from a card when it is selected: `reach` rows out over `ms`. */
-export const RIPPLE = { ms: 600, reach: 4 } as const;
+export const RIPPLE = { ms: 900, reach: 3 } as const;
 /** How long a card's border glows after a packet lands on it. */
-export const PING_MS = 450;
+export const PING_MS = 800;
 
 export interface Point { x: number; y: number }
 

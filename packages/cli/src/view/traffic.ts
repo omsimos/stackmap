@@ -1,11 +1,11 @@
 import type { Frame } from 'tui';
 import type { EdgeKind } from '@stackmap/core';
 
-/** Cells a second, and cells between packets: a queue's mail travels slower and sparser than a call. */
+/** Cells a second, and cells between packets: few enough that most edges carry one at a time, a queue's slower. */
 const FLOW: Record<EdgeKind, { speed: number; gap: number }> = {
-  sync: { speed: 22, gap: 15 },
-  async: { speed: 10, gap: 22 },
-  return: { speed: 16, gap: 24 },
+  sync: { speed: 7, gap: 48 },
+  async: { speed: 4, gap: 60 },
+  return: { speed: 5, gap: 60 },
 };
 /** No packet starts this long after the last key or click; those in flight still land, then the view rests. */
 export const IDLE_MS = 15000;

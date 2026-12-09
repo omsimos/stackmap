@@ -1,6 +1,6 @@
 import type { Frame } from 'tui';
 import { describe, expect, it } from 'vitest';
-import { barCells, bigDigits } from '../../src/view/pixels';
+import { bigDigits } from '../../src/view/pixels';
 import { createTraffic, IDLE_MS, type Lane } from '../../src/view/traffic';
 
 /** Steps `traffic` through `ms` of frames 16 ms apart, collecting where packets land and whether it asked for more. */
@@ -24,21 +24,20 @@ describe('traffic', () => {
   it('lands packets on the edge’s target', () => {
     const traffic = createTraffic(true);
     traffic.route([lane]);
-    const { landed, packets, animating } = run(traffic, 0, 3000);
-    expect(landed.length).toBeGreaterThan(2);
+    const { landed, animating } = run(traffic, 0, 14000);
+    expect(landed.length).toBeGreaterThan(1);
     expect(new Set(landed)).toEqual(new Set(['a>b']));
-    expect(packets).toBeGreaterThan(0);
     expect(animating).toBe(true);
   });
 
   it('starts no packet once idle, lands the rest and stops asking for frames until woken', () => {
     const traffic = createTraffic(true);
     traffic.route([lane, { ...lane, id: 'slow', kind: 'async', length: 60 }]);
-    const idle = run(traffic, 0, IDLE_MS + 8000);
+    const idle = run(traffic, 0, IDLE_MS + 16000);
     expect(idle.packets).toBe(0);
     expect(idle.animating).toBe(false);
     traffic.wake();
-    expect(run(traffic, IDLE_MS + 8000, 500).packets).toBeGreaterThan(0);
+    expect(run(traffic, IDLE_MS + 16000, 500).packets).toBeGreaterThan(0);
   });
 
   it('drops packets on edges no longer routed', () => {
@@ -62,11 +61,5 @@ describe('pixels', () => {
   it('draws digits three cells wide with a gap between them', () => {
     expect(bigDigits(10)).toEqual(['▄█  █▀█', ' █  █ █', '▀▀▀ ▀▀▀']);
     expect(bigDigits(7)).toEqual(['▀▀█', ' ▄▀', ' ▀ ']);
-  });
-
-  it('fills a bar to the eighth of a cell', () => {
-    expect(barCells(0.5, 9)).toEqual({ full: 4, partial: '▌' });
-    expect(barCells(1, 9)).toEqual({ full: 9, partial: '' });
-    expect(barCells(0, 9)).toEqual({ full: 0, partial: '' });
   });
 });

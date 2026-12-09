@@ -1,6 +1,6 @@
 import { createCanvas, drawCanvas, type Frame, type Rect } from 'tui';
 import type { CellLayout } from '@stackmap/layout';
-import type { Palette } from './palette';
+import { mix, type Palette } from './palette';
 import type { Point } from './motion';
 import type { Focus } from './raster';
 
@@ -41,7 +41,7 @@ export function createMinimap(palette: Palette) {
   const canvas = createCanvas('blocks');
   const edge = rgb(palette.edge.fg);
   const faint = rgb(palette.faint.fg);
-  const window = rgb(palette.muted.fg);
+  const window = rgb(mix(palette.muted.fg!, palette.surface.raised, 0.45));
   const chosen = rgb(palette.selected.fg);
 
   /** `packets` are map cells, each lit in its own color over the nodes and edges. */

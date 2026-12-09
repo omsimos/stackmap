@@ -387,9 +387,14 @@ describe.skipIf(!node24)('view app', () => {
   };
   /** Past the idle time and long enough for the slowest packet to land. */
   const rest = (app: TestApp) => {
-    for (let t = 0; t < IDLE_MS + 12000; t += 50) app.advance(50);
+    for (let t = 0; t < IDLE_MS + 30000; t += 50) app.advance(50);
   };
-  const mapCells = (app: TestApp) => app.screen().slice(1, -1).map((row) => row.slice(0, 81)).join('\n');
+  /** The map's colors, cell by cell: a packet changes them but not the text. */
+  const mapColors = (app: TestApp) => {
+    const colors: string[] = [];
+    for (let y = 1; y < 31; y++) for (let x = 0; x < 81; x++) colors.push(String(app.cell(x, y).fg));
+    return colors.join(' ');
+  };
 
   it('lists ranked search results and picks one with the arrows', async () => {
     const draft: DiagramDraft = {
@@ -482,29 +487,28 @@ describe.skipIf(!node24)('view app', () => {
   });
 
   it('draws the map in when it opens, and a key finishes at once', async () => {
+    const onMap = (app: TestApp) => app.screen().slice(1, -1).some((row) => row.slice(0, 81).includes('OpenShip Edge'));
     const opening = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
-    expect(at(opening.app, 'OpenShip Edge')).toBeNull();
+    expect(onMap(opening.app)).toBe(false);
     settle(opening.app);
-    expect(at(opening.app, 'OpenShip Edge')).not.toBeNull();
+    expect(onMap(opening.app)).toBe(true);
     const hurried = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
     hurried.app.press('t');
-    expect(at(hurried.app, 'OpenShip Edge')).not.toBeNull();
+    expect(onMap(hurried.app)).toBe(true);
   });
 
   it('runs packets along the edges, lands them once the view goes idle and starts again on a key', async () => {
     const { app, viewApp } = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
     settle(app, 400);
     expect(viewApp.snapshot().packets).toBeGreaterThan(0);
-    expect(mapCells(app)).toContain('●');
-    const before = mapCells(app);
-    app.advance(100);
-    expect(mapCells(app)).not.toBe(before);
+    const before = mapColors(app);
+    app.advance(300);
+    expect(mapColors(app)).not.toBe(before);
     rest(app);
     expect(viewApp.snapshot().packets).toBe(0);
-    const resting = mapCells(app);
-    expect(resting).not.toContain('●');
-    app.advance(100);
-    expect(mapCells(app)).toBe(resting);
+    const resting = mapColors(app);
+    app.advance(300);
+    expect(mapColors(app)).toBe(resting);
     app.press('right');
     settle(app, 400);
     expect(viewApp.snapshot().packets).toBeGreaterThan(0);
@@ -512,28 +516,34 @@ describe.skipIf(!node24)('view app', () => {
 
   it('runs packets only on the selected card’s edges', async () => {
     const { app, viewApp } = await open(commerceApi, { columns: 120, rows: 32 }, 'dark', true);
-    settle(app, 400);
-    const everywhere = viewApp.snapshot().packets;
+    const flying = () => {
+      let sum = 0;
+      for (let t = 0; t < 6000; t += 50) {
+        app.advance(50);
+        sum += viewApp.snapshot().packets;
+      }
+      return sum;
+    };
+    const everywhere = flying();
     app.press('/');
     app.type('orders');
     app.press('enter');
-    settle(app, 400);
-    expect(viewApp.snapshot().packets).toBeGreaterThan(0);
-    expect(viewApp.snapshot().packets).toBeLessThan(everywhere);
+    const selected = flying();
+    expect(selected).toBeGreaterThan(0);
+    expect(selected).toBeLessThan(everywhere);
   });
 
   it('holds the edges still without motion', async () => {
     const { app, viewApp } = await open(commerceApi);
     settle(app, 400);
     expect(viewApp.snapshot().packets).toBe(0);
-    expect(mapCells(app)).not.toContain('●');
   });
 
   it('spreads a ring from a card as it is selected', async () => {
     const draft: DiagramDraft = { kind: 'architecture', title: 'One', nodes: [{ id: 'a', type: 'service', card: { title: 'Alone' } }], edges: [] };
     const { app } = await open(draft, { columns: 120, rows: 32 }, 'dark', true);
     settle(app);
-    const lines = () => [...mapCells(app)].filter((c) => c === '─').length;
+    const lines = () => [...app.screen().slice(1, -1).map((row) => row.slice(0, 81)).join('')].filter((c) => c === '─').length;
     const still = lines();
     app.press('tab');
     app.advance(100);
