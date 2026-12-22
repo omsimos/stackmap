@@ -254,31 +254,34 @@ export async function exportVideo(content: SceneRect, flow: Flow, colorOf: (tint
   };
   frame(0);
   const stream = out.captureStream(VIDEO.fps);
-  const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
   const chunks: Blob[] = [];
   let failure: Error | null = null;
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  recorder.onerror = () => (failure = new Error('the browser stopped recording'));
-  const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()));
   // A hidden tab stops drawing frames; say so rather than save a frozen video.
   const onHidden = () => document.hidden && (failure ??= new Error('the tab was hidden while recording'));
-  document.addEventListener('visibilitychange', onHidden);
-  recorder.start();
-  const began = performance.now();
   try {
-    await new Promise<void>((resolve) => {
-      const tick = () => {
-        const ms = (performance.now() - began) * speed;
-        frame(ms);
-        if (ms < span && !failure) requestAnimationFrame(tick);
-        else resolve();
-      };
-      requestAnimationFrame(tick);
-    });
+    const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onerror = () => (failure = new Error('the browser stopped recording'));
+    const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()));
+    recorder.start();
+    document.addEventListener('visibilitychange', onHidden);
+    const began = performance.now();
+    try {
+      await new Promise<void>((resolve) => {
+        const tick = () => {
+          const ms = (performance.now() - began) * speed;
+          frame(ms);
+          if (ms < span && !failure) requestAnimationFrame(tick);
+          else resolve();
+        };
+        requestAnimationFrame(tick);
+      });
+    } finally {
+      document.removeEventListener('visibilitychange', onHidden);
+      if (recorder.state !== 'inactive') recorder.stop();
+      await stopped;
+    }
   } finally {
-    document.removeEventListener('visibilitychange', onHidden);
-    if (recorder.state !== 'inactive') recorder.stop();
-    await stopped;
     stream.getTracks().forEach((t) => t.stop());
   }
   if (failure) throw failure;

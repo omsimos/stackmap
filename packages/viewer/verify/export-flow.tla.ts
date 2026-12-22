@@ -12,6 +12,7 @@ let status: Status = 'idle';
 let jobs = 0;
 let recording: Recording = 'none';
 let recorder: 'inactive' | 'recording' = 'inactive';
+let capturing = false;
 let listening = false;
 let hidden = false;
 let recordingFailed = false;
@@ -63,10 +64,15 @@ export const chooseVideo = () => {
   chunks = false;
   frames = 0;
 };
-/** @fair */
-export const snapshotTaken = (ok: boolean) => {
+/**
+ * `starts`: whether the browser can make and start a recorder.
+ * @fair
+ */
+export const snapshotTaken = (ok: boolean, starts: boolean) => {
   if (recording !== 'snapshot') return;
-  if (!ok) {
+  capturing = ok;
+  if (!ok || !starts) {
+    capturing = false;
     recording = 'none';
     finish('error');
     return;
@@ -107,6 +113,7 @@ export const showTab = () => {
 /** @fair */
 export const stopped = (empty: boolean) => {
   if (recording !== 'stopping') return;
+  capturing = false;
   chunks = !empty;
   recording = 'none';
   finish(recordingFailed || !chunks ? 'error' : 'done');
@@ -114,7 +121,7 @@ export const stopped = (empty: boolean) => {
 
 export const theMenuNeverCoversAMessage = () => !(open && status !== 'idle');
 export const oneExportAtATime = () => jobs === (status === 'busy' ? 1 : 0);
-export const nothingRecordsAfterwards = () => status === 'busy' || (recorder === 'inactive' && !listening && recording === 'none');
+export const nothingRecordsAfterwards = () => status === 'busy' || (recorder === 'inactive' && !capturing && !listening && recording === 'none');
 export const noFrozenVideoIsSaved = () => !savedCutShort;
 
 const isOver = () => status !== 'busy';
