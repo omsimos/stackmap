@@ -59,8 +59,11 @@ export function ExportMenu() {
     } catch (e) {
       setStatus({ kind: 'error', text: `Export failed: ${(e as Error).message}` });
     }
-    button.current?.focus();
   };
+  // The chosen item is gone and the button was disabled meanwhile, so focus is nowhere, unless the user has moved on.
+  useEffect(() => {
+    if ((status.kind === 'done' || status.kind === 'error') && document.activeElement === document.body) button.current?.focus();
+  }, [status]);
   // A diagram past the canvas limit is exported smaller; say so rather than pretend it's 2×.
   const scaled = (asked: number, got: number) => (got < asked ? ` at ${got.toFixed(2)}× (browser canvas limit)` : '');
   const png = (scale: 1 | 2) => async () => {
