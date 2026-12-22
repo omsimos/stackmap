@@ -171,6 +171,11 @@ const always = (check: (now: Now) => void) =>
   );
 
 describe('the docs search', () => {
+  it('opens or closes once for one press of its shortcut, however long that is held', () =>
+    always(({ step: s, from, to }) => {
+      if (s.do === 'shortcut') expect(to.open).toBe(!from.open);
+    }));
+
   it('stays open until something asks it to close', () =>
     always(({ from, to, since }) => {
       if (from.open && !to.open) expect(since.some(asksToClose)).toBe(true);
