@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { GROUP_LABEL_BAND, layoutDiagram, STAGE_LABEL_BAND } from '../src/index';
 import { placeLabels } from '../src/labels';
 import { elkDraft, GROUP_LABELS } from './elk-arbitrary';
-import { fanIntoGroup, TITLE_TEXT } from './lanes-arbitrary';
+import { edge, fanIntoGroup, KINDS, TITLE_TEXT, TONES } from './lanes-arbitrary';
 import { box, crosses, flaws, holds, inflated, overlaps, pill, runsOf, sharedLength, spanOf } from './routes-geometry';
 
 const SMALL = { nodes: 7, edges: 9 };
@@ -30,6 +30,41 @@ const belowTitle = (frame: Rect): Rect => ({ ...frame, y: frame.y + GROUP_LABEL_
 /** The viewer's group title: 20px in, 12.5px medium, a shield before it on a trust boundary. */
 const titleRoom = (g: DiagramGroup) => 20 + (g.tone === 'security' ? 19 : 0) + measureText(g.label, 'sans500', 12.5);
 const enclosing = (d: DiagramDraft, group: string | undefined): string[] => (group === undefined ? [] : [group, ...enclosing(d, d.groups!.find((g) => g.id === group)!.parent)]);
+
+/** Two compact cards of different heights in a group, with edges of many styles: their ports are close and out of line. */
+const busyPair = fc
+  .array(fc.record({ from: fc.nat(1), to: fc.nat(1), kind: fc.constantFrom(...KINDS), tone: fc.constantFrom(...TONES) }), { minLength: 4, maxLength: 7 })
+  .map((edges): DiagramDraft => ({
+    kind: 'architecture',
+    title: 't',
+    density: 'compact',
+    nodes: [{ id: 'n0', type: 'service', group: 'g', card: { title: 'N0', tag: 'tag' } }, { id: 'n1', type: 'service', group: 'g', card: { title: 'N1' } }],
+    groups: [{ id: 'g', label: 'Group' }],
+    edges: edges.map((e, i) => edge(i, e, 2)),
+  }));
+const noNeedlessStep = (d: DiagramDraft, out: LaidOutDiagram) => {
+  const routes = Object.entries(out.edges);
+  const endpoints = routes.flatMap(([id, r]) => [r[0]!, r.at(-1)!].map((p) => ({ id, p })));
+  for (const e of d.edges) {
+    const route = out.edges[e.id]!;
+    if (e.from === e.to || route.length !== 4) continue;
+    const [a, b, c, z] = route as [Point, Point, Point, Point];
+    const [along, across] = a.y === b.y ? (['x', 'y'] as const) : (['y', 'x'] as const);
+    if (Math.sign(b[along] - a[along]) !== Math.sign(z[along] - c[along]) || Math.abs(b[across] - c[across]) >= 16) continue;
+    for (const [end, card, line] of [[a, out.nodes[e.from]!, [{ ...a, [across]: z[across] }, z]], [z, out.nodes[e.to]!, [a, { ...z, [across]: a[across] }]]] as const) {
+      const moved = end === a ? line[0]! : line[1]!;
+      const run = [line[0]!, line[1]!] as const;
+      const inset = moved[across] - card[across];
+      const roomy =
+        inset >= 16 &&
+        inset <= (across === 'y' ? card.height : card.width) - 16 &&
+        !endpoints.some((o) => o.id !== e.id && (Math.hypot(o.p.x - end.x, o.p.y - end.y) < 1 || Math.hypot(o.p.x - moved.x, o.p.y - moved.y) < 12)) &&
+        !Object.entries(out.nodes).some(([id, r]) => id !== e.from && id !== e.to && crosses(run, r)) &&
+        !routes.some(([id, r]) => id !== e.id && runsOf(r).some((other) => sharedLength(run, other) > 0));
+      expect(roomy, `${e.id} could be straight`).toBe(false);
+    }
+  }
+};
 
 describe('architecture and dataflow layouts', () => {
   it('hold every card at its size, every frame, stage and route inside the bounds', () =>
@@ -64,31 +99,13 @@ describe('architecture and dataflow layouts', () => {
       }
     }));
 
-  it('draw a step too shallow to read as a turn only where a straight line has no room, or had none until a later edge was straightened', () =>
-    holdsFor((d, out) => {
-      const routes = Object.entries(out.edges);
-      const endpoints = routes.flatMap(([id, r]) => [r[0]!, r.at(-1)!].map((p) => ({ id, p })));
-      for (const [i, e] of d.edges.entries()) {
-        const route = out.edges[e.id]!;
-        if (e.from === e.to || route.length !== 4) continue;
-        if (d.edges.slice(i + 1).some((later) => out.edges[later.id]!.length === 2)) continue;
-        const [a, b, c, z] = route as [Point, Point, Point, Point];
-        const [along, across] = a.y === b.y ? (['x', 'y'] as const) : (['y', 'x'] as const);
-        if (Math.sign(b[along] - a[along]) !== Math.sign(z[along] - c[along]) || Math.abs(b[across] - c[across]) >= 16) continue;
-        for (const [end, card, line] of [[a, out.nodes[e.from]!, [{ ...a, [across]: z[across] }, z]], [z, out.nodes[e.to]!, [a, { ...z, [across]: a[across] }]]] as const) {
-          const moved = end === a ? line[0]! : line[1]!;
-          const run = [line[0]!, line[1]!] as const;
-          const inset = moved[across] - card[across];
-          const roomy =
-            inset >= 16 &&
-            inset <= (across === 'y' ? card.height : card.width) - 16 &&
-            !endpoints.some((o) => o.id !== e.id && (Math.hypot(o.p.x - end.x, o.p.y - end.y) < 1 || Math.hypot(o.p.x - moved.x, o.p.y - moved.y) < 12)) &&
-            !Object.entries(out.nodes).some(([id, r]) => id !== e.from && id !== e.to && crosses(run, r)) &&
-            !routes.some(([id, r]) => id !== e.id && runsOf(r).some((other) => sharedLength(run, other) > 0));
-          expect(roomy, `${e.id} could be straight`).toBe(false);
-        }
-      }
-    }));
+  it('draw a step too shallow to read as a turn only where a straight line has no room', () => holdsFor(noNeedlessStep));
+
+  it('straighten every step they can between two cards, whichever they straighten first', () =>
+    fc.assert(
+      fc.property(busyPair, async (d) => noNeedlessStep(d, await layoutDiagram(d))),
+      { numRuns: 250 },
+    ));
 
   it('line up the tops of cards in one row, top-down', () =>
     holdsFor(

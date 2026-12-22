@@ -358,6 +358,7 @@ const PORT_GAP = 8;
 function straightenSteps(draft: DiagramDraft, nodes: Record<string, Rect>, edges: Record<string, Point[]>): void {
   const near = (p: Point, q: Point, d: number) => Math.abs(p.x - q.x) < d && Math.abs(p.y - q.y) < d;
   const ends = () => Object.entries(edges).flatMap(([id, pts]) => [pts[0]!, pts.at(-1)!].map((p) => ({ id, p })));
+  let straightened = false;
   for (const e of draft.edges) {
     const pts = edges[e.id];
     if (e.from === e.to || pts?.length !== 4) continue;
@@ -388,9 +389,12 @@ function straightenSteps(draft: DiagramDraft, nodes: Record<string, Rect>, edges
       );
       if (meetsCard || runsAlong) continue;
       edges[e.id] = end === a ? [moved, d] : [a, moved];
+      straightened = true;
       break;
     }
   }
+  // The end that moved may have been in the way of an edge already looked at.
+  if (straightened) straightenSteps(draft, nodes, edges);
 }
 
 /** Each group's cards, those of the groups nested in it included. */
