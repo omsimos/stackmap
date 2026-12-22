@@ -1,14 +1,13 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowRight } from 'lucide-react';
 import { DIAGRAM_KINDS, KIND_LABELS, type DiagramKind, type NodeType } from '@stackmap/core';
 import { DocsShell } from '@/components/docs/DocsShell';
 import { LinkedFigure } from '@/components/docs/LinkedFigure';
-import { Ask, C, DocHead, H2, H3, Inline, P, Table } from '@/components/docs/prose';
+import { Ask, C, DocHead, H2, H3, Inline, P, Table, Ul } from '@/components/docs/prose';
 import { ExampleCard } from '@/components/examples/ExampleCard';
 import { Parts } from '@/components/kinds/Parts';
 import { LINKS } from '@/components/site/links';
+import { ArrowLink } from '@/components/ui/ArrowLink';
 import { JsonCode } from '@/components/ui/Code';
 import { TypeChip } from '@/components/ui/TypeChip';
 import { EXAMPLES, id, SKILL_EXAMPLE } from '@/lib/catalog';
@@ -16,7 +15,7 @@ import { SOURCES, stillOf } from '@/lib/diagrams';
 import { kindHref } from '@/lib/docs-nav';
 import { jsonOwners } from '@/lib/json-lines';
 import { KIND_PAGES } from '@/lib/kinds';
-import { OPEN_GRAPH } from '@/lib/seo';
+import { pageMeta } from '@/lib/seo';
 
 export const dynamicParams = false;
 
@@ -29,12 +28,10 @@ const isKind = (k: string): k is DiagramKind => (DIAGRAM_KINDS as readonly strin
 export async function generateMetadata({ params }: PageProps<'/docs/[kind]'>): Promise<Metadata> {
   const { kind } = await params;
   if (!isKind(kind)) return {};
-  return {
+  return pageMeta(kindHref(kind), {
     title: `${KIND_LABELS[kind]} diagrams`,
     description: KIND_PAGES[kind].lede,
-    alternates: { canonical: kindHref(kind) },
-    openGraph: { ...OPEN_GRAPH, url: kindHref(kind) },
-  };
+  });
 }
 
 export default async function KindPage({ params }: PageProps<'/docs/[kind]'>) {
@@ -73,19 +70,13 @@ export default async function KindPage({ params }: PageProps<'/docs/[kind]'>) {
         </a>{' '}
         the skill gives your agent. <C>stackmap validate</C> enforces the hard ones and names the fix.
       </P>
-      <ul className="d-ul">
-        {page.rules.map((r) => (
-          <li key={r} className="d-li">
-            <Inline text={r} />
-          </li>
-        ))}
-      </ul>
+      <Ul items={page.rules.map((r) => <Inline key={r} text={r} />)} />
       {page.types && (
         <div className="kind-types">
           <H3>{page.types.title}</H3>
           <Table
             head={['Type', 'Use it for']}
-            rows={Object.entries(page.types.uses).map(([t, use]) => [<TypeChip key={t} type={t as NodeType} small />, use])}
+            rows={Object.entries(page.types.uses).map(([t, use]) => [<TypeChip key={t} type={t as NodeType} />, use])}
           />
         </div>
       )}
@@ -103,10 +94,9 @@ export default async function KindPage({ params }: PageProps<'/docs/[kind]'>) {
         ))}
       </ul>
       <P muted>
-        <Link className="g-doc" href={`/examples?kind=${kind}`}>
-          <span>See {label.toLowerCase()} examples in the gallery</span>
-          <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-        </Link>
+        <ArrowLink className="g-doc" href={`/examples?kind=${kind}`}>
+          See {label.toLowerCase()} examples in the gallery
+        </ArrowLink>
       </P>
     </DocsShell>
   );

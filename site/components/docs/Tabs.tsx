@@ -3,7 +3,7 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 /** Pill tabs over panels the server already rendered; arrows, Home and End move between them. */
-export function Tabs({ label, tabs, mono = false }: { label: string; tabs: { id: string; label: string; panel: ReactNode }[]; mono?: boolean }) {
+export function Tabs({ label, tabs }: { label: string; tabs: { label: string; panel: ReactNode }[] }) {
   const [on, setOn] = useState(0);
   const ids = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -20,11 +20,11 @@ export function Tabs({ label, tabs, mono = false }: { label: string; tabs: { id:
       <div ref={list} className="fam" role="tablist" aria-label={label} onKeyDown={onKey}>
         {tabs.map((t, i) => (
           <button
-            key={t.id}
+            key={t.label}
             type="button"
             role="tab"
             id={`${ids}-t${i}`}
-            className={`fam-b ${mono ? 'mono' : ''}`}
+            className="pill fam-b mono"
             aria-selected={i === on}
             aria-controls={`${ids}-p${i}`}
             tabIndex={i === on ? 0 : -1}
@@ -35,7 +35,7 @@ export function Tabs({ label, tabs, mono = false }: { label: string; tabs: { id:
         ))}
       </div>
       {tabs.map((t, i) => (
-        <div key={t.id} className="fam-p" role="tabpanel" id={`${ids}-p${i}`} aria-labelledby={`${ids}-t${i}`} data-on={i === on} hidden={i !== on}>
+        <div key={t.label} className="fam-p" role="tabpanel" id={`${ids}-p${i}`} aria-labelledby={`${ids}-t${i}`} hidden={i !== on}>
           {t.panel}
         </div>
       ))}

@@ -49,7 +49,6 @@ const WORDS: Record<string, string> = {
   '/docs/schema#views': 'tabs focus caption',
   '/docs/schema#notes': 'takeaways inspector',
   '/docs/brands': 'logos icons simple icons brand',
-  kind: 'json sample figure',
   'kind#example': 'json sample figure',
   'kind#parts': 'legend anatomy',
   'kind#rules': 'authoring contract guidance best practice',

@@ -5,8 +5,6 @@ import { StepCard } from '@stackmap/viewer/src/card/StepCard';
 import { TypeChip } from '@/components/ui/TypeChip';
 import type { KindPage } from '@/lib/kinds';
 
-// Each kind's four parts, as small legends. Cards are the viewer's own card components.
-
 const node = (type: NodeType, title: string, subtitle: string, tag?: string): DiagramNode => ({ id: title.toLowerCase(), type, card: { title, subtitle, ...(tag ? { tag } : {}) } });
 
 function Place({ x, y, w, h, scale = 1, children }: { x: number; y: number; w: number; h: number; scale?: number; children: ReactNode }) {
@@ -21,7 +19,7 @@ const step = (n: DiagramNode, final = false) => <StepCard node={n} final={final}
 
 type Line = { d: string; head: string; open?: boolean; dash?: string; stroke?: string; width?: number };
 
-function Lines({ lines, lifelines = [], children }: { lines: Line[]; lifelines?: number[]; children?: ReactNode }) {
+function Lines({ lines, lifelines = [] }: { lines: Line[]; lifelines?: number[] }) {
   return (
     <svg aria-hidden="true" width="300" height="150" viewBox="0 0 300 150" className="absolute top-0 left-1/2 -translate-x-1/2 overflow-visible">
       {lifelines.map((x) => (
@@ -33,7 +31,6 @@ function Lines({ lines, lifelines = [], children }: { lines: Line[]; lifelines?:
           <path d={l.head} fill={l.open ? 'none' : (l.stroke ?? 'var(--sm-edge)')} stroke={l.open ? undefined : 'none'} strokeWidth={1.25} strokeLinejoin="round" />
         </g>
       ))}
-      {children}
     </svg>
   );
 }
@@ -55,7 +52,7 @@ function Chips({ types }: { types: readonly NodeType[] }) {
   return (
     <div className="absolute inset-0 flex flex-wrap content-center items-center justify-center gap-2 p-3.5">
       {types.map((t) => (
-        <TypeChip key={t} type={t} small />
+        <TypeChip key={t} type={t} />
       ))}
     </div>
   );

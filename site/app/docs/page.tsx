@@ -1,4 +1,3 @@
-import type { Metadata } from 'next';
 import Link from 'next/link';
 import { BookOpen, Braces, LayoutGrid, Shapes } from 'lucide-react';
 import { BRAND_SLUGS, DIAGRAM_KINDS, INFRA_TYPES, STATE_TYPES } from '@stackmap/core';
@@ -14,16 +13,14 @@ import { kindHref } from '@/lib/docs-nav';
 import { jsonOwners } from '@/lib/json-lines';
 import { KIND_PAGES } from '@/lib/kinds';
 import { schemaUrl } from '@/lib/package';
-import { OPEN_GRAPH } from '@/lib/seo';
+import { pageMeta } from '@/lib/seo';
 import { SITE } from '@/lib/site-data';
 import { spell } from '@/lib/words';
 
-export const metadata: Metadata = {
+export const metadata = pageMeta('/docs', {
   title: 'Quick start',
   description: 'Install the stackmap skill, ask your coding agent for a diagram, and open the one HTML file it delivers.',
-  alternates: { canonical: '/docs' },
-  openGraph: { ...OPEN_GRAPH, url: '/docs' },
-};
+});
 
 const ASK = KIND_PAGES.architecture.ask;
 // The agent's file pins the schema to the installed CLI, so the example does too.
@@ -122,7 +119,7 @@ export default function QuickStartPage() {
           </p>
           <div className="tchips">
             {INFRA_TYPES.map((t) => (
-              <TypeChip key={t} type={t} small />
+              <TypeChip key={t} type={t} />
             ))}
           </div>
         </div>

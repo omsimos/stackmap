@@ -1,12 +1,13 @@
 'use client';
 
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Bot } from 'lucide-react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Bot } from 'lucide-react';
 import { DIAGRAM_KINDS, KIND_LABELS, type DiagramKind } from '@stackmap/core';
+import { ArrowLink } from '@/components/ui/ArrowLink';
+import { useMarker } from '@/components/ui/useMarker';
 
-export interface GridItem {
+interface GridItem {
   id: string;
   kind: DiagramKind;
   agent: boolean;
@@ -30,8 +31,7 @@ function KindParam({ onKind }: { onKind: (k: Kind) => void }) {
 export function ExampleGrid({ items, ledes }: { items: GridItem[]; ledes: Record<DiagramKind, string> }) {
   const [kind, setKind] = useState<Kind>('all');
   const [agent, setAgent] = useState(false);
-  const bar = useRef<HTMLDivElement>(null);
-  const ind = useRef<HTMLElement>(null);
+  const marker = useMarker('[aria-pressed="true"]', kind);
 
   const pick = (k: Kind) => {
     setKind(k);
@@ -40,21 +40,6 @@ export function ExampleGrid({ items, ledes }: { items: GridItem[]; ledes: Record
     else url.searchParams.set('kind', k);
     history.replaceState(null, '', url);
   };
-
-  // The pill slides to the chosen kind; it is placed by measuring, so fonts and resizes re-place it.
-  useLayoutEffect(() => {
-    const place = () => {
-      const b = bar.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-      const i = ind.current;
-      if (!b || !i) return;
-      i.style.width = `${b.offsetWidth}px`;
-      i.style.translate = `${b.offsetLeft}px 0`;
-    };
-    place();
-    void document.fonts?.ready.then(place);
-    addEventListener('resize', place);
-    return () => removeEventListener('resize', place);
-  }, [kind]);
 
   const matches = (i: GridItem, k: Kind = kind) => (k === 'all' || i.kind === k) && (!agent || i.agent);
   const count = (k: Kind) => items.filter((i) => matches(i, k)).length;
@@ -68,10 +53,10 @@ export function ExampleGrid({ items, ledes }: { items: GridItem[]; ledes: Record
         <KindParam onKind={setKind} />
       </Suspense>
       <div className="g-bar">
-        <div ref={bar} className="g-kinds pnl" role="group" aria-label="Filter by kind">
-          <i ref={ind} className="g-ind" aria-hidden="true" />
+        <div className="pills g-kinds pnl" role="group" aria-label="Filter by kind">
+          <i ref={marker} className="pill-ind" aria-hidden="true" />
           {(['all', ...DIAGRAM_KINDS] as Kind[]).map((k) => (
-            <button key={k} type="button" className="g-k" aria-pressed={k === kind} data-n={count(k)} onClick={() => pick(k)}>
+            <button key={k} type="button" className="pill g-k" aria-pressed={k === kind} data-n={count(k)} onClick={() => pick(k)}>
               {k === 'all' ? 'All' : KIND_LABELS[k]}
               <span className="tnum">{count(k)}</span>
             </button>
@@ -86,10 +71,9 @@ export function ExampleGrid({ items, ledes }: { items: GridItem[]; ledes: Record
       <p className="g-sum" aria-live="polite">
         <span>{sum}</span>
         {kind !== 'all' && (
-          <Link className="g-doc" href={`/docs/${kind}`}>
-            <span>Read about {label} diagrams</span>
-            <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-          </Link>
+          <ArrowLink className="g-doc" href={`/docs/${kind}`}>
+            Read about {label} diagrams
+          </ArrowLink>
         )}
       </p>
       {shown === 0 ? (
@@ -102,7 +86,7 @@ export function ExampleGrid({ items, ledes }: { items: GridItem[]; ledes: Record
       ) : (
         <ul className="g-grid">
           {items.map((i) => (
-            <li key={i.id} className="ex-li" data-show={matches(i)}>
+            <li key={i.id} className="ex-li" hidden={!matches(i)}>
               {i.card}
             </li>
           ))}

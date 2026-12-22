@@ -28,7 +28,6 @@ export async function diagramData() {
   return {
     SOURCES: readSources(),
     DEMO: built.demo,
-    QUICK_START: built.quickStart,
     CHECKOUT: built.checkout,
     diagramOf: (e: Pick<Entry, 'source' | 'key'>) => built[e.source][e.key]!,
     stillOf,

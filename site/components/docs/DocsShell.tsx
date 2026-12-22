@@ -11,7 +11,7 @@ export function DocsShell({ href, children }: { href: string; children: ReactNod
   const { prev, next } = neighbours(href);
   return (
     <DocsProvider href={href}>
-      <main className="docs">
+      <main className="wrap docs">
         <aside className="d-side">
           <SideNav version={SITE.version} />
         </aside>
@@ -32,15 +32,13 @@ export function DocsShell({ href, children }: { href: string; children: ReactNod
             ) : (
               <span />
             )}
-            {next && (
-              <Link className="d-pn-a nx" href={next.href}>
-                <small>
-                  Next
-                  <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-                </small>
-                <b>{next.title}</b>
-              </Link>
-            )}
+            <Link className="d-pn-a nx" href={next.href}>
+              <small>
+                Next
+                <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
+              </small>
+              <b>{next.title}</b>
+            </Link>
           </nav>
         </div>
       </main>

@@ -43,14 +43,14 @@ export function LiveScene({
   box: initial,
   play = 0,
   flow = false,
-  pad = 24,
+  pad,
   max = 1,
 }: {
   diagram: LaidOutDiagram;
   box: { width: number; height: number };
   play?: number;
   flow?: boolean;
-  pad?: number;
+  pad: number;
   max?: number;
 }) {
   const scene = useMemo(() => toScene(diagram), [diagram]);

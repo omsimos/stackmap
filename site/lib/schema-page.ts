@@ -32,7 +32,7 @@ export const PLACEMENTS: Record<string, Placement> = {
 /** The page's reading order, which follows the diagram's shape rather than the schema's nesting. */
 export const ORDER = ['Diagram', 'nodes[]', 'nodes[].card', 'card-parts', 'nodes[].evidence[]', 'source', 'edges[]', 'groups[]', 'lanes[]', 'phases[]', 'views[]', 'notes[]'];
 
-export type Block = { kind: 'table'; section: SchemaSection; placement: Placement } | { kind: 'card-parts' };
+type Block = { kind: 'table'; section: SchemaSection; placement: Placement } | { kind: 'card-parts' };
 
 export function blocks(sections: SchemaSection[]): Block[] {
   const byName = new Map(sections.map((s) => [s.name, s]));

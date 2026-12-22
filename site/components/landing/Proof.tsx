@@ -13,7 +13,7 @@ function MiniCard({ type, brand, title, subtitle }: { type: NodeType; brand?: st
   return (
     <span className="tc-card" style={tint(type)}>
       <span className="tile">{brand ? <BrandIcon slug={brand} size={17} /> : <TypeIcon type={type} size={17} />}</span>
-      <span className="tc-tx">
+      <span className="col">
         <span className="ct">{title}</span>
         <span className="cs">{subtitle}</span>
       </span>
@@ -128,7 +128,7 @@ export function Proof({ receipt }: { receipt: Receipt }) {
             title="One file, and the link keeps the view."
             visual={
               <>
-                <span className="tv-url mono">
+                <span className="addr tv-url mono">
                   <Link2 size={14} strokeWidth={1.75} className="ic" />
                   <span>
                     diagram.html<b>#view=checkout&amp;node=api&amp;play=1</b>

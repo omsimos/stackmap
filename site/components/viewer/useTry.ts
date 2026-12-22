@@ -6,19 +6,14 @@ import { isRouting } from '@stackmap/viewer/src/explore/state';
 
 export type Try = 'select' | 'trace' | 'route' | 'find' | 'views' | 'play';
 
-/** What a demo shows off; each must exist in the diagram. */
-export interface Showcase {
-  select: string;
-  route: [string, string];
-  query: string;
-  view: string;
-}
+// What the buttons show off in the landing's diagram, by its own ids.
+const SHOW = { select: 'api', route: ['storefront', 'orders'], query: 'orders', view: 'checkout' } as const;
 
 /**
  * Buttons that each put the real viewer in one state: the modes are exclusive, and Play runs over any of them.
  * `shown` is the mode to describe: Play from its press until it stops or the mode under it changes, else the one on.
  */
-export function useTry(show: Showcase) {
+export function useTry() {
   const { state, dispatch } = useExplore();
   // The mode that was on when Play was last pressed; undefined once another button is.
   const [playedOver, setPlayedOver] = useState<Try | null>();
@@ -37,15 +32,15 @@ export function useTry(show: Showcase) {
     reset();
     if (wasOn) return;
     if (id === 'select' || id === 'trace') {
-      dispatch({ type: 'select', id: show.select });
+      dispatch({ type: 'select', id: SHOW.select });
       if (id === 'trace') dispatch({ type: 'toggleTrace' });
     } else if (id === 'route') {
       dispatch({ type: 'toggleRoute' });
-      dispatch({ type: 'select', id: show.route[0] });
-      dispatch({ type: 'select', id: show.route[1] });
-    } else if (id === 'find') dispatch({ type: 'search', query: show.query });
-    else dispatch({ type: 'view', id: show.view });
+      dispatch({ type: 'select', id: SHOW.route[0] });
+      dispatch({ type: 'select', id: SHOW.route[1] });
+    } else if (id === 'find') dispatch({ type: 'search', query: SHOW.query });
+    else dispatch({ type: 'view', id: SHOW.view });
   };
   const shown = state.playing && playedOver === active ? 'play' : active;
-  return { on, go, shown, state };
+  return { on, go, shown };
 }

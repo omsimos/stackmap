@@ -171,14 +171,14 @@ export function How({ demo, receipt, repair, ask }: { demo: LaidOutDiagram; rece
                 <button type="button" onClick={() => goStep(n)} aria-current={pinned && n === step ? 'step' : undefined}>
                   <i className="hs-dot" aria-hidden="true" />
                   <span className="hs-n mono">{s.n}</span>
-                  <span className="hs-t">{s.title}</span>
+                  <span className="t-h3">{s.title}</span>
                   <span className="hs-d">{s.desc}</span>
                 </button>
               </li>
             ))}
           </ol>
           <div className="hpanel pnl" data-step={step}>
-            <div className="ses">
+            <div className="col">
               <div className="ses-h">
                 <SquareTerminal size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span className="mono">~/commerce-api</span>

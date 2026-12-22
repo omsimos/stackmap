@@ -1,29 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, Link2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { LaidOutDiagram } from '@stackmap/core';
-import { useExplore } from '@stackmap/viewer/src/explore/ExploreContext';
-import { formatHash } from '@stackmap/viewer/src/explore/state';
 import type { StaticDiagram } from '@/lib/data/static-html';
-import { EmbeddedViewer } from '@/components/viewer/EmbeddedViewer';
+import { Address, EmbeddedViewer } from '@/components/viewer/EmbeddedViewer';
 
-function Address() {
-  const { state } = useExplore();
-  return (
-    <p className="exp-url">
-      <span className="u mono">
-        <Link2 size={14} strokeWidth={1.75} aria-hidden="true" />
-        <span>
-          diagram.html<b>{formatHash(state) || '#'}</b>
-        </span>
-      </span>
-      <span className="u-n">The link keeps the view, selection, route and playback.</span>
-    </p>
-  );
-}
-
-export interface Pager {
+interface Pager {
   /** "2 / 16" */
   at: string;
   prev: { href: string; title: string };
@@ -47,7 +30,9 @@ export function ExampleViewer({ diagram, still, pager }: { diagram: LaidOutDiagr
         </Link>
       </nav>
       <EmbeddedViewer diagram={diagram} still={still}>
-        <Address />
+        <Address className="exp-url">
+          <span className="u-n">The link keeps the view, selection, route and playback.</span>
+        </Address>
       </EmbeddedViewer>
     </div>
   );

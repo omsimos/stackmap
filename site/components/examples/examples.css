@@ -24,11 +24,7 @@
   letter-spacing: -0.04em;
 }
 .g-lede {
-  font-size: clamp(17px, 1.4vw, 20px);
-  line-height: 1.5;
-  color: var(--sm-text-muted);
   max-width: 720px;
-  text-wrap: pretty;
 }
 .g-bar {
   display: flex;
@@ -39,27 +35,7 @@
 }
 .g-kinds {
   position: relative;
-  display: flex;
   gap: 2px;
-  padding: 5px;
-  border-radius: 9999px;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.g-kinds::-webkit-scrollbar {
-  display: none;
-}
-.g-ind {
-  position: absolute;
-  left: 0;
-  top: 5px;
-  height: 36px;
-  border-radius: 9999px;
-  background: var(--sm-primary);
-  transition:
-    translate 180ms cubic-bezier(0.77, 0, 0.175, 1),
-    width 180ms cubic-bezier(0.77, 0, 0.175, 1);
 }
 .g-k {
   position: relative;
@@ -69,31 +45,14 @@
   gap: 8px;
   height: 36px;
   padding: 0 15px;
-  border: 0;
-  border-radius: 9999px;
-  background: transparent;
-  color: var(--sm-text-muted);
-  font-size: 14px;
-  white-space: nowrap;
-  cursor: pointer;
   transition: color 150ms ease;
 }
 .g-k span {
   font-size: 12.5px;
   opacity: 0.72;
 }
-.g-k:hover {
-  color: var(--sm-text);
-}
 .g-k[data-n="0"]:not([aria-pressed="true"]) {
   opacity: 0.45;
-}
-.g-k[aria-pressed="true"] {
-  color: var(--sm-primary-text);
-}
-.g-k:focus-visible {
-  outline: 2px solid var(--sm-text);
-  outline-offset: 2px;
 }
 .g-ag {
   display: inline-flex;
@@ -101,7 +60,6 @@
   gap: 8px;
   height: 46px;
   padding: 0 16px 0 14px;
-  border: 0;
   border-radius: 9999px;
   background: var(--sm-panel);
   box-shadow: inset 0 0 0 1px var(--sm-panel-border);
@@ -211,9 +169,6 @@
 .g-cta .cmd {
   height: 48px;
 }
-.ex-li[data-show="false"] {
-  display: none;
-}
 .ex-card {
   display: flex;
   flex-direction: column;
@@ -234,11 +189,6 @@
   box-shadow: inset 0 0 0 1px var(--sm-panel-border);
   overflow: hidden;
   transition: box-shadow 150ms ease;
-}
-.ex-th svg {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 .ex-card:hover .ex-th {
   box-shadow: inset 0 0 0 1.5px var(--sm-text-muted);
@@ -364,8 +314,10 @@
 }
 .crumbs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: 14px;
   color: var(--sm-text-muted);
 }
@@ -425,6 +377,7 @@
   color: var(--sm-text-muted);
 }
 .exp-v {
+  position: relative;
   margin-top: 36px;
 }
 .exp-url {
@@ -437,27 +390,15 @@
   font-size: 13px;
   color: var(--sm-text-muted);
 }
-.exp-url .u {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.exp-url .addr {
   min-width: 0;
   max-width: 100%;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 9999px;
-  box-shadow: inset 0 0 0 1px var(--sm-panel-border);
-  font-size: 12.5px;
   white-space: nowrap;
   overflow: hidden;
 }
-.exp-url .u span {
+.exp-url .addr span {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.exp-url b {
-  font-weight: 400;
-  color: var(--sm-text);
 }
 .exp-cols {
   display: grid;
@@ -490,7 +431,6 @@
   gap: 12px;
   margin-top: 16px;
   padding: 16px 10px 16px 20px;
-  border-radius: 16px;
 }
 .q p {
   flex: 1;
@@ -500,7 +440,6 @@
   text-wrap: pretty;
 }
 .q .cp {
-  flex-shrink: 0;
   margin-top: -4px;
 }
 .exp-note {
@@ -563,16 +502,7 @@
   margin-top: 24px;
 }
 
-/* On a phone the crumbs give way to the pager. */
-.crumbs {
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
 /* The pager sits at the end of the view tabs' row, centred on it. */
-.exp-v {
-  position: relative;
-}
 .exp-v > .pager {
   position: absolute;
   top: -6px;
