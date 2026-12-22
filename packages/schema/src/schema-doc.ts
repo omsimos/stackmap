@@ -42,7 +42,7 @@ function notes(n: Node, link?: string): string {
   return cell(out.join('. ') || '—');
 }
 
-const typeOf = (n: Node) => (n.enum ? 'enum' : n.type === 'integer' ? 'integer' : (n.type ?? 'any'));
+const typeOf = (n: Node) => (n.enum ? 'enum' : (n.type ?? 'any'));
 
 export interface SchemaField {
   key: string;

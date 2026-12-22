@@ -3,7 +3,7 @@ import { measureText, type FontFace } from './text-measure';
 import type { CardData } from './types';
 
 /** A truncating text slot on a node card, with the width NodeCard gives it before the ellipsis. */
-export interface TextSlot {
+interface TextSlot {
   /** JSON pointer relative to the card, e.g. "/rows/0/value" */
   path: string;
   text: string;

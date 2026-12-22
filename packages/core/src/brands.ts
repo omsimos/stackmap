@@ -2,7 +2,7 @@
  * simple-icons slugs the viewer can draw in a card's icon tile. The validator checks `card.brand` against
  * this list; the viewer's icon map must match it exactly (enforced by a viewer test).
  */
-export const BRAND_SLUGS = [
+export const BRAND_SLUGS: readonly string[] = [
   'algolia',
   'alpinelinux',
   'ansible',
@@ -149,9 +149,4 @@ export const BRAND_SLUGS = [
   'vercel',
   'vite',
   'vmware',
-] as const;
-
-export type BrandSlug = (typeof BRAND_SLUGS)[number];
-
-const SLUGS: ReadonlySet<string> = new Set(BRAND_SLUGS);
-export const isBrandSlug = (s: string): s is BrandSlug => SLUGS.has(s);
+];

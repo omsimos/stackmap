@@ -21,6 +21,7 @@ const error = (code: string, subject: string, message: string, evidence: Record<
   evidence,
   allowedFixes,
 });
+const warning = (...finding: Parameters<typeof error>): Diagnostic => ({ ...error(...finding), severity: 'warning' });
 
 // The state a component most often stands for, and back: the fix names a concrete type, not just the list.
 const STATE_FOR: Partial<Record<NodeType, NodeType>> = { client: 'start', external: 'neutral', security: 'decision', queue: 'waiting' };
@@ -67,7 +68,7 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   });
 
   if (isCompactKind(d.kind) && d.density !== undefined)
-    out.push({ ...error('semantics/density-ignored', '/density', `${d.kind} cards are always compact`, { kind: d.kind }, ['remove "density"']), severity: 'warning' });
+    out.push(warning('semantics/density-ignored', '/density', `${d.kind} cards are always compact`, { kind: d.kind }, ['remove "density"']));
 
   // Swimlanes are routed edge by edge; past this they're slow to lay out and too dense to read anyway.
   if (lanes && d.nodes.length > LIMITS.laneNodes)
@@ -83,15 +84,14 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
     const used = new Set(d.nodes.map((n) => n.lane));
     d.lanes?.forEach((l, i) => {
       if (!used.has(l.id))
-        out.push({ ...error('semantics/empty-lane', `/lanes/${i}`, `Lane "${l.id}" has no nodes`, { id: l.id }, [`set "lane": "${l.id}" on its nodes`, 'remove the lane']), severity: 'warning' });
+        out.push(warning('semantics/empty-lane', `/lanes/${i}`, `Lane "${l.id}" has no nodes`, { id: l.id }, [`set "lane": "${l.id}" on its nodes`, 'remove the lane']));
     });
   }
 
   if ((lanes || d.kind === 'sequence') && d.direction !== undefined)
-    out.push({
-      ...error('semantics/direction-ignored', '/direction', `${d.kind} diagrams always flow left to right${d.kind === 'sequence' ? ' and top to bottom' : ''}`, { kind: d.kind }, ['remove "direction"']),
-      severity: 'warning',
-    });
+    out.push(
+      warning('semantics/direction-ignored', '/direction', `${d.kind} diagrams always flow left to right${d.kind === 'sequence' ? ' and top to bottom' : ''}`, { kind: d.kind }, ['remove "direction"']),
+    );
 
   if (d.kind === 'sequence' && d.groups)
     out.push(error('semantics/groups-for-kind', '/groups', 'Sequence diagrams have no groups', { kind: d.kind }, ['remove "groups"', 'use "phases" to band messages']));
@@ -133,13 +133,12 @@ function sequenceDiagnostics(d: DiagramDraft): Diagnostic[] {
     const open = waiting.get(key) ?? 0;
     if (open > 0) waiting.set(key, open - 1);
     else
-      out.push({
-        ...error('semantics/unmatched-return', `/edges/${i}`, `Reply "${e.id}" answers no earlier call from "${e.to}" to "${e.from}"`, { id: e.id }, [
+      out.push(
+        warning('semantics/unmatched-return', `/edges/${i}`, `Reply "${e.id}" answers no earlier call from "${e.to}" to "${e.from}"`, { id: e.id }, [
           `add the call from "${e.to}" to "${e.from}" before it`,
           'remove "kind": "return" if it is a call of its own',
         ]),
-        severity: 'warning',
-      });
+      );
   });
 
   const row = new Map(d.edges.map((e, i) => [e.id, i]));
@@ -152,13 +151,12 @@ function sequenceDiagnostics(d: DiagramDraft): Diagnostic[] {
     const listed = new Set(d.phases![sp.i]!.edges);
     const unlisted = d.edges.slice(sp.first, sp.last + 1).filter((e) => !listed.has(e.id)).map((e) => e.id);
     if (unlisted.length)
-      out.push({
-        ...error('semantics/phase-gap', `/phases/${sp.i}/edges`, `Phase "${sp.id}" also covers ${unlisted.map((x) => `"${x}"`).join(', ')}, between its first and last message`, { id: sp.id, unlisted }, [
+      out.push(
+        warning('semantics/phase-gap', `/phases/${sp.i}/edges`, `Phase "${sp.id}" also covers ${unlisted.map((x) => `"${x}"`).join(', ')}, between its first and last message`, { id: sp.id, unlisted }, [
           `add ${unlisted.map((x) => `"${x}"`).join(', ')} to the phase`,
           'reorder the messages so the band is contiguous',
         ]),
-        severity: 'warning',
-      });
+      );
   }
   for (let k = 1; k < spans.length; k++) {
     const prev = spans[k - 1]!;
@@ -204,18 +202,17 @@ function phaseDiagnostics(d: DiagramDraft): Diagnostic[] {
       if (n.group !== undefined && owner.has(n.id))
         out.push(error('semantics/phase-member-in-group', `/nodes/${i}/group`, `Node "${n.id}" is in a phase and a group; phases hold ungrouped nodes`, { id: n.id }, ['remove "group"', `remove "${n.id}" from its phase`]));
       else if (!owner.has(n.id) && n.group === undefined)
-        out.push({ ...error('semantics/unphased-node', `/nodes/${i}`, `Node "${n.id}" is in no phase; it is placed in its first predecessor's`, { id: n.id }, ['add it to a phase\'s "nodes"']), severity: 'warning' });
+        out.push(warning('semantics/unphased-node', `/nodes/${i}`, `Node "${n.id}" is in no phase; it is placed in its first predecessor's`, { id: n.id }, ['add it to a phase\'s "nodes"']));
     });
     // The layout can't hold a group to a stage, so its frame lands wherever its cards do: across the bands.
     d.groups?.forEach((g, i) => {
       if (d.nodes.some((n) => n.group === g.id && !owner.has(n.id)))
-        out.push({
-          ...error('semantics/group-outside-phases', `/groups/${i}`, `Group "${g.id}" belongs to no phase; its frame can lie across the phase bands`, { id: g.id }, [
+        out.push(
+          warning('semantics/group-outside-phases', `/groups/${i}`, `Group "${g.id}" belongs to no phase; its frame can lie across the phase bands`, { id: g.id }, [
             'ungroup its nodes and add them to a phase',
             'remove "phases" and show the stages as groups',
           ]),
-          severity: 'warning',
-        });
+        );
     });
   }
 
@@ -227,14 +224,13 @@ function phaseDiagnostics(d: DiagramDraft): Diagnostic[] {
       const phase = back.get(e.id);
       if (phase === undefined) return;
       const into = d.phases![phase]!.id;
-      out.push({
-        ...error('semantics/phase-order', `/edges/${i}`, `Edge "${e.id}" leads back into phase "${into}" from a later phase`, { id: e.id, phase: into }, [
+      out.push(
+        warning('semantics/phase-order', `/edges/${i}`, `Edge "${e.id}" leads back into phase "${into}" from a later phase`, { id: e.id, phase: into }, [
           'mark it "kind": "return" if it loops back on purpose',
           'reorder the phases',
           ...(owner.has(e.from) ? [] : [`put "${e.from}" in a phase`]),
         ]),
-        severity: 'warning',
-      });
+      );
     });
   }
   return out;
@@ -253,13 +249,12 @@ function laneGroupDiagnostics(d: DiagramDraft): Diagnostic[] {
     const [lo, hi] = [Math.min(...cs), Math.max(...cs)];
     const inside = d.nodes.filter((n) => n.group !== g.id && lanes.has(n.lane) && col.get(n.id)! >= lo && col.get(n.id)! <= hi).map((n) => n.id);
     if (inside.length)
-      out.push({
-        ...error('semantics/group-not-contiguous', `/groups/${i}`, `Group "${g.id}" would also frame ${inside.map((x) => `"${x}"`).join(', ')}, which sit between its steps`, { id: g.id, inside }, [
+      out.push(
+        warning('semantics/group-not-contiguous', `/groups/${i}`, `Group "${g.id}" would also frame ${inside.map((x) => `"${x}"`).join(', ')}, which sit between its steps`, { id: g.id, inside }, [
           `add ${inside.map((x) => `"${x}"`).join(', ')} to the group`,
           'split the group into neighbouring steps',
         ]),
-        severity: 'warning',
-      });
+      );
   });
   return out;
 }

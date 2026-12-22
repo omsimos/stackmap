@@ -18,7 +18,7 @@ export const PHASE_HEAD = 28;
 const PHASE_TAIL = 12;
 const PHASE_PAD_X = 16;
 /** Activation bar width, and the sideways step of each nested bar. */
-export const ACTIVATION = { width: 10, nest: 5 };
+const ACTIVATION = { width: 10, nest: 5 };
 /** Shortest bar: an async hit or a call answered on the next row still shows. */
 const MIN_BAR = 24;
 const LABEL = { face: 'sans400', size: 11.5, height: 16, gap: 6 } as const;
@@ -110,17 +110,16 @@ export function activations(edges: DiagramEdge[]): Bar[] {
     }
     if (e.kind !== 'async') waiting.set(e.from, [...(waiting.get(e.from) ?? []), e.to]);
   });
-  for (const st of stacks.values()) for (const bar of st) bar.to = Math.max(bar.to, last.get(bar.participant) ?? bar.to);
+  for (const st of stacks.values()) for (const bar of st) bar.to = last.get(bar.participant)!;
   return bars.map(({ caller: _c, busy: _b, ...b }) => b);
 }
 
 export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
-  const people = draft.nodes;
+  const { nodes: people, edges } = draft;
   const index = new Map(people.map((n, i) => [n.id, i]));
   const size = new Map(people.map((n) => [n.id, cardSize(n.card, 'compact')]));
   const cardW = Math.max(176, ...[...size.values()].map((s) => s.width));
   const cardH = Math.max(...[...size.values()].map((s) => s.height));
-  const edges = draft.edges.filter((e) => index.has(e.from) && index.has(e.to));
 
   // Lifeline spacing: every gap at least a card plus COL_GAP; a label that spans gaps widens them evenly.
   const gaps = Array.from({ length: Math.max(0, people.length - 1) }, () => cardW + COL_GAP);
@@ -154,12 +153,10 @@ export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
 
   // Rows: each message gets a row; a phase adds its label strip before its first message and room after its last.
   const edgeIndex = new Map(edges.map((e, i) => [e.id, i]));
-  const phaseRange = (draft.phases ?? [])
-    .map((p) => {
-      const rows = (p.edges ?? []).flatMap((id) => (edgeIndex.has(id) ? [edgeIndex.get(id)!] : []));
-      return rows.length ? { id: p.id, first: Math.min(...rows), last: Math.max(...rows) } : null;
-    })
-    .filter((p): p is { id: string; first: number; last: number } => p !== null);
+  const phaseRange = (draft.phases ?? []).map((p) => {
+    const rows = p.edges!.map((id) => edgeIndex.get(id)!);
+    return { id: p.id, first: Math.min(...rows), last: Math.max(...rows) };
+  });
   const rowY: number[] = [];
   let cursor = PAD + cardH + HEAD_GAP;
   const phaseTop = new Map<string, number>();

@@ -23,7 +23,7 @@ export function routeCells(pts: CellPoint[]): CellPoint[] {
 }
 
 const [UP, DOWN, LEFT, RIGHT, END] = [1, 2, 4, 8, 16];
-const towards = (p: CellPoint, q: CellPoint) => (q.x > p.x ? RIGHT : q.x < p.x ? LEFT : q.y > p.y ? DOWN : q.y < p.y ? UP : 0);
+const towards = (p: CellPoint, q: CellPoint) => (q.x > p.x ? RIGHT : q.x < p.x ? LEFT : q.y > p.y ? DOWN : UP);
 
 /**
  * The cells a label must leave uncovered, so every bend, join, crossing, end and arrowhead stays visible: all route
