@@ -1,5 +1,5 @@
 import { watch } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, parse } from 'node:path';
 import { CliError, readText, reason } from './io';
 
 const DEBOUNCE_MS = 100;
@@ -13,16 +13,29 @@ export interface FileWatch {
 }
 
 /**
+ * A relative path leads nowhere once the working directory is deleted, even if it is made again. Not `resolve`: it drops
+ * `link/..` as text, where the system follows the link first.
+ */
+function absolute(path: string): string {
+  try {
+    return parse(path).root ? path : `${process.cwd()}/${path}`;
+  } catch {
+    return path;
+  }
+}
+
+/**
  * Runs `rebuild` once now, then after each save that changes the file's text: 100 ms debounce, the directory watched
  * (editors save by rename), at most one rebuild queued behind the running one. `read` gives the text to build, or throws
  * why there is none.
  * Throws CliError when the directory can't be watched.
  */
 export function watchFile(path: string, rebuild: (read: () => string) => Promise<void>, onError: (e: Error) => void): FileWatch {
+  const at = absolute(path);
   /** The file as it is now. A build gets the one it was compared with: a second read could find other text. */
   const look = () => {
     try {
-      const text = readText(path);
+      const text = readText(path, at);
       return { text, read: () => text };
     } catch (e) {
       const read = () => {

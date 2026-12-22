@@ -6,10 +6,11 @@ export class CliError extends Error {}
 
 export const reason = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
 
-export function readText(path: string): string {
+/** The text of `path`, read `at` another spelling of it if one is given. */
+export function readText(path: string, at = path): string {
   try {
     // Editors on Windows like to prepend a BOM; JSON.parse rejects it.
-    return readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
+    return readFileSync(at, 'utf8').replace(/^\uFEFF/, '');
   } catch (e) {
     throw new CliError(`cannot read ${path}: ${reason(e)}`);
   }

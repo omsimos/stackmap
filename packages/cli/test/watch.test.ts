@@ -143,6 +143,60 @@ it('notices a save however the path names the file, and however it is saved', as
   expect(shown).toEqual(cases.map((c) => ({ ...c, last: 'three' })));
 });
 
+it('notices a save when it runs inside a folder that is deleted and made again', async () => {
+  const [from, docs] = [process.cwd(), join(dir, 'docs')];
+  mkdirSync(docs);
+  writeFileSync(join(docs, 'd.json'), 'one');
+  process.chdir(docs);
+  try {
+    let last = '';
+    watch = watchFile(
+      'd.json',
+      async (read) => {
+        try {
+          last = read();
+        } catch (e) {
+          last = (e as Error).message;
+        }
+      },
+      () => {},
+    );
+    await watch.ready;
+    rmSync(docs, { recursive: true });
+    await expect.poll(() => last, { timeout: 4000 }).toBe('cannot read d.json: ENOENT');
+    mkdirSync(docs);
+    writeFileSync(join(docs, 'd.json'), 'two');
+    await expect.poll(() => last, { timeout: 4000 }).toBe('two');
+    await watch.close();
+  } finally {
+    process.chdir(from);
+  }
+});
+
+it('watches from a working directory that is gone already, where the file cannot be read', async () => {
+  const cwd = vi.spyOn(process, 'cwd').mockImplementation(() => {
+    throw new Error('ENOENT: process.cwd failed');
+  });
+  let message = '';
+  try {
+    watch = watchFile(
+      'no such file.json',
+      async (read) => {
+        try {
+          read();
+        } catch (e) {
+          message = (e as Error).message;
+        }
+      },
+      () => {},
+    );
+    await watch.ready;
+  } finally {
+    cwd.mockRestore();
+  }
+  expect(message).toBe('cannot read no such file.json: ENOENT');
+});
+
 it('keeps watching after the file is deleted and recreated', async () => {
   const rebuild = vi.fn(async () => {});
   watch = watchFile(file, rebuild, () => {});
