@@ -24,35 +24,19 @@ export function buildGraph(nodeIds: string[], edges: { id: string; from: string;
     inn.get(e.to)!.push(e.id);
     ends.set(e.id, { from: e.from, to: e.to });
   }
-  const known = edges.filter((e) => ends.has(e.id));
-  return { out, in: inn, ends, order: known.map((e) => e.id), returns: new Set(known.filter((e) => e.kind === 'return').map((e) => e.id)), timed };
+  const returns = new Set(edges.filter((e) => e.kind === 'return' && ends.has(e.id)).map((e) => e.id));
+  return { out, in: inn, ends, order: [...ends.keys()], returns, timed };
 }
 
 /** The node plus everything upstream of it and everything downstream of it (not sideways). */
 export function reachable(g: Graph, start: string): { nodes: Set<string>; edges: Set<string> } {
-  const nodes = new Set([start]);
-  const edges = new Set<string>();
-  const walk = (dir: 'out' | 'in') => {
-    const seen = new Set([start]);
-    const queue = [start];
-    while (queue.length) {
-      const id = queue.shift()!;
-      for (const e of g[dir].get(id) ?? []) {
-        edges.add(e);
-        const next = dir === 'out' ? g.ends.get(e)!.to : g.ends.get(e)!.from;
-        if (seen.has(next)) continue;
-        seen.add(next);
-        nodes.add(next);
-        queue.push(next);
-      }
-    }
-  };
-  walk('out');
-  walk('in');
-  return { nodes, edges };
+  const downstream = walk(g, start, 'out');
+  const upstream = walk(g, start, 'in');
+  const edges = new Set([...g.ends].filter(([, e]) => downstream.has(e.from) || upstream.has(e.to)).map(([id]) => id));
+  return { nodes: new Set([...downstream.keys(), ...upstream.keys()]), edges };
 }
 
-export interface Route {
+interface Route {
   from: string;
   to: string;
   /** every node and edge on some directed path from `from` to `to` */
@@ -64,9 +48,9 @@ export interface Route {
   reversed: boolean;
 }
 
-/** Everything reached from `start`; `stop` is reached but never walked through. */
-function walk(g: Graph, start: string, dir: 'out' | 'in', use: (e: string) => boolean, stop: string): Set<string> {
-  const seen = new Set([start]);
+/** Everything reached from `start`, each with the edge that first got there; `stop` is reached but never walked through. */
+function walk(g: Graph, start: string, dir: 'out' | 'in', use: (e: string) => boolean = () => true, stop?: string): Map<string, string | null> {
+  const via = new Map<string, string | null>([[start, null]]);
   const queue = [start];
   while (queue.length) {
     const id = queue.shift()!;
@@ -74,42 +58,29 @@ function walk(g: Graph, start: string, dir: 'out' | 'in', use: (e: string) => bo
     for (const e of g[dir].get(id) ?? []) {
       if (!use(e)) continue;
       const next = dir === 'out' ? g.ends.get(e)!.to : g.ends.get(e)!.from;
-      if (!seen.has(next)) {
-        seen.add(next);
+      if (!via.has(next)) {
+        via.set(next, e);
         queue.push(next);
       }
     }
   }
-  return seen;
+  return via;
 }
 
 type Found = Omit<Route, 'reversed'>;
 
 /** On a directed path a → b over the edges `use` allows; edges into a or out of b never count. */
 function directed(g: Graph, a: string, b: string, use: (e: string) => boolean): Found | null {
-  if (!g.out.has(a) || !g.out.has(b) || a === b) return null;
   // Neither walk passes through the other end: what only a loop back through a or b reaches isn't on the way.
   const ahead = walk(g, a, 'out', use, b);
   if (!ahead.has(b)) return null;
   const behind = walk(g, b, 'in', use, a);
-  const nodes = new Set([...ahead].filter((n) => behind.has(n)));
+  const nodes = new Set([...ahead.keys()].filter((n) => behind.has(n)));
   const edges = new Set(
     [...g.ends].filter(([id, e]) => use(id) && nodes.has(e.from) && nodes.has(e.to) && e.to !== a && e.from !== b).map(([id]) => id),
   );
-  // BFS for one shortest path, over the edges on the route only.
-  const via = new Map<string, string>();
-  const queue = [a];
-  const seen = new Set([a]);
-  while (queue.length && !seen.has(b)) {
-    const id = queue.shift()!;
-    for (const e of g.out.get(id) ?? []) {
-      const next = g.ends.get(e)!.to;
-      if (!edges.has(e) || seen.has(next)) continue;
-      seen.add(next);
-      via.set(next, e);
-      queue.push(next);
-    }
-  }
+  // Breadth first, so the way it first got to b is a shortest one.
+  const via = walk(g, a, 'out', (e) => edges.has(e), b);
   const steps: string[] = [];
   for (let at = b; at !== a; at = g.ends.get(via.get(at)!)!.from) steps.unshift(via.get(at)!);
   return { from: a, to: b, nodes, edges, steps };
@@ -120,8 +91,6 @@ function directed(g: Graph, a: string, b: string, use: (e: string) => boolean): 
  * the one before. The steps are the chain that reaches b first.
  */
 function timed(g: Graph, a: string, b: string): Found | null {
-  if (!g.out.has(a) || !g.out.has(b) || a === b) return null;
-  const at = new Map(g.order.map((e, i) => [e, i]));
   // Earliest time each participant hears from a (a itself: before the first message), and how.
   const reached = new Map<string, number>([[a, -1]]);
   const how = new Map<string, string>();
@@ -140,9 +109,8 @@ function timed(g: Graph, a: string, b: string): Found | null {
     if (latest.has(to) && latest.get(to)! > t && from !== to) latest.set(from, Math.max(latest.get(from) ?? -Infinity, t));
   }
   const edges = new Set(
-    g.order.filter((e) => {
+    g.order.filter((e, t) => {
       const { from, to } = g.ends.get(e)!;
-      const t = at.get(e)!;
       return from !== to && to !== a && from !== b && reached.has(from) && reached.get(from)! < t && latest.has(to) && latest.get(to)! > t;
     }),
   );
@@ -159,6 +127,7 @@ function timed(g: Graph, a: string, b: string): Found | null {
  * route follows time instead. Null when no route exists.
  */
 export function routeBetween(g: Graph, a: string, b: string): Route | null {
+  if (!g.out.has(a) || !g.out.has(b) || a === b) return null;
   const tries: ((x: string, y: string) => Found | null)[] = g.timed
     ? [(x, y) => timed(g, x, y)]
     : [(x, y) => directed(g, x, y, (e) => !g.returns.has(e)), (x, y) => directed(g, x, y, () => true)];

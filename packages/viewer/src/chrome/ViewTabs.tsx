@@ -9,7 +9,7 @@ export function ViewTabs({ controls, className = '' }: { controls: string; class
   // "overview" can't collide with the built-in tab.
   const uid = useId();
   const tabId = (id: string | null) => (id === null ? `${uid}-overview` : `${uid}-v-${id}`);
-  const tabs = [{ id: null, label: 'Overview' }, ...(draft.views ?? []).map((v) => ({ ...v, id: v.id as string | null }))];
+  const tabs: { id: string | null; label: string }[] = [{ id: null, label: 'Overview' }, ...(draft.views ?? [])];
   const current = tabs.find((t) => t.id === state.view) ?? tabs[0]!;
   // One indicator that slides between tabs, so a view change reads as a move rather than a blink.
   const bar = useRef<HTMLSpanElement>(null);
@@ -32,7 +32,6 @@ export function ViewTabs({ controls, className = '' }: { controls: string; class
     const motion = slideIndicator(bar.current, from, to);
     return () => motion.cancel();
     // tabId only changes with uid, which is stable for the component's life.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current.id]);
   // Roving focus across the tablist, per the ARIA tabs pattern.
   const onKeyDown = (e: KeyboardEvent, i: number) => {

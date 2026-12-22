@@ -21,13 +21,12 @@ const haystack = (n: DiagramNode) => [n.card.title, n.card.subtitle ?? '', n.id,
 export function searchMatches(draft: DiagramDraft, query: string): DiagramNode[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const hits = draft.nodes.filter((n) => haystack(n).includes(q));
   const prefix = (n: DiagramNode) => (n.card.title.toLowerCase().startsWith(q) ? 0 : 1);
-  return hits.map((n, i) => ({ n, i })).sort((a, b) => prefix(a.n) - prefix(b.n) || a.i - b.i).map((x) => x.n);
+  return draft.nodes.filter((n) => haystack(n).includes(q)).sort((a, b) => prefix(a) - prefix(b));
 }
 
 /** The explorer state emphasis reads; playback fields (playing, speed) and reveal don't change what's lit. */
-export type EmphasisInput = Pick<ExploreState, 'peek' | 'view' | 'query' | 'mode' | 'selected' | 'hiddenTypes'>;
+type EmphasisInput = Pick<ExploreState, 'peek' | 'view' | 'query' | 'mode' | 'selected' | 'hiddenTypes'>;
 
 export function emphasis(draft: DiagramDraft, graph: Graph, s: EmphasisInput): Emphasis {
   if (s.peek) return peekAt(draft, s.peek);

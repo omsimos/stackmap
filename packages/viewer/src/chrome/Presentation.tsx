@@ -5,9 +5,9 @@ import { PlayButton, SpeedButton } from './PlayButton';
 import { IconButton, PANEL_CLASS, PANEL_STYLE } from './ui';
 
 /** Presentation steps: Overview, then each authored view. */
-export function useSteps() {
+function useSteps() {
   const { draft, state, dispatch } = useExplore();
-  const steps = [{ id: null as string | null, label: 'Overview', caption: draft.subtitle }, ...(draft.views ?? []).map((v) => ({ id: v.id as string | null, label: v.label, caption: v.caption }))];
+  const steps: { id: string | null; label: string; caption?: string }[] = [{ id: null, label: 'Overview', caption: draft.subtitle }, ...(draft.views ?? [])];
   const at = Math.max(0, steps.findIndex((s) => s.id === state.view));
   const go = (i: number) => dispatch({ type: 'view', id: steps[Math.min(steps.length - 1, Math.max(0, i))]!.id });
   return { steps, at, go };
