@@ -139,10 +139,13 @@ export const pressEscape = () => {
     lensOpen = false;
     s = explore(s, { type: 'search', query: null });
     if (focus === 'searchBox') focus = 'toolbar';
-  } else if (focus === 'card' || focus === 'stage') s = explore(s, { type: 'clear' });
-  else if (toolbarMounted() && (focus === 'page' || isRouting(s.mode))) s = explore(s, { type: 'clear' });
+  } else {
+    if (focus === 'inspector' && s.selected !== null) focus = 'card';
+    s = explore(s, { type: 'clear' });
+  }
 };
 
+const selectionCleared = () => s.selected === null;
 const routeEnded = () => !isRouting(s.mode);
 const presentationEnded = () => !v.presenting;
 
@@ -150,6 +153,8 @@ const presentationEnded = () => !v.presenting;
 export const escapeEndsAPresentation = () => leaving;
 /** @leadsTo popoversClosed */
 export const escapeClosesPopovers = () => leaving;
+/** @leadsTo selectionCleared */
+export const escapeClearsTheSelection = () => leaving;
 /** @leadsTo routeEnded */
 export const escapeEndsARoute = () => leaving;
 

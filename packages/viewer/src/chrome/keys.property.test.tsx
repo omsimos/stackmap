@@ -100,6 +100,27 @@ describe('Escape', () => {
         expect(popover).not.toBeInTheDocument();
         expect(card).toHaveAttribute('aria-pressed', 'true');
         expect(document.activeElement).toBe(inToolbar ? button : before);
+        if (inToolbar) fireEvent.keyDown(button, { key: 'Escape', repeat: true });
+        expect(card).toHaveAttribute('aria-pressed', 'true');
+      }),
+      { numRuns: 80 },
+    ));
+});
+
+describe('Escape with nothing open', () => {
+  it('clears the selection from any control, and puts focus on the card when the inspector had it', () =>
+    fc.assert(
+      fc.property(fc.nat(5), fc.nat(), fc.boolean(), (nth, place, embedded) => {
+        open(embedded);
+        const card = document.querySelectorAll<HTMLElement>('.sm-card')[nth]!;
+        fireEvent.click(card);
+        focusOn(place);
+        fc.pre(!embedded || document.activeElement !== document.body);
+        const before = document.activeElement;
+        const inInspector = screen.getByRole('complementary', { name: 'Inspector' }).contains(before);
+        press('Escape');
+        expect(card).toHaveAttribute('aria-pressed', 'false');
+        expect(document.activeElement).toBe(inInspector ? card : before);
       }),
       { numRuns: 80 },
     ));

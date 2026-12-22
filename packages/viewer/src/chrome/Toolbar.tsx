@@ -45,8 +45,6 @@ export function Toolbar({
   const inScope = useInScope();
   const [lensOpen, setLensOpen] = useState(false);
   const routing = isRouting(state.mode);
-  const routingRef = useRef(false);
-  routingRef.current = routing;
   const root = useRef<HTMLDivElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const lensButton = useRef<HTMLButtonElement>(null);
@@ -74,14 +72,13 @@ export function Toolbar({
   useEffect(() => closePopovers, [closePopovers]);
   const picking = state.mode.kind === 'pickStart' || state.mode.kind === 'pickEnd' ? state.mode : null;
 
-  // Escape from the page body clears the selection (cards, the stage and an open popover handle their own and stop it);
-  // while a route is picked or shown it ends the route from any control too.
+  // Escape clears the selection or ends the route from any control; cards, the stage, the inspector and an open popover
+  // handle their own.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!inScope(e)) return;
-      const onPage = e.target === document.body || e.target === document.documentElement;
-      if (e.key === 'Escape' && !e.defaultPrevented && !typing(e.target) && (onPage || routingRef.current)) {
-        dispatch({ type: 'clear' });
+      if (e.key === 'Escape') {
+        if (!e.defaultPrevented && !e.repeat && !typing(e.target)) dispatch({ type: 'clear' });
         return;
       }
       if (!isShortcut(e)) return;

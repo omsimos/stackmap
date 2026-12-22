@@ -1,5 +1,5 @@
 import { ArrowDownLeft, ArrowUpRight, Copy, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { countByType, TYPE_LABELS, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence } from '@stackmap/core';
 import { focusCard } from '../canvas/SceneLayers';
 import { routeBetween } from '../explore/graph';
@@ -8,6 +8,7 @@ import { isRouting, routeOf } from '../explore/state';
 import { useViewerRoot } from '../explore/scope';
 import { useInFlight } from '../motion/inFlight';
 import { swapIn } from '../motion/motion';
+import { isShortcut } from './Toolbar';
 import { IconButton, PANEL_STYLE } from './ui';
 
 const eyebrow = 'text-[12.5px] font-medium text-fg-muted';
@@ -167,9 +168,8 @@ function Connections({ node }: { node: DiagramNode }) {
   );
 }
 
-function NodeDetail({ node, toggle }: { node: DiagramNode; toggle: ReactNode }) {
-  const { draft, dispatch } = useExplore();
-  const root = useViewerRoot();
+function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () => void; toggle: ReactNode }) {
+  const { draft } = useExplore();
   const { card } = node;
   const lane = node.lane ? draft.lanes?.find((l) => l.id === node.lane)?.label : undefined;
   const H = useHeading(0);
@@ -182,13 +182,7 @@ function NodeDetail({ node, toggle }: { node: DiagramNode; toggle: ReactNode }) 
           {TYPE_LABELS[node.type]}
         </div>
         <div className="flex">
-          <IconButton
-            label="Clear selection (Esc)"
-            onClick={() => {
-              dispatch({ type: 'clear' });
-              focusCard(node.id, root()); // back where the keyboard user came from
-            }}
-          >
+          <IconButton label="Clear selection (Esc)" onClick={onClear}>
             <X size={16} strokeWidth={1.75} />
           </IconButton>
           {toggle}
@@ -354,7 +348,8 @@ export function Inspector({
   headingLevel?: 2 | 3;
   extra?: ReactNode;
 }) {
-  const { draft, state } = useExplore();
+  const { draft, state, dispatch } = useExplore();
+  const root = useViewerRoot();
   const selected = state.selected ? draft.nodes.find((n) => n.id === state.selected) : undefined;
   // The toggle re-renders as its counterpart; keep keyboard focus on it across the switch.
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -381,6 +376,16 @@ export function Inspector({
       {collapsed ? <PanelRightOpen size={17} strokeWidth={1.75} /> : <PanelRightClose size={17} strokeWidth={1.75} />}
     </IconButton>
   );
+  // What had focus in here goes with the selection: back to the card, where the keyboard user came from.
+  const clear = () => {
+    dispatch({ type: 'clear' });
+    focusCard(selected!.id, root());
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !selected || !isShortcut(e.nativeEvent)) return;
+    e.preventDefault();
+    clear();
+  };
   const Title = `h${headingLevel}` as const;
   const narrow = placement === 'auto';
   if (collapsed && toggle) {
@@ -390,7 +395,7 @@ export function Inspector({
     const route = routeOf(state.mode);
     const showing = route ? `${name(route.from)} → ${name(route.to)}` : selected?.card.title;
     return (
-      <aside aria-label="Inspector" className={`shrink-0 self-start rounded-2xl bg-panel p-1.5 ${narrow ? NARROW_COLLAPSED : ''}`} style={PANEL_STYLE}>
+      <aside aria-label="Inspector" onKeyDown={onKeyDown} className={`shrink-0 self-start rounded-2xl bg-panel p-1.5 ${narrow ? NARROW_COLLAPSED : ''}`} style={PANEL_STYLE}>
         {showing ? (
           <button
             ref={toggleRef}
@@ -412,12 +417,12 @@ export function Inspector({
   }
   return (
     <Level.Provider value={headingLevel}>
-    <aside aria-label="Inspector" className={`relative shrink-0 overflow-y-auto rounded-[20px] bg-panel p-5 ${narrow ? `w-[300px] ${NARROW_OPEN}` : ''}`} style={PANEL_STYLE}>
+    <aside aria-label="Inspector" onKeyDown={onKeyDown} className={`relative shrink-0 overflow-y-auto rounded-[20px] bg-panel p-5 ${narrow ? `w-[300px] ${NARROW_OPEN}` : ''}`} style={PANEL_STYLE}>
       <div ref={body}>
       {isRouting(state.mode) ? (
         <RouteDetail toggle={toggle} />
       ) : selected ? (
-        <NodeDetail node={selected} toggle={toggle} />
+        <NodeDetail node={selected} onClear={clear} toggle={toggle} />
       ) : (
         <>
           <div className="flex items-center justify-between">
