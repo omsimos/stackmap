@@ -268,7 +268,7 @@ describe('a video', () => {
         expect(width <= VIDEO.maxWidth && height <= VIDEO.maxHeight && width % 2 === 0 && height % 2 === 0).toBe(true);
         expect(end).toMatchObject({ state: 'inactive', tracks: 0, listeners: 0 });
       }),
-      { numRuns: 40 },
+      { numRuns: 100 },
     ));
 
   it('records whole loops, long enough to watch at any speed', () =>

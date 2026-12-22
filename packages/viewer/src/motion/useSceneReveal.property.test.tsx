@@ -73,7 +73,7 @@ const runs = { numRuns: 30 };
 describe('the intro', () => {
   it('brings in every part of the diagram, each once, within the same time however big it is', () =>
     fc.assert(
-      fc.property(laidOut(), fc.boolean(), (d, strict) => {
+      fc.property(fc.oneof(laidOut(), laidOut(['sequence'])), fc.boolean(), (d, strict) => {
         started = [];
         const canvas = <Canvas diagram={d} />;
         const { container, unmount } = render(strict ? <StrictMode>{canvas}</StrictMode> : canvas);

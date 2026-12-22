@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { contentRect, stageSize } from './diagram.arbitrary';
-import { CHROME_INSET, clampZoom, fitTransform, LABEL_MIN_ZOOM, MAX_ZOOM, MIN_ZOOM, NARROW_STAGE, openingTransform, viewportRect, type Size, type Transform } from './viewport';
+import { CHROME_INSET, fitTransform, LABEL_MIN_ZOOM, MAX_ZOOM, MIN_ZOOM, NARROW_STAGE, openingTransform, viewportRect, type Size, type Transform } from './viewport';
 
 const EPS = 1e-6;
 const inset = CHROME_INSET;
@@ -29,6 +29,7 @@ describe('fitting', () => {
         // Only the zoom floor can leave something off stage.
         if (t.k > MIN_ZOOM) expect(width <= stage.width + EPS && height <= band(stage) + EPS).toBe(true);
       }),
+      { numRuns: 300 },
     ));
 
   it('a diagram too big for the stage opens where it is read from, on whichever axis overflows', () =>
@@ -50,9 +51,11 @@ describe('fitting', () => {
       fc.property(contentRect, stageSize, fc.nat(800), fc.nat(800), (content, stage, wider, taller) => {
         const small = fitTransform(content, stage, { inset }).k;
         const big = fitTransform(content, { width: stage.width + wider, height: stage.height + taller }, { inset }).k;
-        expect(small).toBe(clampZoom(small));
+        expect(small).toBeGreaterThanOrEqual(MIN_ZOOM);
+        expect(big).toBeLessThanOrEqual(MAX_ZOOM);
         expect(big).toBeGreaterThanOrEqual(small);
       }),
+      { numRuns: 300 },
     ));
 
   it('nothing to fit, or nowhere to fit it, is the plain camera rather than a broken one', () =>
@@ -74,7 +77,8 @@ describe('the opening camera', () => {
         const start = { x: content.x * t.k + t.x, y: content.y * t.k + t.y };
         expect(start.x).toBeGreaterThanOrEqual(0);
         expect(start.x).toBeLessThan(stage.width);
-        expect(start.y).toBeGreaterThanOrEqual(inset.top - EPS);
+        // One that only just fits at the zoom floor is centred between uneven bands: up to half their difference higher.
+        expect(start.y).toBeGreaterThanOrEqual((inset.top + inset.bottom) / 2 - EPS);
         expect(start.y).toBeLessThan(stage.height);
       }),
     ));

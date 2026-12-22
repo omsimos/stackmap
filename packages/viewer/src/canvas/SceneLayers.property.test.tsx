@@ -34,5 +34,5 @@ it('clicking anywhere on a card selects it, except on its link, which only opens
       expect(behind).not.toHaveBeenCalled();
       unmount();
     }),
-    { numRuns: 60 },
+    { numRuns: 120 },
   ));

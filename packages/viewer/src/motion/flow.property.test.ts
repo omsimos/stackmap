@@ -21,15 +21,15 @@ const offLine = (p: Point, line: Point[]) =>
 const fraction = fc.integer({ min: 0, max: 100_000 }).map((n) => n / 100_000);
 
 const stub: Point[] = [{ x: 0, y: 0 }];
-const edges = (n: number, maxLength = 12): fc.Arbitrary<FlowEdge[]> =>
+const edges = (n: number, maxLength = 12, minLength = 0): fc.Arbitrary<FlowEdge[]> =>
   fc
-    .array(fc.record({ from: int(0, n - 1), to: int(0, n - 1), kind: fc.constantFrom('sync' as const, 'async' as const, 'return' as const), path: fc.oneof({ weight: 8, arbitrary: orthogonalRoute }, { weight: 1, arbitrary: fc.constant(stub) }) }), { maxLength })
+    .array(fc.record({ from: int(0, n - 1), to: int(0, n - 1), kind: fc.constantFrom('sync' as const, 'async' as const, 'return' as const), path: fc.oneof({ weight: 8, arbitrary: orthogonalRoute }, { weight: 1, arbitrary: fc.constant(stub) }) }), { minLength, maxLength })
     .map((list) => list.map((e, i) => ({ id: `e${i}`, from: `n${e.from}`, to: `n${e.to}`, kind: e.kind, tint: 'service', path: e.path, glow: null })));
 
 const NODES = 12;
 const nodeIds = Array.from({ length: NODES }, (_, i) => `n${i}`);
 /** Enough hops, one after another, to run past any span. */
-const longChain = edges(NODES, 24).map((list) => list.map((e, i) => ({ ...e, from: `n${i % NODES}`, to: `n${(i + 1) % NODES}` })));
+const longChain = edges(NODES, 24, NODES).map((list) => list.map((e, i) => ({ ...e, from: `n${i % NODES}`, to: `n${(i + 1) % NODES}` })));
 const focused = fc.oneof(edges(5), longChain);
 
 const wave = edges(5).chain((list) => fc.array(int(-500, 3000), { minLength: list.length, maxLength: list.length }).map((at) => waveFlow(list.map((e, i) => ({ ...e, at: at[i]! })))));

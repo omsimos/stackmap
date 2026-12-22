@@ -57,6 +57,7 @@ describe('the scene', () => {
         ];
         for (const box of boxes) expect(holds(s.content, box)).toBe(true);
       }),
+      { numRuns: 300 },
     ));
 
   it('there is a dot, in the card’s own colour, exactly where an edge meets a card; a sequence has none', () =>
@@ -78,6 +79,7 @@ describe('the scene', () => {
           expect(c.final).toBe(['success', 'failure'].includes(c.node.type) && !leaves);
         }
       }),
+      { numRuns: 300 },
     ));
 
   it('a label the layout did not place sits on its own line', () =>

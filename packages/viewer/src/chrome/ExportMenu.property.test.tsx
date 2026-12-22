@@ -48,7 +48,7 @@ const visit = fc
     fc.oneof(fc.constantFrom<Step[]>([], [{ do: 'outside' }], [{ do: 'tabAway' }]), fc.tuple(choose, fc.constantFrom<Step>({ do: 'finish' }, { do: 'fail' }))),
   )
   .map(([open, keys, leave]): Step[] => [open, ...keys, ...leave]);
-const steps = fc.array(fc.oneof({ weight: 3, arbitrary: visit }, { weight: 2, arbitrary: fc.oneof(plain, menuKey, choose).map((s): Step[] => [s]) }), { maxLength: 7 }).map((list) => list.flat());
+const steps = fc.array(fc.oneof({ weight: 3, arbitrary: visit }, { weight: 2, arbitrary: fc.oneof(plain, menuKey, choose).map((s): Step[] => [s]) }), { minLength: 2, maxLength: 7 }).map((list) => list.flat());
 
 it('the menu, the busy button and a failure’s message are never on screen together, and each export says how it ended', () =>
   fc.assert(

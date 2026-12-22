@@ -65,7 +65,7 @@ describe('the minimap', () => {
       p.map((at) => ({ type: 'pointerCancel' as const, at })),
     );
     return fc.assert(
-      fc.property(laidOut(), camera, stageSize, fc.array(gesture, { maxLength: 12 }), (d, transform, stage, gestures) => {
+      fc.property(laidOut(), camera, stageSize, fc.array(gesture, { minLength: 4, maxLength: 12 }), (d, transform, stage, gestures) => {
         const centerOn = vi.fn();
         const { container, unmount } = render(radar(toScene(d), { transform, stage, centerOn }));
         const svg = container.querySelector('.sm-minimap')!;
