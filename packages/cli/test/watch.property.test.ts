@@ -55,6 +55,14 @@ const freshHost = () => {
 const DEBOUNCE = 100;
 const PATH = '/d/d.json';
 
+const contentOf = (read: () => string) => {
+  try {
+    return read();
+  } catch {
+    return 'gone';
+  }
+};
+
 type Step = { save: Content; heard: boolean } | 'notify' | 'poll' | 'debounced' | 'finish' | 'fail' | 'close' | 'neighbour saves';
 const save = fc.record({ save: fc.constantFrom<Content>('a', 'b', 'gone'), heard: fc.boolean() });
 const step: fc.Arbitrary<Step> = fc.oneof(
@@ -72,8 +80,8 @@ async function begin() {
   freshHost();
   let settle: { resolve: () => void; reject: (e: Error) => void } | null = null;
   const real = { shown: null as string | null, builds: 0, concurrent: 0, errors: [] as string[] };
-  const rebuild = () => {
-    const read = host.content;
+  const rebuild = (given: () => string) => {
+    const read = contentOf(given);
     real.builds++;
     expect(++real.concurrent).toBe(1);
     return new Promise<void>((resolve, reject) => {
@@ -147,8 +155,8 @@ it('ends on the last save; close settles only once nothing is building, and noth
       let next = 0;
       const watch = watchFile(
         PATH,
-        async () => {
-          const read = host.content;
+        async (given) => {
+          const read = contentOf(given);
           building++;
           await new Promise((r) => setTimeout(r, saves[next++ % saves.length]?.build ?? 0));
           building--;
@@ -179,6 +187,38 @@ it('ends on the last save; close settles only once nothing is building, and noth
       expect(vi.getTimerCount()).toBe(0);
     }),
     { numRuns: 200 },
+  );
+});
+
+it('gives each build what it compared, so the last one shows what is on disk whenever another program writes', async () => {
+  const contents = fc.constantFrom('a', 'b', '', 'gone');
+  await fc.assert(
+    fc.asyncProperty(fc.array(fc.record({ save: contents, during: fc.option(contents), after: contents }), { minLength: 1, maxLength: 5 }), async (saves) => {
+      freshHost();
+      let shown = '';
+      let next: { during: string | null; after: string } | undefined;
+      const watch = watchFile(
+        PATH,
+        async (read) => {
+          if (next && next.during !== null) host.content = next.during;
+          shown = contentOf(read);
+          if (next) host.content = next.after;
+          next = undefined;
+        },
+        () => {},
+      );
+      await watch.ready;
+      for (const s of saves) {
+        host.content = s.save;
+        next = s;
+        host.notify?.('change', 'd.json');
+        await vi.runAllTimersAsync();
+        host.notify?.('change', 'd.json');
+        await vi.runAllTimersAsync();
+        expect(shown).toBe(host.content);
+      }
+      await watch.close();
+    }),
   );
 });
 

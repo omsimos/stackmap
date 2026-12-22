@@ -17,8 +17,9 @@ export interface CommandResult {
   stderr: string;
 }
 
-export function validateFile(path: string): ValidationResult {
-  const text = readText(path);
+export const validateFile = (path: string): ValidationResult => validateText(readText(path));
+
+export function validateText(text: string): ValidationResult {
   let input: unknown;
   try {
     input = JSON.parse(text);
@@ -78,11 +79,11 @@ export function announceLayout(draft: DiagramDraft, progress?: (line: string) =>
 
 /** Validate, lay out and embed: the HTML is present exactly when the diagram has no errors. */
 export async function buildHtml(
-  path: string,
+  text: string,
   template: string,
   progress?: (line: string) => void,
 ): Promise<ValidationResult & { html?: string }> {
-  const result = validateFile(path);
+  const result = validateText(text);
   if (!result.ok || !result.diagram) return result;
   announceLayout(result.diagram, progress);
   return { ...result, html: embedDiagram(template, await layoutDiagram(result.diagram)) };
@@ -109,7 +110,7 @@ export async function deliverCommand(
   try {
     const target = out ?? path.slice(0, path.length - extname(path).length) + '.html';
     if (landing(target) === landing(path)) throw new CliError(`refusing to overwrite the input ${path}; pass -o <out.html>`);
-    const { html, diagnostics } = await buildHtml(path, template, progress);
+    const { html, diagnostics } = await buildHtml(readText(path), template, progress);
     // Diagnostics go to stderr so stdout carries only the receipt.
     if (html === undefined) return { code: 1, stdout: '', stderr: validationReport(diagnostics) };
     writeAtomic(target, html);

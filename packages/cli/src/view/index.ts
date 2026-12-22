@@ -1,7 +1,7 @@
 import { runApp, type Frame, type Key } from 'tui';
 import { isLaneKind, type DiagramDraft } from '@stackmap/core';
 import { layoutCells } from '@stackmap/layout';
-import { announceLayout, validateFile, type CommandResult } from '../commands';
+import { announceLayout, validateText, type CommandResult } from '../commands';
 import { formatDiagnostic } from '../format';
 import { undrawnKind } from '../view-gate';
 import { watchFile } from '../watch';
@@ -38,11 +38,11 @@ function layoutOf(draft: DiagramDraft | null, progress?: (line: string) => void)
   return layoutCells(draft, tuiMetrics);
 }
 
-/** Reads the file again and shows it: null when it did, else the one line the footer shows instead. */
-async function reload(file: string, app: ViewApp): Promise<string | null> {
+/** Shows the file as it is now: null when it did, else the one line the footer shows instead. */
+async function reload(read: () => string, app: ViewApp): Promise<string | null> {
   let result;
   try {
-    result = validateFile(file);
+    result = validateText(read());
   } catch (e) {
     return (e as Error).message;
   }
@@ -70,7 +70,7 @@ export async function viewCommand(file: string, draft: DiagramDraft | null, opti
     run?.redraw();
   };
   // Started before the app takes the terminal, so a directory it can't watch fails on the normal screen.
-  const watcher = options.watch ? watchFile(file, async () => status(await reload(file, app)), (e) => status(e.message)) : undefined;
+  const watcher = options.watch ? watchFile(file, async (read) => status(await reload(read, app)), (e) => status(e.message)) : undefined;
   if (first) app.show(first);
   try {
     run = runner({ view: app.view, keys: app.keys, mouse: true });

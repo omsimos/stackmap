@@ -97,9 +97,9 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
     }
   };
 
-  const rebuild = async () => {
+  const rebuild = async (read: () => string) => {
     try {
-      const result = await buildHtml(path, template, log);
+      const result = await buildHtml(read(), template, log);
       publish({ ok: result.ok, diagnostics: result.diagnostics }, result.html);
     } catch (e) {
       const unreadable = e instanceof CliError;

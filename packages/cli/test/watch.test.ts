@@ -119,7 +119,17 @@ it('notices a save however the path names the file, and however it is saved', as
       plant(join(folder, 'docs'), 'one');
       const path = names[name]!(folder);
       let last = '';
-      const watched = watchFile(path, async () => void (last = existsSync(path) ? readFileSync(path, 'utf8') : 'gone'), () => {});
+      const watched = watchFile(
+        path,
+        async (read) => {
+          try {
+            last = read();
+          } catch {
+            last = 'gone';
+          }
+        },
+        () => {},
+      );
       await watched.ready;
       await pause(100);
       for (const content of ['two', 'three']) {

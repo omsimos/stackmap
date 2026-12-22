@@ -10,13 +10,12 @@ let event = false;
 let debounce = false;
 let queued = false;
 let phase: Phase = 'off';
-/** what `source` fingerprints: '' for a file it couldn't read, which is also how it starts */
+/** what the last build was given, and later files are compared with */
 let source: Content = 'gone';
 let shown: Content | null = null;
 let builds = 0;
 let closed = false;
 
-// `run`: the fingerprint and the build's own read happen in one turn.
 const build = () => {
   source = disk;
   phase = 'building';

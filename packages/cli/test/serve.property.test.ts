@@ -14,7 +14,8 @@ import { isLocalHost, serve, type ServeHandle } from '../src/serve';
 vi.mock('../src/commands', () => ({ buildHtml: vi.fn() }));
 const watched = vi.hoisted(() => ({ rebuild: async () => {}, onError: (_: Error) => {}, stopped: Promise.resolve() }));
 vi.mock('../src/watch', () => ({
-  watchFile: (_path: string, rebuild: () => Promise<void>, onError: (e: Error) => void) => {
+  watchFile: (_path: string, build: (read: () => string) => Promise<void>, onError: (e: Error) => void) => {
+    const rebuild = () => build(() => '');
     Object.assign(watched, { rebuild, onError });
     return { ready: rebuild(), close: () => watched.stopped };
   },

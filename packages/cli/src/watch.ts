@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
-import { readFileSync, watch } from 'node:fs';
+import { watch } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { CliError, reason } from './io';
+import { CliError, readText, reason } from './io';
 
 const DEBOUNCE_MS = 100;
 const POLL_MS = 500;
@@ -14,23 +13,29 @@ export interface FileWatch {
 }
 
 /**
- * Runs `rebuild` once now, then after each save that changes the file's bytes: 100 ms debounce, the directory watched
- * (editors save by rename), at most one rebuild queued behind the running one.
+ * Runs `rebuild` once now, then after each save that changes the file's text: 100 ms debounce, the directory watched
+ * (editors save by rename), at most one rebuild queued behind the running one. `read` gives the text to build, or throws
+ * why there is none.
  * Throws CliError when the directory can't be watched.
  */
-export function watchFile(path: string, rebuild: () => Promise<void>, onError: (e: Error) => void): FileWatch {
-  // What the last build read: the watcher also reports saves that change nothing, and a write from just before it started.
-  let source = '';
-  const fingerprint = () => {
+export function watchFile(path: string, rebuild: (read: () => string) => Promise<void>, onError: (e: Error) => void): FileWatch {
+  /** The file as it is now. A build gets the one it was compared with: a second read could find other text. */
+  const look = () => {
     try {
-      return createHash('sha256').update(readFileSync(path)).digest('hex');
-    } catch {
-      return '';
+      const text = readText(path);
+      return { text, read: () => text };
+    } catch (e) {
+      const read = () => {
+        throw e;
+      };
+      return { text: null, read };
     }
   };
-  const run = async () => {
-    source = fingerprint();
-    await rebuild();
+  // The watcher also reports saves that change nothing, and a write from just before it started.
+  let built: string | null = null;
+  const run = async ({ text, read }: ReturnType<typeof look>) => {
+    built = text;
+    await rebuild(read);
   };
 
   // One rebuild waits behind the running one however many saves arrive: only the latest content matters.
@@ -42,7 +47,8 @@ export function watchFile(path: string, rebuild: () => Promise<void>, onError: (
     running = running
       .then(() => {
         queued = false;
-        if (fingerprint() !== source) return run();
+        const now = look();
+        if (now.text !== built) return run(now);
       })
       .catch((e: unknown) => onError(new Error(`rebuild failed: ${(e as Error).message}`)));
   };
@@ -67,10 +73,10 @@ export function watchFile(path: string, rebuild: () => Promise<void>, onError: (
   // The directory's watcher misses a save through a link, in a directory that took its place, or, where the disk ignores
   // case, to a name in another case than `path`.
   const poll = setInterval(() => {
-    if (fingerprint() !== source) changed();
+    if (look().text !== built) changed();
   }, POLL_MS);
 
-  running = run().catch((e: unknown) => onError(new Error(`rebuild failed: ${(e as Error).message}`)));
+  running = run(look()).catch((e: unknown) => onError(new Error(`rebuild failed: ${(e as Error).message}`)));
   return {
     ready: running,
     close: () => {
