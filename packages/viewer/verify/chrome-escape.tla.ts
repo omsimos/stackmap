@@ -18,18 +18,22 @@ let focus: Focus = 'page';
 /** From here on the user only presses Escape. */
 let leaving = false;
 
-const toolbarMounted = () => !v.presenting && !v.toolbarHidden;
+/** Folded, it is one button that keeps the toolbar's keys and its search box. */
+const toolbarMounted = () => !v.presenting;
+const buttonsMounted = () => toolbarMounted() && !v.toolbarHidden;
 const inspectorMounted = () => !v.presenting && !v.focused;
 const lensShown = () => toolbarMounted() && lensOpen && s.query === null;
 
 /** React unmounts what the new shell state hides; focus inside it falls to the body. */
 const settle = (next: Shell) => {
+  const folds = next.toolbarHidden !== v.toolbarHidden;
   v = next;
-  if (!toolbarMounted()) {
+  if (!toolbarMounted() || (folds && v.toolbarHidden)) {
     lensOpen = false;
     s = explore(s, { type: 'search', query: null });
+    if (focus === 'searchBox') focus = 'page';
   }
-  if ((focus === 'toolbar' || focus === 'searchBox') && !toolbarMounted()) focus = 'page';
+  if (focus === 'toolbar' && (folds || !toolbarMounted())) focus = 'page';
   if (focus === 'inspector' && !inspectorMounted()) focus = 'page';
 };
 /** Toolbar's pointerdown listener, alive only while it has a popover open. */
@@ -57,14 +61,14 @@ export const clickInspector = () => {
   focus = 'inspector';
 };
 export const clickSearch = () => {
-  if (leaving || !toolbarMounted()) return;
+  if (leaving || !buttonsMounted()) return;
   const opening = s.query === null;
   s = explore(s, { type: 'search', query: opening ? '' : null });
   if (opening) lensOpen = false;
   focus = opening ? 'searchBox' : 'toolbar';
 };
 export const clickLens = () => {
-  if (leaving || !toolbarMounted()) return;
+  if (leaving || !buttonsMounted()) return;
   lensOpen = !lensShown();
   s = explore(s, { type: 'search', query: null });
   focus = 'toolbar';
@@ -75,17 +79,17 @@ export const clickPopoverPadding = () => {
   focus = 'page';
 };
 export const clickRoute = () => {
-  if (leaving || !toolbarMounted()) return;
+  if (leaving || !buttonsMounted()) return;
   focus = 'toolbar';
   s = explore(s, { type: 'toggleRoute' });
 };
 export const clickPresent = () => {
-  if (leaving || !toolbarMounted()) return;
+  if (leaving || !buttonsMounted()) return;
   settle(shell(v, { type: 'present', on: true }));
 };
-export const clickHide = () => {
+export const clickHideOrShow = () => {
   if (leaving || !toolbarMounted()) return;
-  settle(shell(v, { type: 'toolbar', hidden: true }));
+  settle(shell(v, { type: 'toolbar', hidden: !v.toolbarHidden }));
 };
 export const tabTo = (to: 'card' | 'stage' | 'toolbar' | 'inspector') => {
   if (leaving || (to === 'toolbar' && !toolbarMounted()) || (to === 'inspector' && !inspectorMounted())) return;
@@ -139,13 +143,13 @@ export const pressEscape = () => {
   else if (toolbarMounted() && (focus === 'page' || isRouting(s.mode))) s = explore(s, { type: 'clear' });
 };
 
-const routeEndedOrToolbarFolded = () => !isRouting(s.mode) || v.toolbarHidden;
+const routeEnded = () => !isRouting(s.mode);
 const presentationEnded = () => !v.presenting;
 
 /** @leadsTo presentationEnded */
 export const escapeEndsAPresentation = () => leaving;
-/** @leadsTo routeEndedOrToolbarFolded */
-export const escapeEndsARouteWhileTheToolbarIsUnfolded = () => leaving;
+/** @leadsTo routeEnded */
+export const escapeEndsARoute = () => leaving;
 
 export const aSearchDimsOnlyWithItsBoxOnScreen = () => s.query === null || toolbarMounted();
 

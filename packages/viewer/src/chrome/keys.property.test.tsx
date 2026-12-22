@@ -26,6 +26,27 @@ const focusOn = (n: number) => {
 };
 const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
 const searchBox = () => screen.queryByRole('combobox', { name: 'Search nodes' });
+const picking = () => screen.queryByText('Pick where the route starts');
+
+describe('R, / and Escape', () => {
+  it('work from any control, with the toolbar on screen or folded away', () =>
+    fc.assert(
+      fc.property(fc.subarray(['z', 'h']), fc.tuple(fc.nat(), fc.nat(), fc.nat()), (first, at) => {
+        open();
+        first.forEach(press);
+        focusOn(at[0]);
+        press('r');
+        expect(picking()).toBeInTheDocument();
+        focusOn(at[1]);
+        press('Escape');
+        expect(picking()).toBeNull();
+        focusOn(at[2]);
+        press('/');
+        expect(searchBox()).toHaveFocus();
+      }),
+      runs,
+    ));
+});
 
 describe('a search', () => {
   const step = fc.oneof(

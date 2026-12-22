@@ -1,4 +1,3 @@
-import { Eye } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { KIND_LABELS, type LaidOutDiagram } from '@stackmap/core';
 import { CanvasPanel } from '../canvas/CanvasPanel';
@@ -11,7 +10,6 @@ import { Inspector } from './Inspector';
 import { PresentBar } from './Presentation';
 import { shell as shellReducer, SHELL } from './shell';
 import { isShortcut, Toolbar } from './Toolbar';
-import { IconButton, PANEL_CLASS, PANEL_STYLE } from './ui';
 import { ViewTabs } from './ViewTabs';
 
 /** Below this width the inspector starts collapsed (Q27). */
@@ -163,22 +161,15 @@ export function ViewerShell({
           >
             <DiagramCanvas diagram={diagram} chrome={!presenting} stage={`${focused ? 'focus' : ''}${fullscreen ? ' fullscreen' : ''}`}>
               <CanvasPanel position="top-left" className="flex max-w-[calc(100%-30px)]">
-                {toolbarHidden ? (
-                  <div className={`${PANEL_CLASS} p-1.5`} style={PANEL_STYLE}>
-                    <IconButton label="Show the toolbar (H)" onClick={() => dispatchShell({ type: 'toolbar', hidden: false })}>
-                      <Eye size={17} strokeWidth={1.75} />
-                    </IconButton>
-                  </div>
-                ) : (
-                  <Toolbar
-                    theme={theme}
-                    onToggleTheme={onToggleTheme}
-                    onPresent={() => present(true)}
-                    focused={focused}
-                    onFocus={() => dispatchShell({ type: 'focus', on: !focused })}
-                    onHide={() => dispatchShell({ type: 'toolbar', hidden: true })}
-                  />
-                )}
+                <Toolbar
+                  theme={theme}
+                  onToggleTheme={onToggleTheme}
+                  onPresent={() => present(true)}
+                  focused={focused}
+                  onFocus={() => dispatchShell({ type: 'focus', on: !focused })}
+                  hidden={toolbarHidden}
+                  onHide={() => dispatchShell({ type: 'toolbar', hidden: !toolbarHidden })}
+                />
               </CanvasPanel>
             </DiagramCanvas>
             {presenting && <PresentBar onExit={() => present(false)} />}

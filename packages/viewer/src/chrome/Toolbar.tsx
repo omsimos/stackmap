@@ -1,4 +1,4 @@
-import { EyeOff, Filter, Focus, Moon, Presentation, Route, Search, Sun, Waypoints } from 'lucide-react';
+import { Eye, EyeOff, Filter, Focus, Moon, Presentation, Route, Search, Sun, Waypoints } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useExplore } from '../explore/ExploreContext';
 import { isRouting } from '../explore/state';
@@ -21,6 +21,7 @@ export function Toolbar({
   onPresent,
   focused = false,
   onFocus,
+  hidden = false,
   onHide,
   exports = true,
   trace = true,
@@ -31,7 +32,9 @@ export function Toolbar({
   /** focus mode (Z): the canvas alone */
   focused?: boolean;
   onFocus?: () => void;
-  /** a button that hides the toolbar (H) */
+  /** folded to one button; the keys, the route hint and search keep working */
+  hidden?: boolean;
+  /** a button that hides the toolbar (H), and the one that brings it back */
   onHide?: () => void;
   /** the export menu; a page that embeds the viewer has no file of its own to export */
   exports?: boolean;
@@ -71,7 +74,10 @@ export function Toolbar({
     setLensOpen(false);
     dispatch({ type: 'search', query: null });
   }, [dispatch]);
-  // A search lives in the explorer, so without this it would go on dimming cards after the toolbar has gone.
+  // A search lives in the explorer, so without this it would go on dimming cards after its box has gone.
+  useEffect(() => {
+    if (hidden) closePopovers();
+  }, [hidden, closePopovers]);
   useEffect(() => closePopovers, [closePopovers]);
   const picking = state.mode.kind === 'pickStart' || state.mode.kind === 'pickEnd' ? state.mode : null;
 
@@ -121,69 +127,77 @@ export function Toolbar({
         closeLens();
       }}
     >
-      <IconButton
-        ref={searchButton}
-        label="Search nodes (/)"
-        pressed={searchOpen}
-        expanded={searchOpen}
-        onClick={(e) => {
-          setSearchByKey(e.detail === 0);
-          dispatch({ type: 'search', query: searchOpen ? null : '' });
-        }}
-      >
-        <Search size={17} strokeWidth={1.75} />
-      </IconButton>
-      <IconButton
-        ref={lensButton}
-        label="Filter by type"
-        pressed={lensShown || state.hiddenTypes.size > 0}
-        expanded={lensShown}
-        onClick={(e) => {
-          dispatch({ type: 'search', query: null });
-          setLensByKey(e.detail === 0);
-          setLensOpen(!lensShown);
-        }}
-      >
-        <Filter size={17} strokeWidth={1.75} />
-      </IconButton>
-      {trace && (
-        <IconButton
-          label="Trace upstream and downstream of the selection"
-          pressed={state.mode.kind === 'trace'}
-          disabled={routing}
-          onClick={() => dispatch({ type: 'toggleTrace' })}
-        >
-          <Route size={17} strokeWidth={1.75} />
+      {hidden ? (
+        <IconButton ref={searchButton} label="Show the toolbar (H)" onClick={onHide}>
+          <Eye size={17} strokeWidth={1.75} />
         </IconButton>
-      )}
-      <IconButton label="Route between two nodes (R)" pressed={routing} onClick={() => dispatch({ type: 'toggleRoute' })}>
-        <Waypoints size={17} strokeWidth={1.75} />
-      </IconButton>
-      <PlayButton />
-      <SpeedButton />
-      <ToolbarDivider />
-      {onPresent && (
-        <IconButton label="Present (F)" onClick={onPresent}>
-          <Presentation size={17} strokeWidth={1.75} />
-        </IconButton>
-      )}
-      {/* A phone's toolbar has no room for these; Z and H still work there with a keyboard. */}
-      <span className="contents @max-md:hidden">
-        {onFocus && (
-          <IconButton label={focused ? 'Leave focus (Z)' : 'Focus on the canvas (Z)'} pressed={focused} onClick={onFocus}>
-            <Focus size={17} strokeWidth={1.75} />
+      ) : (
+        <>
+          <IconButton
+            ref={searchButton}
+            label="Search nodes (/)"
+            pressed={searchOpen}
+            expanded={searchOpen}
+            onClick={(e) => {
+              setSearchByKey(e.detail === 0);
+              dispatch({ type: 'search', query: searchOpen ? null : '' });
+            }}
+          >
+            <Search size={17} strokeWidth={1.75} />
           </IconButton>
-        )}
-        {onHide && (
-          <IconButton label="Hide the toolbar (H)" onClick={onHide}>
-            <EyeOff size={17} strokeWidth={1.75} />
+          <IconButton
+            ref={lensButton}
+            label="Filter by type"
+            pressed={lensShown || state.hiddenTypes.size > 0}
+            expanded={lensShown}
+            onClick={(e) => {
+              dispatch({ type: 'search', query: null });
+              setLensByKey(e.detail === 0);
+              setLensOpen(!lensShown);
+            }}
+          >
+            <Filter size={17} strokeWidth={1.75} />
           </IconButton>
-        )}
-      </span>
-      <IconButton label={`Switch to ${next} theme`} onClick={onToggleTheme}>
-        {theme === 'dark' ? <Sun size={17} strokeWidth={1.75} /> : <Moon size={17} strokeWidth={1.75} />}
-      </IconButton>
-      {exports && <ExportMenu />}
+          {trace && (
+            <IconButton
+              label="Trace upstream and downstream of the selection"
+              pressed={state.mode.kind === 'trace'}
+              disabled={routing}
+              onClick={() => dispatch({ type: 'toggleTrace' })}
+            >
+              <Route size={17} strokeWidth={1.75} />
+            </IconButton>
+          )}
+          <IconButton label="Route between two nodes (R)" pressed={routing} onClick={() => dispatch({ type: 'toggleRoute' })}>
+            <Waypoints size={17} strokeWidth={1.75} />
+          </IconButton>
+          <PlayButton />
+          <SpeedButton />
+          <ToolbarDivider />
+          {onPresent && (
+            <IconButton label="Present (F)" onClick={onPresent}>
+              <Presentation size={17} strokeWidth={1.75} />
+            </IconButton>
+          )}
+          {/* A phone's toolbar has no room for these; Z and H still work there with a keyboard. */}
+          <span className="contents @max-md:hidden">
+            {onFocus && (
+              <IconButton label={focused ? 'Leave focus (Z)' : 'Focus on the canvas (Z)'} pressed={focused} onClick={onFocus}>
+                <Focus size={17} strokeWidth={1.75} />
+              </IconButton>
+            )}
+            {onHide && (
+              <IconButton label="Hide the toolbar (H)" onClick={onHide}>
+                <EyeOff size={17} strokeWidth={1.75} />
+              </IconButton>
+            )}
+          </span>
+          <IconButton label={`Switch to ${next} theme`} onClick={onToggleTheme}>
+            {theme === 'dark' ? <Sun size={17} strokeWidth={1.75} /> : <Moon size={17} strokeWidth={1.75} />}
+          </IconButton>
+          {exports && <ExportMenu />}
+        </>
+      )}
       {/* Always mounted, so screen readers announce the hint when its text arrives. */}
       <p
         role="status"
