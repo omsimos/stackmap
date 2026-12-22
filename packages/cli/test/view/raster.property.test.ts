@@ -104,7 +104,7 @@ describe.skipIf(!node24)('rasterize', () => {
 
   it('never leaves half a wide character, however cards, lines and text overlap', async () => {
     await fc.assert(
-      fc.property(layoutFrom(0), (layout) => {
+      fc.property(layoutFrom(-6), (layout) => {
         expectWellFormed(rasterize(layout, dark, NO_FOCUS, metrics));
       }),
       { numRuns: 300 },
