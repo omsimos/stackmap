@@ -85,6 +85,7 @@ describe('docs search', () => {
         const found = search(wide, `  ${q.toUpperCase().replaceAll(' ', inQuery)} `);
         expect(found.map((e) => wide.indexOf(e))).toEqual(search(all, q).map((e) => all.indexOf(e)));
       }),
+      { numRuns: 500 },
     );
   });
 
