@@ -1,7 +1,7 @@
 import type { DiagramDraft } from '@stackmap/core';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { validateDiagram, type Diagnostic } from '../src/index';
+import { LIMITS, validateDiagram, type Diagnostic } from '../src/index';
 import { applyFix, leavesChoice, pathOf, valueAt } from './apply-fix';
 import { draftOf, edited, mixedUp, nearlyValid, places } from './arbitraries';
 
@@ -80,6 +80,22 @@ describe('taking a suggested fix as written clears its finding and brings no new
       { numRuns: 400 },
     );
   }, 20_000);
+});
+
+const many = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
+const step = (id: string, rest: object = {}) => ({ id, type: 'service', card: { title: id }, ...rest });
+const base = { kind: 'architecture', title: 't', nodes: [step('a'), step('b')], edges: [{ id: 'e', from: 'a', to: 'b' }] };
+it.each<[string, string, object]>([
+  ['nodes', 'refs/', { nodes: many(LIMITS.nodes, (i) => step(`n${i}`)), edges: [{ id: 'e', from: 'n0', to: 'nowhere' }] }],
+  ['nodes in lanes', 'refs/', { kind: 'workflow', lanes: [{ id: 'l', label: 'l' }], nodes: many(LIMITS.laneNodes, (i) => step(`n${i}`, { lane: 'l' })), edges: [{ id: 'e', from: 'n0', to: 'nowhere' }] }],
+  ['groups', 'refs/', { groups: many(LIMITS.groups, (i) => ({ id: `g${i}`, label: 'g' })), nodes: [step('a', { group: 'nowhere' })], edges: [] }],
+  ['lanes', 'refs/', { kind: 'workflow', lanes: many(LIMITS.lanes, (i) => ({ id: `l${i}`, label: 'l' })), nodes: [step('a', { lane: 'nowhere' }), step('b', { lane: 'l0' })] }],
+  ['edges, with a node to connect', 'semantics/orphan-node', { nodes: [step('a'), step('b'), step('c')], edges: many(LIMITS.edges, (i) => ({ id: `e${i}`, from: 'a', to: 'b' })) }],
+  ['edges, with a reply to nothing', 'semantics/unmatched-return', { kind: 'sequence', edges: many(LIMITS.edges, (i) => ({ id: `e${i}`, from: 'a', to: 'b', ...(i ? {} : { kind: 'return' }) })) }],
+])('at its limit of %s, a diagram is not told to add one more', (_, family, rest) => {
+  const full = { ...base, ...rest };
+  expect(findings(full).some((d) => d.code.startsWith(family))).toBe(true);
+  expectFixesToWork(full, family);
 });
 
 /** Every way of taking every fix `asks` picks, with the findings left. */
