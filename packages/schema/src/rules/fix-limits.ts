@@ -47,3 +47,14 @@ export function lanesOfGroup(d: DiagramDraft, group: string | undefined): string
   const own = new Set(d.nodes.filter((n) => n.group === group).map((n) => n.lane));
   return [...new Set(d.lanes?.map((l) => l.id))].filter((l) => own.has(l));
 }
+
+/** What has to go along with a node or an edge: the entries that name it, and a phase or view that lists nothing else. */
+export function goesWith(d: DiagramDraft, key: 'nodes' | 'edges', id: string): string {
+  if (d[key].filter((x) => x.id === id).length > 1) return '';
+  const phases = (d.phases ?? []).map((p) => ({ name: `phase "${p.id}"`, ids: p[key] ?? [], needed: key === phaseLists(d) }));
+  const views = key === 'nodes' ? (d.views ?? []).map((v) => ({ name: `view "${v.id}"`, ids: v.nodes, needed: true })) : [];
+  return [...phases, ...views]
+    .filter((list) => list.ids.includes(id))
+    .map(({ name, ids, needed }) => (needed && ids.every((x) => x === id) ? ` and ${name}, which lists nothing else` : ` and "${id}" from ${name}`))
+    .join('');
+}

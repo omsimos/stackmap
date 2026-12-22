@@ -1,8 +1,8 @@
-import { BRAND_SLUGS, type DiagramDraft } from '@stackmap/core';
+import { BRAND_SLUGS, isLaneKind, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
 import { closest } from '../util';
-import { lanesOfGroup, phaseCanTake, phaseLists } from './fix-limits';
+import { goesWith, lanesOfGroup, phaseCanTake, phaseLists } from './fix-limits';
 
 /** `fits` says whether a known id can stand here without breaking another rule. */
 function unknownRef(code: string, subject: string, kind: string, id: string, known: ReadonlySet<string>, otherFixes: string[], fits: (known: string) => boolean = () => true): Diagnostic {
@@ -106,17 +106,18 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
     }
   });
 
+  const full = d.nodes.length >= (isLaneKind(d.kind) ? LIMITS.laneNodes : LIMITS.nodes);
   d.edges.forEach((e, i) => {
     for (const end of ['from', 'to'] as const) {
       if (!nodeIds.has(e[end]))
-        out.push(unknownRef('refs/unknown-node', `/edges/${i}/${end}`, 'node', e[end], nodeIds, [`add node "${e[end]}" or remove the edge`]));
+        out.push(unknownRef('refs/unknown-node', `/edges/${i}/${end}`, 'node', e[end], nodeIds, [`${full ? '' : `add node "${e[end]}" or `}remove the edge${goesWith(d, 'edges', e.id)}`]));
     }
   });
 
   d.views?.forEach((v, i) => {
     v.nodes.forEach((id, j) => {
       if (!nodeIds.has(id))
-        out.push(unknownRef('refs/unknown-view-node', `/views/${i}/nodes/${j}`, 'node', id, nodeIds, [`remove "${id}" from the view`]));
+        out.push(unknownRef('refs/unknown-view-node', `/views/${i}/nodes/${j}`, 'node', id, nodeIds, [v.nodes.every((x) => x === id) ? 'remove the view' : `remove "${id}" from the view`]));
     });
   });
 

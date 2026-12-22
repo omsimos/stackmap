@@ -153,6 +153,7 @@ function sequenceDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out: Diagnostic[] = [];
   // Calls still waiting for a reply, per (caller → callee) pair.
   const waiting = new Map<string, number>();
+  const known = new Set(d.nodes.map((n) => n.id));
   d.edges.forEach((e, i) => {
     if (e.from === e.to) return;
     if (e.kind !== 'return') {
@@ -165,7 +166,7 @@ function sequenceDiagnostics(d: DiagramDraft): Diagnostic[] {
     else
       out.push(
         warning('semantics/unmatched-return', `/edges/${i}`, `Reply "${e.id}" answers no earlier call from "${e.to}" to "${e.from}"`, { id: e.id }, [
-          `add the call from "${e.to}" to "${e.from}" before it`,
+          ...(known.has(e.from) && known.has(e.to) && d.edges.length < LIMITS.edges ? [`add the call from "${e.to}" to "${e.from}" before it`] : []),
           'remove "kind": "return" if it is a call of its own',
         ]),
       );

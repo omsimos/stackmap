@@ -1,8 +1,9 @@
-import { LARGE_DIAGRAM, usesCompactCards, type DiagramDraft } from '@stackmap/core';
+import { backEdges, LARGE_DIAGRAM, usesCompactCards, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
+import { LIMITS } from '../schema';
 import { unusedId } from '../util';
 import { showsAll, takesRow } from './card-fit';
-import { stagedNodes } from './fix-limits';
+import { goesWith, numbered, stagedNodes } from './fix-limits';
 
 function duplicates(items: { id: string }[] | undefined, collection: string): Diagnostic[] {
   const first = new Map<string, number>();
@@ -107,7 +108,7 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
 
   const linked = new Set(d.edges.flatMap((e) => [e.from, e.to]));
-  if (d.nodes.length > 1) {
+  if (new Set(d.nodes.map((n) => n.id)).size > 1) {
     d.nodes.forEach((n, i) => {
       if (!linked.has(n.id))
         out.push({
@@ -116,7 +117,7 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
           subject: `/nodes/${i}`,
           message: `Node "${n.id}" has no connections`,
           evidence: { id: n.id },
-          allowedFixes: [`add an edge to or from "${n.id}"`, 'remove the node'],
+          allowedFixes: [...(d.edges.length < LIMITS.edges ? [`add an edge to or from "${n.id}"`] : []), `remove the node${goesWith(d, 'nodes', n.id)}`],
         });
     });
   }
@@ -126,6 +127,7 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
     if (e.from !== e.to || d.kind === 'sequence') return;
     const looped = d.nodes.find((n) => n.id === e.from);
     const row = !compact && looped && takesRow(looped.card, '');
+    const also = goesWith(d, 'edges', e.id);
     out.push({
       code: 'semantics/self-loop',
       severity: 'warning',
@@ -133,7 +135,7 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
       message: `Edge "${e.id}" connects "${e.from}" to itself`,
       evidence: { id: e.id, node: e.from },
       // Compact cards have no rows, full ones six: past that the fix would trade this warning for an error.
-      allowedFixes: ['remove the edge', `describe the loop in ${row ? 'a card row' : 'an evidence note'} instead`],
+      allowedFixes: [`remove the edge${also}`, `describe the loop in ${row ? 'a card row' : 'an evidence note'} instead${also}`],
     });
   });
 
@@ -152,7 +154,7 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
         subject: `/edges/${i}`,
         message: `Edges "${seen}" and "${e.id}" both run from "${e.from}" to "${e.to}"; the reader sees one relationship drawn twice`,
         evidence: { id: e.id, first: seen, from: e.from, to: e.to },
-        allowedFixes: [`merge "${e.id}" into "${seen}" (one label for both)`, 'remove the edge'],
+        allowedFixes: [`merge "${e.id}" into "${seen}" (one label for both)`, 'remove the edge'].map((fix) => fix + goesWith(d, 'edges', e.id)),
       });
     });
   }
@@ -163,14 +165,19 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
     const flow = d.edges.filter((e) => !feedback(e));
     for (const comp of cycles(d.nodes.map((n) => n.id), flow.map((e) => [e.from, e.to]))) {
       const members = new Set(comp);
-      const i = d.edges.findIndex((e) => !feedback(e) && members.has(e.from) && members.has(e.to) && e.from !== e.to);
+      const inside = flow.filter((e) => members.has(e.from) && members.has(e.to) && e.from !== e.to);
+      const { phases: _, ...unphased } = d;
+      const closing = backEdges({ ...unphased, nodes: d.nodes.filter((n) => members.has(n.id)), edges: numbered(inside) }).size;
       out.push({
         code: 'semantics/dataflow-cycle',
         severity: 'warning',
-        subject: `/edges/${i}`,
+        subject: `/edges/${d.edges.indexOf(inside[0]!)}`,
         message: `Data flows in a cycle through: ${comp.join(', ')}`,
         evidence: { nodes: comp },
-        allowedFixes: ['remove or reverse the edge that feeds back', 'mark the feedback edge "kind": "async"'],
+        allowedFixes:
+          closing > 1
+            ? ['remove or reverse the edges that feed back', 'mark the feedback edges "kind": "async"']
+            : ['remove or reverse the edge that feeds back', 'mark the feedback edge "kind": "async"'],
       });
     }
   }
