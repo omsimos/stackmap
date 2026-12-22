@@ -26,8 +26,11 @@ function broken(lines: string[]): { line: string; joined: string }[] {
   return found;
 }
 
+/** What cannot be broken up any further, however long its line is. */
+const alone = (printed: string) => ['[', '{', '[]', '{}'].includes(printed) || typeof JSON.parse(printed) !== 'object';
+
 /** Values of every shape, among them objects and arrays that only just fit on a line, or only just don't. */
-const key = fc.string({ unit: 'grapheme-ascii', minLength: 1, maxLength: 12 });
+const key = fc.oneof({ weight: 5, arbitrary: fc.string({ unit: 'grapheme-ascii', minLength: 1, maxLength: 12 }) }, fc.integer({ min: 60, max: 72 }).map((n) => 'k'.repeat(n)));
 const snug = fc.tuple(fc.integer({ min: 20, max: 40 }), fc.integer({ min: 20, max: 40 })).map((lengths) => lengths.map((n) => 'a'.repeat(n)));
 const { value } = fc.letrec<{ value: unknown }>((tie) => ({
   value: fc.oneof(
@@ -49,13 +52,22 @@ describe('formatJson', () => {
     );
   });
 
-  it('runs past the width only where one string or number does', async () => {
+  it('runs past the width only where nothing on the line could be broken up', async () => {
     await fc.assert(
       fc.property(value, (v) => {
         for (const line of formatJson(v).split('\n').filter((l) => l.length > WIDTH)) {
-          expect(typeof JSON.parse(valueOn(line)), line).not.toBe('object');
+          expect(alone(valueOn(line)), line).toBe(true);
         }
       }),
+    );
+  });
+
+  it('never prints a blank line, however long the key of an empty object or array', async () => {
+    await fc.assert(
+      fc.property(value, (v) => {
+        for (const line of formatJson(v).split('\n')) expect(line.trim()).not.toBe('');
+      }),
+      { numRuns: 1000 },
     );
   });
 
