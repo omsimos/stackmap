@@ -16,7 +16,7 @@ const status: fc.Arbitrary<LiveStatus> = fc.record(
 );
 
 describe('LiveToast', () => {
-  it('says what is wrong in one region that stays put, so each change is announced', () =>
+  it('says what is wrong in one region that stays put, so each change is announced, in phrases a screen reader reads apart', () =>
     fc.assert(
       fc.property(fc.array(status, { minLength: 1, maxLength: 6 }), fc.boolean(), (statuses, hasDiagram) => {
         cleanup();
@@ -29,8 +29,8 @@ describe('LiveToast', () => {
           if (s.disconnected) expect(region).toHaveTextContent('Disconnected from stackmap serve');
           else if (s.ok) expect(region).toBeEmptyDOMElement();
           else {
-            expect(region).toHaveTextContent(`${errors} error${errors === 1 ? '' : 's'} in the diagram`);
-            expect(region).toHaveTextContent(hasDiagram ? 'showing the last good version' : 'waiting for a valid diagram');
+            const showing = hasDiagram ? 'showing the last good version' : 'waiting for a valid diagram';
+            expect(region).toHaveTextContent(`${errors} error${errors === 1 ? '' : 's'} in the diagram · ${showing}`);
             const named = [...region.querySelectorAll('li')].filter((li) => li.querySelector('code + code')).length;
             const more = /…and (\d+) more/.exec(region.textContent)?.[1] ?? '0';
             expect(named + Number(more)).toBe(errors);

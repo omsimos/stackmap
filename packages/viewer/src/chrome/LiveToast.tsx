@@ -52,7 +52,7 @@ function ToastContent({ status, hasDiagram }: { status: LiveStatus | null; hasDi
     <Toast key="errors" className="w-[min(560px,calc(100vw-32px))] p-4">
       <p className="flex items-center gap-2 text-[14px] font-medium text-fg">
         <CircleAlert size={16} strokeWidth={2} aria-hidden="true" style={{ color: 'var(--sm-cache-accent)' }} />
-        {errors.length} error{errors.length === 1 ? '' : 's'} in the diagram
+        {errors.length} error{errors.length === 1 ? '' : 's'} in the diagram{' '}
         <span className="font-normal text-fg-muted">
           · {hasDiagram ? 'showing the last good version' : 'waiting for a valid diagram'}
         </span>
