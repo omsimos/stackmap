@@ -184,13 +184,15 @@ export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
   });
   const bottom = cursor + 12;
 
+  // A self-call's bar starts where its loop comes back; a lifeline bar brackets its first and last rows.
+  const barTop = (b: Bar) => rowY[b.from]! + (b.self ? LOOP.height - 6 : -6);
+  const barEnd = (b: Bar) => (b.self ? barTop(b) + 18 : Math.max(rowY[b.to]! + 6, barTop(b) + MIN_BAR));
   const barRect = (b: Bar): Rect => {
     const x = xOf(b.participant) - ACTIVATION.width / 2 + b.depth * ACTIVATION.nest;
-    // A self-call's bar starts where its loop comes back; a lifeline bar brackets its first and last rows, and with
-    // them the bar of a self-call it ends on.
-    const y0 = rowY[b.from]! + (b.self ? LOOP.height - 6 : -6);
-    const y1 = Math.max(rowY[b.to]! + (edges[b.to]!.from === edges[b.to]!.to ? LOOP.height + 12 : 6), b.self ? y0 : y0 + MIN_BAR);
-    return { x: round(x), y: round(y0), width: ACTIVATION.width, height: round(y1 - y0) };
+    // Bars that end on one row end together, or a short nested one would outlast the bar it is on.
+    const together = bars.filter((n) => n.participant === b.participant && n.to === b.to && n.depth >= b.depth);
+    const y = barTop(b);
+    return { x: round(x), y: round(y), width: ACTIVATION.width, height: round(Math.max(...together.map(barEnd)) - y) };
   };
 
   const out: Record<string, Point[]> = {};

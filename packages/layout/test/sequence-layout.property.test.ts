@@ -65,14 +65,12 @@ describe('messages', () => {
     }));
 });
 
-it('a self-call’s bar lies along the bar it steps out from, never past its end', () =>
+it('a nested bar, a self-call’s included, lies along the bar it steps out from, never past its end', () =>
   holds(anyDiagram, (l) => {
     const bars = l.sequence!.activations;
-    for (const e of l.draft.edges.filter(isSelf)) {
-      const loopEnd = l.edges[e.id]!.at(-1)!;
-      const own = bars.find((b) => b.participant === e.from && right(b.rect) === loopEnd.x && b.rect.y > l.edges[e.id]![0]!.y && b.rect.y <= loopEnd.y)!;
-      const under = bars.filter((b) => b.participant === e.from && b.depth === own.depth - 1 && b.rect.y <= own.rect.y && bottom(b.rect) >= bottom(own.rect));
-      expect(under, e.id).toHaveLength(own.depth ? 1 : 0);
+    for (const nested of bars.filter((b) => b.depth > 0)) {
+      const under = bars.filter((b) => b.participant === nested.participant && b.depth === nested.depth - 1 && b.rect.y <= nested.rect.y && bottom(b.rect) >= bottom(nested.rect));
+      expect(under, JSON.stringify(nested)).toHaveLength(1);
     }
   }));
 
