@@ -29,6 +29,11 @@ const flowSpan = (d: DiagramDraft, r: Rect) => (d.direction === 'DOWN' ? ([r.y, 
 const belowTitle = (frame: Rect): Rect => ({ ...frame, y: frame.y + GROUP_LABEL_BAND, height: frame.height - GROUP_LABEL_BAND });
 /** The viewer's group title: 20px in, 12.5px medium, a shield before it on a trust boundary. */
 const titleRoom = (g: DiagramGroup) => 20 + (g.tone === 'security' ? 19 : 0) + measureText(g.label, 'sans500', 12.5);
+/** What it takes to stay on one line: 12px either side round compact cards, 20px round full ones. */
+const titleLine = (d: DiagramDraft, g: DiagramGroup) => {
+  const [side, size] = usesCompactCards(d) ? [12, 12] : [20, 12.5];
+  return side + (g.tone === 'security' ? 19 : 0) + measureText(g.label, 'sans500', size) + side;
+};
 const enclosing = (d: DiagramDraft, group: string | undefined): string[] => (group === undefined ? [] : [group, ...enclosing(d, d.groups!.find((g) => g.id === group)!.parent)]);
 
 /** Two compact cards of different heights in a group, with edges of many styles: their ports are close and out of line. */
@@ -79,6 +84,11 @@ describe('architecture and dataflow layouts', () => {
       for (const m of members) for (const g of m.within) expect(holds(belowTitle(out.groups[g]!), m.rect), `in ${g}`).toBe(true);
       for (const [a, b] of pairs(Object.values(out.nodes))) expect(overlaps(a, b)).toBe(false);
       for (const g of d.groups ?? []) for (const m of members) if (!m.within.includes(g.id) && !enclosing(d, g.id).includes((m as { id?: string }).id ?? '')) expect(overlaps(m.rect, out.groups[g.id]!), `beside ${g.id}`).toBe(false);
+    }));
+
+  it('give every group a frame that holds its title on one line', () =>
+    holdsFor((d, out) => {
+      for (const g of d.groups ?? []) expect(out.groups[g.id]!.width, g.id).toBeGreaterThanOrEqual(titleLine(d, g));
     }));
 
   it('draw clean routes: no slant, no repeated point, no bend that does not turn', () =>

@@ -23,8 +23,14 @@ const GROUP_LAYER_GAP = 80;
 const LAYER_GAP = 'elk.layered.spacing.nodeNodeBetweenLayers';
 const EDGE_RUN = 'elk.layered.spacing.edgeNodeBetweenLayers';
 const GROUP_PREFIX = 'group:';
+const shieldWidth = (g: DiagramGroup) => (g.tone === 'security' ? 19 : 0);
 /** A group title's width from its frame's left edge, as the viewer draws it: 12.5px medium, 20px in, a shield on a trust boundary. */
-const titleWidth = (g: DiagramGroup) => 20 + (g.tone === 'security' ? 19 : 0) + Math.ceil(measureText(g.label, 'sans500', 12.5)) + 8;
+const titleWidth = (g: DiagramGroup) => 20 + shieldWidth(g) + Math.ceil(measureText(g.label, 'sans500', 12.5)) + 8;
+/** The narrowest frame that keeps its title on one line: the viewer pads it on both sides, less round compact cards. */
+const leastFrameWidth = (g: DiagramGroup, compact: boolean) => {
+  const [side, size] = compact ? [12, 12] : [20, 12.5];
+  return side + shieldWidth(g) + Math.ceil(measureText(g.label, 'sans500', size)) + side;
+};
 
 const rootOptions = (direction: Direction, compact: boolean, large: boolean): Record<string, string> => ({
   'elk.algorithm': 'layered',
@@ -154,10 +160,13 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
     containerOf(n.group, `Node '${n.id}'`).children!.push(card);
   }
 
-  // ELK sizes a container round its children; with none it is a 0×0 node. Give an empty group room for its title.
+  // ELK sizes a container round its children; with none it is a 0×0 node. Give every group room for its title.
   for (const g of draft.groups ?? []) {
     const frame = groupNodes.get(g.id)!;
+    const least = leastFrameWidth(g, compact);
     if (!frame.children!.length) Object.assign(frame, { width: titleWidth(g) + 12, height: GROUP_LABEL_BAND + 24 });
+    // ELK reads a container's minimum along and across the flow: top-down, its width comes second.
+    else Object.assign(frame.layoutOptions!, { 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': direction === 'RIGHT' ? `(${least}, 0)` : `(0, ${least})` });
   }
 
   for (const e of draft.edges) {
