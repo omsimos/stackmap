@@ -41,7 +41,7 @@ To work on the website, build the viewer once (`bun run --filter @stackmap/viewe
 CI runs everything below on every pull request.
 
 ```bash
-bun run test && bun run typecheck && bun run build
+bun run test && bun run typecheck && bun run build && bun run verify
 cd packages/viewer && bunx playwright test   # viewer e2e and visual regression
 cd packages/cli && bunx playwright test      # delivered-file and live-serve e2e
 ```
@@ -53,8 +53,8 @@ cd packages/cli && bunx playwright test      # delivered-file and live-serve e2e
   `test(viewer): update visual baselines for …` commit.
 - **Property tests** draw the same inputs on every run. `FC_SEED=random bun run test` tries new ones, and
   `FC_SEED=<number>` replays the seed a failure prints.
-- **Models and proofs:** `bun run verify` checks the TLA-ts models and proofs in each package's `verify/` folder. CI
-  doesn't run it, so run it when you change code that a model imports.
+- **Models and proofs:** `bun run verify` checks the TLA-ts models and proofs in each package's `verify/` folder.
+  `bun run verify viewer` checks only those with `viewer` in their path.
 - **Font metrics:** after a font change, `bun run --filter @stackmap/viewer metrics:gen`.
 - **Schema changes:** edit `packages/schema/src`, then run `bun run --filter @stackmap/schema schema:emit`. It
   regenerates `stackmap.schema.json`, the copy under `skill/references/` and `skill/references/schema.md`, and
