@@ -456,10 +456,11 @@ interface Seg {
  * Spreads unrelated edges that run along the same line over parallel tracks, TRACK px apart. Segments of
  * edges that share a source or a target stay merged (a trunk). Segments on a port never move, and a move
  * never shortens a port's straight run below MIN_RUN, so edges still meet their cards square. A segment takes the
- * nearest track that keeps it and the runs it stretches off the `cards`, its port runs off other edges' lines, and
- * a horizontal run off the `ruled` lines the diagram draws itself; with none, it stays where it was routed.
+ * nearest track that keeps it and the runs it stretches off the `cards` and the `obstacles`, its port runs off other
+ * edges' lines, and a horizontal run off the `ruled` lines the diagram draws itself; with none, it stays where it was
+ * routed.
  */
-export function nudge(routes: Record<string, Point[]>, ends: Record<string, { from: string; to: string }>, cards: Rect[] = [], ruled: number[] = []): Record<string, Point[]> {
+export function nudge(routes: Record<string, Point[]>, ends: Record<string, { from: string; to: string }>, cards: Rect[] = [], ruled: number[] = [], obstacles: Rect[] = []): Record<string, Point[]> {
   const out: Record<string, Point[]> = Object.fromEntries(Object.entries(routes).map(([k, v]) => [k, simplify(v).map((p) => ({ ...p }))]));
   for (const vertical of [true, false]) {
     const lines = new Map<number, Seg[]>();
@@ -488,7 +489,7 @@ export function nudge(routes: Record<string, Point[]>, ends: Record<string, { fr
       for (const seg of segs) {
         let t = 0;
         const onRule = (off: number) => !vertical && ruled.some((y) => Math.abs(seg.at + off - y) < 0.5);
-        while (!free(seg, t) || (t > 0 && (onRule(offset(t)) || !fits(out, ends, cards, seg, axis, offset(t))))) {
+        while (!free(seg, t) || (t > 0 && (onRule(offset(t)) || !fits(out, ends, cards, obstacles, seg, axis, offset(t))))) {
           if (++t <= 2 * segs.length + 8) continue;
           // No track fits: it holds the first free one, as a segment kept back by its port run does, and stays put.
           t = 0;
@@ -512,20 +513,20 @@ export function nudge(routes: Record<string, Point[]>, ends: Record<string, { fr
 }
 
 /**
- * Whether a segment can move `off` along `axis`: the moved run keeps NUDGE_CLEAR off every card, the runs either side
- * of it (which stretch or shrink with it) cross none, and a port run neither turns back into its card nor stretches
- * onto a line some other card's edge runs along.
+ * Whether a segment can move `off` along `axis`: the moved run keeps NUDGE_CLEAR off every card, it and the runs either
+ * side of it (which stretch or shrink with it) cross no card or obstacle, and a port run neither turns back into its
+ * card nor stretches onto a line some other card's edge runs along.
  */
-function fits(routes: Record<string, Point[]>, ends: Record<string, { from: string; to: string }>, cards: Rect[], seg: Seg, axis: 'x' | 'y', off: number): boolean {
+function fits(routes: Record<string, Point[]>, ends: Record<string, { from: string; to: string }>, cards: Rect[], obstacles: Rect[], seg: Seg, axis: 'x' | 'y', off: number): boolean {
   const pts = routes[seg.edge]!;
   const [i, j] = [seg.i, seg.i + 1];
   const [a, b] = [i, j].map((k) => ({ ...pts[k]!, [axis]: round(seg.at + off) })) as [Point, Point];
-  if (cards.some((r) => crosses(a, b, inflate(r, NUDGE_CLEAR)))) return false;
+  if ([...cards.map((r) => inflate(r, NUDGE_CLEAR)), ...obstacles].some((r) => crosses(a, b, r))) return false;
   for (const [port, moved, at, role] of [
     [pts[i - 1]!, a, i === 1, 'out'],
     [pts[j + 1]!, b, j === pts.length - 2, 'in'],
   ] as const) {
-    if (cards.some((r) => crosses(port, moved, r))) return false;
+    if ([...cards, ...obstacles].some((r) => crosses(port, moved, r))) return false;
     if (!at) continue;
     const [was, now] = [seg.at - port[axis], moved[axis] - port[axis]];
     if (Math.sign(now) !== Math.sign(was)) return false;

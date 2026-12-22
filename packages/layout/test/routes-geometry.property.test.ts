@@ -185,11 +185,12 @@ describe('edges that turn on one line', () => {
       { numRuns: 1000 },
     ));
 
-  it('never move onto a card', () =>
+  it('never move onto a card, nor onto a title or a mark', () =>
     fc.assert(
-      fc.property(corridor({ min: 100, max: 200 }), fc.array(fc.record({ x: fc.integer({ min: 300, max: 480 }), y: fc.integer({ min: -20, max: 340 }), width: fc.integer({ min: 4, max: 60 }), height: fc.integer({ min: 4, max: 60 }) }), { minLength: 1, maxLength: 6 }), ({ routes, ends, upright }, blocks) => {
-        const cards = blocks.map((r) => (upright ? r : { x: r.y, y: r.x, width: r.height, height: r.width })).filter((r) => !Object.values(routes).some((route) => runsOf(route).some((run) => crosses(run, r))));
-        for (const [id, route] of Object.entries(nudge(routes, ends, cards))) for (const card of cards) expect(runsOf(route).some((run) => crosses(run, card)), `${id} over a card`).toBe(false);
+      fc.property(fc.boolean(), corridor({ min: 100, max: 200 }), fc.array(fc.record({ x: fc.integer({ min: 300, max: 480 }), y: fc.integer({ min: -20, max: 340 }), width: fc.integer({ min: 4, max: 60 }), height: fc.integer({ min: 4, max: 60 }) }), { minLength: 1, maxLength: 6 }), (marks, { routes, ends, upright }, blocks) => {
+        const taken = blocks.map((r) => (upright ? r : { x: r.y, y: r.x, width: r.height, height: r.width })).filter((r) => !Object.values(routes).some((route) => runsOf(route).some((run) => crosses(run, r))));
+        const out = marks ? nudge(routes, ends, [], [], taken) : nudge(routes, ends, taken);
+        for (const [id, route] of Object.entries(out)) for (const r of taken) expect(runsOf(route).some((run) => crosses(run, r)), id).toBe(false);
       }),
       { numRuns: 1000 },
     ));

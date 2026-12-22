@@ -168,7 +168,7 @@ export function layoutLanes(draft: DiagramDraft): LaidOutDiagram {
     })
     .sort((a, b) => a.order - b.order);
   const ends = Object.fromEntries(draft.edges.map((e) => [e.id, { from: e.from, to: e.to }]));
-  const routed = nudge(routeEdges(rects, requests, { xs, ys, ruled }, obstacles), ends, Object.values(rects), ruled);
+  const routed = nudge(routeEdges(rects, requests, { xs, ys, ruled }, obstacles), ends, Object.values(rects), ruled, obstacles);
 
   const edges: Record<string, Point[]> = Object.fromEntries(draft.edges.map((e) => [e.id, routed[e.id]!.map((p) => ({ x: round(p.x), y: round(p.y) }))]));
   const { labels } = placeLabels(draft.edges, edges, Object.values(rects), false, frames);

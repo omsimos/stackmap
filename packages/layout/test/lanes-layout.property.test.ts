@@ -9,6 +9,7 @@ import { box, crosses, flaws, holds, overlaps, pill, portRuns, runLength, runsOf
 const PHASE_HEADER_BOTTOM = 80;
 const TWO_STUBS = 40;
 const WIDEST_GUTTER = 176;
+const START_MARKER = 28;
 
 const holdsFor = (rule: (d: DiagramDraft, out: LaidOutDiagram) => void, size = { nodes: 9, edges: 14 }, numRuns = 300) =>
   fc.assert(
@@ -78,6 +79,20 @@ describe('lane routes', () => {
     holdsFor((d, out) => {
       for (const e of d.edges) for (const run of runsOf(out.edges[e.id]!)) for (const card of Object.values(out.nodes)) expect(crosses(run, card), e.id).toBe(false);
     }));
+
+  it('never cross the label of a lane, the title of a group or the marker of a start state', () =>
+    fc.assert(
+      fc.property(laneDraft({ nodes: 12, edges: 12 }, { nodes: 5, edges: 4 }), (d) => {
+        const out = layoutLanes(d);
+        const marks: Rect[] = [
+          ...Object.values(out.lanes!).map((l) => ({ ...l, width: LANE_HEAD - 28 })),
+          ...(d.groups ?? []).map((g) => ({ x: out.groups[g.id]!.x, y: out.groups[g.id]!.y + 4, width: labelWidth(g.label) + 24, height: GROUP_LABEL - 8 })),
+          ...d.nodes.filter((n) => n.type === 'start').map(({ id }) => ({ x: out.nodes[id]!.x - START_MARKER, y: out.nodes[id]!.y + out.nodes[id]!.height / 2 - 8, width: START_MARKER, height: 16 })),
+        ];
+        for (const e of d.edges) for (const run of runsOf(out.edges[e.id]!)) for (const mark of marks) expect(crosses(run, mark), e.id).toBe(false);
+      }),
+      { numRuns: 500 },
+    ));
 
   it('never run along the bottom edge of a lane or of the phase headers', () =>
     holdsFor((d, out) => {
