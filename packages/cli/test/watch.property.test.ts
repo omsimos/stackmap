@@ -1,0 +1,211 @@
+import * as fc from 'fast-check';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CliError } from '../src/io';
+import { watchFile, type FileWatch } from '../src/watch';
+import type { Content } from '../verify/watch.tla';
+
+type Notify = (event: string, name: string | null) => void;
+/** One file and one directory watcher, as `watchFile` sees them. */
+const host = vi.hoisted(() => ({
+  content: 'a',
+  notify: null as Notify | null,
+  fail: null as ((e: Error) => void) | null,
+  refuse: null as Error | null,
+  open: 0,
+}));
+
+vi.mock('node:fs', async (original) => ({
+  ...(await original<typeof import('node:fs')>()),
+  readFileSync: () => {
+    if (host.content === 'gone') throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    return host.content;
+  },
+  watch: (_dir: string, notify: Notify) => {
+    if (host.refuse) throw host.refuse;
+    host.open++;
+    host.notify = notify;
+    return {
+      on: (_event: 'error', listener: (e: Error) => void) => (host.fail = listener),
+      close: () => {
+        host.open--;
+        host.notify = null;
+      },
+    };
+  },
+}));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+});
+
+/** A run that failed leaves its watcher open, which must not reach the next one. */
+const freshHost = () => {
+  vi.clearAllTimers();
+  Object.assign(host, { content: 'a', notify: null, fail: null, refuse: null, open: 0 });
+};
+
+const DEBOUNCE = 100;
+const PATH = '/d/d.json';
+
+type Step = { save: Content } | 'notify' | 'debounced' | 'finish' | 'fail' | 'close' | 'neighbour saves';
+const step: fc.Arbitrary<Step> = fc.oneof(
+  { weight: 3, arbitrary: fc.record({ save: fc.constantFrom<Content>('a', 'b', 'gone') }) },
+  { weight: 9, arbitrary: fc.constantFrom<Step>('notify', 'notify', 'debounced', 'debounced', 'finish', 'finish', 'fail', 'neighbour saves') },
+  { weight: 1, arbitrary: fc.constant<Step>('close') },
+);
+
+async function begin() {
+  vi.resetModules();
+  const model = await import('../verify/watch.tla');
+  freshHost();
+  let settle: { resolve: () => void; reject: (e: Error) => void } | null = null;
+  const real = { shown: null as string | null, builds: 0, concurrent: 0, errors: [] as string[] };
+  const rebuild = () => {
+    const read = host.content;
+    real.builds++;
+    expect(++real.concurrent).toBe(1);
+    return new Promise<void>((resolve, reject) => {
+      const end = (then: () => void) => () => {
+        real.shown = read;
+        real.concurrent--;
+        settle = null;
+        then();
+      };
+      settle = { resolve: end(resolve), reject: (e) => end(() => reject(e))() };
+    });
+  };
+  const watch: FileWatch = watchFile(PATH, rebuild, (e) => real.errors.push(e.message));
+  model.start();
+  return { model, real, watch, build: () => settle };
+}
+
+it('does what its model does, in every order of saves, events, debounces, builds and close', async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.array(step, { maxLength: 30 }), async (steps) => {
+      const { model, real, watch, build } = await begin();
+      let pending = false;
+      let failures = 0;
+      for (const s of steps) {
+        if (typeof s === 'object') {
+          const before = model.state().disk;
+          model.save(s.save);
+          host.content = model.state().disk;
+          pending ||= !model.state().closed && (s.save !== 'gone' || before !== 'gone');
+        } else if (s === 'notify') {
+          if (pending) host.notify?.('rename', failures % 2 ? null : 'd.json');
+          pending = false;
+          model.notify();
+        } else if (s === 'debounced') {
+          await vi.advanceTimersByTimeAsync(DEBOUNCE);
+          model.debounced();
+        } else if (s === 'finish' || s === 'fail') {
+          if (s === 'fail' && build()) failures++;
+          if (s === 'fail') build()?.reject(new Error('boom'));
+          else build()?.resolve();
+          await vi.advanceTimersByTimeAsync(0);
+          model.finish();
+        } else if (s === 'neighbour saves') host.notify?.('change', 'other.json');
+        else if (!model.state().closed) {
+          void watch.close();
+          pending = false;
+          model.close();
+        }
+        model.check();
+        const { shown, building, builds } = model.state();
+        expect({ shown: real.shown, building: build() !== null, builds: real.builds }).toEqual({ shown, building, builds });
+      }
+      expect(real.errors).toEqual(Array.from({ length: failures }, () => 'rebuild failed: boom'));
+      if (!model.state().closed) void watch.close();
+      expect(host.open).toBe(0);
+    }),
+    { numRuns: 400 },
+  );
+});
+
+it('ends on the last save; close settles only once nothing is building, and nothing builds after it', async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.array(fc.record({ content: fc.constantFrom('a', 'b', 'c', 'gone'), gap: fc.nat(250), build: fc.nat(400) }), { maxLength: 8 }), async (saves) => {
+      freshHost();
+      let shown: string | null = null;
+      let building = 0;
+      let next = 0;
+      const watch = watchFile(
+        PATH,
+        async () => {
+          const read = host.content;
+          building++;
+          await new Promise((r) => setTimeout(r, saves[next++ % saves.length]?.build ?? 0));
+          building--;
+          shown = read;
+        },
+        () => {},
+      );
+      for (const { content, gap } of saves) {
+        host.content = content;
+        host.notify?.('change', 'd.json');
+        await vi.advanceTimersByTimeAsync(gap);
+      }
+      const last = saves.at(-1)?.gap ?? 0;
+      if (last >= DEBOUNCE) {
+        await vi.runAllTimersAsync();
+        expect(shown).toBe(host.content);
+      }
+      let buildsWhenClosed = -1;
+      host.content = 'saved while closing';
+      host.notify?.('change', 'd.json');
+      void watch.close().then(() => {
+        buildsWhenClosed = next;
+        expect(building).toBe(0);
+      });
+      await vi.runAllTimersAsync();
+      expect(buildsWhenClosed).toBe(next);
+      expect(host.open).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    }),
+    { numRuns: 200 },
+  );
+});
+
+it('rebuilds once for a burst of saves less than 100 ms apart', async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.array(fc.nat(DEBOUNCE - 1), { minLength: 1, maxLength: 20 }), async (gaps) => {
+      freshHost();
+      let builds = 0;
+      const watch = watchFile(PATH, async () => void builds++, () => {});
+      await watch.ready;
+      for (const [i, gap] of gaps.entries()) {
+        host.content = `save ${i}`;
+        host.notify?.('change', 'd.json');
+        await vi.advanceTimersByTimeAsync(gap);
+      }
+      await vi.runAllTimersAsync();
+      expect(builds).toBe(2);
+      await watch.close();
+    }),
+  );
+});
+
+it('says plainly why a folder cannot be watched, at the start or later, and never throws from an event', async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.constantFrom('ENOENT', 'EACCES', 'ENOSPC', 'EMFILE', 'EPERM'), async (code) => {
+      freshHost();
+      const error = Object.assign(new Error(`${code}: watch '/d'`), { code });
+      host.refuse = error;
+      let builds = 0;
+      const attempt = () => watchFile(PATH, async () => void builds++, () => {});
+      expect(attempt).toThrow(CliError);
+      expect(attempt).toThrow(`cannot watch /d: ${code}`);
+      expect(builds).toBe(0);
+      host.refuse = null;
+      const errors: string[] = [];
+      const watch = watchFile(PATH, async () => {}, (e) => errors.push(e.message));
+      host.fail!(error);
+      expect(errors).toEqual([`stopped watching: ${error.message}`]);
+      await watch.close();
+    }),
+  );
+});

@@ -1,0 +1,121 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import * as fc from 'fast-check';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { DiagramDraft } from '@stackmap/core';
+import { deliverCommand, validateCommand } from '../src/commands';
+import { EMPTY_DATA_BLOCK } from '../src/embed';
+import { writeAtomic } from '../src/io';
+import { markup } from './arbitraries';
+
+const TEMPLATE = `<!doctype html><head><title>stackmap</title></head>${EMPTY_DATA_BLOCK}`;
+const valid: DiagramDraft = { kind: 'architecture', title: 'T', nodes: [{ id: 'a', type: 'service', card: { title: 'A' } }], edges: [] };
+const warned: DiagramDraft = { ...valid, nodes: [{ id: 'a', type: 'service', card: { title: 'A', brand: 'postgres' } }] };
+const broken: DiagramDraft = { ...valid, edges: [{ id: 'e', from: 'a', to: 'nowhere' }] };
+
+let root: string;
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'stackmap-deliver-'));
+});
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Every file under `dir`; links count as files, so none is followed. */
+const files = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]))
+    .sort();
+
+describe('deliver', () => {
+  /** Two spellings of a path: through folders that are there, or through links to them. */
+  const INPUTS = ['d.json', './d.json', 'sub/../d.json', 'there/d.json', 'link.json', 'x.html', 'no-extension'];
+  const OUTPUTS = [undefined, 'd.json', './d.json', 'sub/../d.json', 'there/d.json', 'there/sub/../d.json', 'link.json', 'hard.json', 'x.html', 'o.html', 'new/deep/o.html', 'sub', 'no-extension', 'sub/o.html'];
+
+  it('never changes its input, writes one whole file or none, and leaves nothing else behind', async () => {
+    let n = 0;
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom(...INPUTS), fc.constantFrom(...OUTPUTS), fc.constantFrom(valid, warned, broken, '{'), fc.boolean(), async (input, out, content, bom) => {
+        const dir = join(root, `${n++}`);
+        mkdirSync(join(dir, 'sub'), { recursive: true });
+        const text = `${bom ? '\uFEFF' : ''}${typeof content === 'string' ? content : JSON.stringify(content)}`;
+        for (const name of ['d.json', 'x.html', 'no-extension', 'hard.json']) writeFileSync(join(dir, name), text);
+        symlinkSync('d.json', join(dir, 'link.json'));
+        symlinkSync('.', join(dir, 'there'));
+        const at = (name: string) => `${dir}/${name}`;
+        const before = files(dir);
+        const target = out === undefined ? at(`${input.replace(/\.json$/, '')}${input.endsWith('.html') ? '' : '.html'}`) : at(out);
+
+        const r = await deliverCommand(at(input), { template: TEMPLATE, out: out && at(out) });
+
+        expect(readFileSync(at(input), 'utf8')).toBe(text);
+        expect(files(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+        if (r.code === 0) {
+          const html = readFileSync(target);
+          expect(r.stdout).toBe(`delivered ${target} · sha256 ${createHash('sha256').update(html).digest('hex')} · ${html.length} bytes\n`);
+          expect(html.toString()).toContain('</script>');
+          expect(r.stderr === '').toBe(content === valid);
+          expect(files(dir).filter((f) => !before.includes(f)).length).toBeLessThanOrEqual(1);
+        } else {
+          expect(files(dir)).toEqual(before);
+          expect(r.stdout).toBe('');
+          expect(r.stderr).toMatch(r.code === 1 ? /✗ 1 error\n$/ : /^stackmap: (refusing to overwrite the input|cannot write) .+\n$/);
+        }
+        expect(r.code === 1).toBe(typeof content === 'string' || content === broken ? !/^stackmap: refusing/.test(r.stderr) : false);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('gives an unexpected failure as exit 2 with one line on stderr', async () => {
+    const input = join(root, 'internal.json');
+    writeFileSync(input, JSON.stringify(valid));
+    await fc.assert(
+      fc.asyncProperty(markup, async (template) => {
+        const r = await deliverCommand(input, { template });
+        expect(r).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^stackmap: internal error: viewer template must .+\n$/) });
+      }),
+    );
+  });
+});
+
+describe('validate', () => {
+  it('says the same with and without a byte order mark', async () => {
+    const [plain, marked] = [join(root, 'plain.json'), join(root, 'marked.json')];
+    await fc.assert(
+      fc.asyncProperty(fc.oneof(fc.json(), fc.constantFrom(valid, warned, broken).map((d) => JSON.stringify(d)), fc.string()), fc.boolean(), async (text, json) => {
+        fc.pre(!text.startsWith('\uFEFF'));
+        writeFileSync(plain, text);
+        writeFileSync(marked, `\uFEFF${text}`);
+        expect(await validateCommand(marked, { json })).toEqual(await validateCommand(plain, { json }));
+      }),
+    );
+  });
+});
+
+describe('writeAtomic', () => {
+  it('creates the folders a path names, replaces what is there, and leaves no other file', async () => {
+    let n = 0;
+    const name = fc.string({ unit: fc.constantFrom(...'ab .-_é注'), minLength: 1, maxLength: 8 }).filter((s) => !/^\.*$/.test(s));
+    await fc.assert(
+      fc.property(fc.array(name, { minLength: 1, maxLength: 5 }), fc.array(fc.string(), { minLength: 1, maxLength: 3 }), (parts, writes) => {
+        const dir = join(root, `w${n++}`);
+        const path = join(dir, ...parts);
+        for (const data of writes) writeAtomic(path, data);
+        expect(readFileSync(path)).toEqual(Buffer.from(writes.at(-1)!));
+        expect(readdirSync(dirname(path))).toEqual([basename(path)]);
+        expect(files(dir)).toEqual([path]);
+      }),
+    );
+  });
+
+  it('leaves a target it cannot replace as it was', () => {
+    const dir = join(root, 'taken');
+    mkdirSync(join(dir, 'o.html'), { recursive: true });
+    expect(() => writeAtomic(join(dir, 'o.html'), 'x')).toThrow(/^cannot write /);
+    expect(existsSync(join(dir, 'o.html'))).toBe(true);
+    expect(readdirSync(dir)).toEqual(['o.html']);
+  });
+});
