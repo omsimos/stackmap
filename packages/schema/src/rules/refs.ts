@@ -84,7 +84,7 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
   });
 
   d.nodes.forEach((n, i) => {
-    if (n.lane === undefined || !d.lanes || laneIds.has(n.lane)) return;
+    if (n.lane === undefined || !d.lanes?.length || laneIds.has(n.lane)) return;
     const tied = lanesOfGroup(d, n.group);
     // Once there is such a lane every node naming it is in it, and its group with it.
     const splits = d.nodes.some((m) => m.lane === n.lane && lanesOfGroup(d, m.group).length);

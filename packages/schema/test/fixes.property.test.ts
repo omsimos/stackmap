@@ -88,6 +88,12 @@ it('a message that shares its id with an earlier one is not offered to a phase t
   expectFixesToWork({ kind: 'sequence', title: 't', nodes: [step('a'), step('b')], edges, phases: [{ id: 'p', label: 'p', edges: ['first', 'last'] }] }, 'semantics/phase-gap');
 });
 
+it('an empty list of lanes is one finding, not one more for each node that names a lane', () => {
+  const d = { kind: 'workflow', title: 't', lanes: [], nodes: [step('a', { lane: 'l' }), step('b')], edges: [{ id: 'e', from: 'a', to: 'b' }] };
+  expect(findings(d).filter((x) => x.severity === 'error').map((x) => x.code)).toEqual(['semantics/missing-lanes']);
+  expectFixesToWork(d, 'refs/');
+});
+
 const many = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
 const base = { kind: 'architecture', title: 't', nodes: [step('a'), step('b')], edges: [{ id: 'e', from: 'a', to: 'b' }] };
 it.each<[string, string, object]>([
