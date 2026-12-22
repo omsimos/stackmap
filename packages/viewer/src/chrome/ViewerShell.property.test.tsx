@@ -92,20 +92,23 @@ describe('the header', () => {
 
 describe('full screen', () => {
   let current: Element | null = null;
-  let inFlight: (() => void)[] = [];
+  /** What the browser has been asked to show and has not got to yet; null asks it to leave full screen. */
+  let inFlight: (Element | null)[] = [];
   const change = (to: Element | null) => {
+    // Full screen ends once, whoever asked: Chromium answers every request to leave with it.
+    if (!to) inFlight = inFlight.filter(Boolean);
     if (current === to) return;
     current = to;
     document.dispatchEvent(new Event('fullscreenchange'));
   };
-  const land = () => act(() => inFlight.shift()?.());
+  const land = () => act(() => void (inFlight.length && change(inFlight.shift()!)));
   const presenting = () => !!document.querySelector('[role="group"][aria-label="Presentation"]');
 
   beforeEach(() => {
     current = null;
     inFlight = [];
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => current });
-    document.exitFullscreen = () => Promise.resolve(void inFlight.push(() => change(null)));
+    document.exitFullscreen = () => (current ? Promise.resolve(void inFlight.push(null)) : Promise.reject(new TypeError('Document not active')));
   });
   afterEach(() => {
     Reflect.deleteProperty(document, 'fullscreenElement');
@@ -117,19 +120,23 @@ describe('full screen', () => {
   const step = fc.constantFrom('f' as const, 'f' as const, 'f' as const, 'land' as const, 'land' as const, 'z' as const, 'z' as const, 'h' as const, 'leave' as const);
   const script = fc.array(step, { minLength: 3, maxLength: 10 });
   const mostlyGranted = fc.constantFrom(true, true, true, false);
-  const play = (steps: ('f' | 'z' | 'h' | 'land' | 'leave')[], granted: boolean, after: () => void) => {
+  const play = (steps: ('f' | 'z' | 'h' | 'land' | 'leave')[], granted: boolean, after: (step: (typeof steps)[number]) => void, before: typeof after = () => {}) => {
     current = null;
     inFlight = [];
     Element.prototype.requestFullscreen = function () {
-      return granted ? Promise.resolve(void inFlight.push(() => change(this))) : Promise.reject(new TypeError('not allowed'));
+      if (!granted) return Promise.reject(new TypeError('not allowed'));
+      // Like Chromium: asking again while still full screen does nothing, even with a request to leave on its way.
+      if (current !== this) inFlight.push(this);
+      return Promise.resolve();
     };
     open();
     seen.stages.length = 0;
     for (const step of steps) {
+      before(step);
       if (step === 'land') land();
       else if (step === 'leave') act(() => change(null));
       else press(step);
-      after();
+      after(step);
     }
   };
 
@@ -144,6 +151,22 @@ describe('full screen', () => {
         holds();
       }),
       runs,
+    ));
+
+  it('presents exactly when the last F, or leaving full screen since, says so', () =>
+    fc.assert(
+      fc.property(script, mostlyGranted, (steps, granted) => {
+        let asked = false;
+        const holds = () => inFlight.length || expect(presenting()).toBe(asked);
+        play(steps, granted, holds, (step) => {
+          if (step === 'f') asked = !presenting();
+          // Leaving while the viewer's own request to leave is on its way can only look like that request landing.
+          if (step === 'leave' && current && !inFlight.includes(null)) asked = false;
+        });
+        while (inFlight.length) land();
+        holds();
+      }),
+      { numRuns: 100 },
     ));
 
   it('refits the diagram each time the stage gets another size: focus on or off, full screen landed or left', () =>
