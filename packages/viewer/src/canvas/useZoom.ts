@@ -80,6 +80,16 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
         const { x, y, k } = event.transform;
         setTransform({ x, y, k });
       });
+    // d3 zooms out for a long glide, below the range too, and a press could stop it there.
+    const path = z.interpolate();
+    z.interpolate((from, to) => {
+      const at = path(from, to);
+      const widest = Math.max(1, el.clientWidth, el.clientHeight) / MIN_ZOOM;
+      return (t) => {
+        const [x, y, width] = at(t);
+        return [x, y, Math.min(width, widest)];
+      };
+    });
     // Double-click zoom is a surprise in a viewer where clicks will select nodes (M3).
     sel.call(z).on('dblclick.zoom', null);
     // d3 claims every touch; in a scrolling page the browser keeps one-finger scrolling.

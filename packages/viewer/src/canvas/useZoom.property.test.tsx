@@ -62,6 +62,9 @@ function mount(content: Rect, size: Size) {
     camera: () => api.transform,
     do: (move: (c: ViewportApi) => void) => act(() => move(api)),
     wheel: (deltaY: number, p: Point) => void fireEvent.wheel(stage, { deltaY, clientX: p.x, clientY: p.y }),
+    // d3 listens on `event.view`, which jsdom can't be given here.
+    mouse: (type: 'mousedown' | 'mousemove' | 'mouseup', p: Point) =>
+      void fireEvent(stage, Object.defineProperty(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y }), 'view', { value: window })),
     resize(next: Size) {
       Object.assign(at, next);
       act(() => resized.forEach((notify) => notify()));
@@ -69,6 +72,12 @@ function mount(content: Rect, size: Size) {
   };
 }
 type Mounted = ReturnType<typeof mount>;
+function drag(m: Mounted, p: Point, dx: number, dy: number) {
+  const to = { x: p.x + dx, y: p.y + dy };
+  m.mouse('mousedown', p);
+  if (dx || dy) m.mouse('mousemove', to);
+  m.mouse('mouseup', to);
+}
 
 function withStage(content: Rect, size: Size, body: (m: Mounted) => void) {
   const m = mount(content, size);
@@ -227,10 +236,8 @@ describe('camera moves', () => {
       heading.map((h) => (m: Mounted) => m.do(h.run)),
       zoomPress.map((z) => (m: Mounted) => m.do(z.run)),
       fc.tuple(int(-400, 400), point).map(([d, p]) => (m: Mounted) => m.wheel(d, p)),
-      point.map((p) => (m: Mounted) => {
-        wait(SETTLE);
-        m.do((c) => c.centerOn(p, { instant: true }));
-      }),
+      point.map((p) => (m: Mounted) => m.do((c) => c.centerOn(p, { instant: true }))),
+      fc.tuple(point, step, step).map(([p, dx, dy]) => (m: Mounted) => drag(m, p, dx, dy)),
       stageSize.map((s) => (m: Mounted) => m.resize(s)),
       fc.oneof(heading, zoomPress).map((last) => (m: Mounted) => {
         m.do(last.run);
@@ -238,25 +245,23 @@ describe('camera moves', () => {
       }),
     );
     await fc.assert(
-      fc.property(contentRect, stageSize, fc.array(fc.tuple(press, int(0, 200)), { maxLength: 10 }), fc.boolean(), (content, size, presses, unhurried) => {
+      fc.property(contentRect, stageSize, fc.array(fc.tuple(press, int(0, 200)), { maxLength: 10 }), (content, size, presses) => {
         withStage(content, size, (m) => {
           const sane = () => {
             const { x, y, k } = m.camera();
             expect([x, y, k].every(Number.isFinite)).toBe(true);
-            expect(k).toBeGreaterThan(0);
+            expect(k).toBeGreaterThanOrEqual(MIN_ZOOM - EPS);
             expect(k).toBeLessThanOrEqual(MAX_ZOOM + EPS);
           };
           for (const [p, ms] of presses) {
             p(m);
             sane();
-            wait(unhurried ? SETTLE : ms);
+            wait(ms);
             sane();
           }
           wait(SETTLE);
           expect(m.stage.hasAttribute('data-moving')).toBe(false);
           const rest = m.camera();
-          // d3 dips the zoom on a long pan, and a move that cuts one short after a wheel or a zoom step keeps the dip.
-          if (unhurried) expect(rest.k).toBeGreaterThanOrEqual(MIN_ZOOM - EPS);
           wait(SETTLE);
           expect(m.camera()).toEqual(rest);
         });
