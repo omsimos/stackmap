@@ -33,19 +33,18 @@ export interface Bar {
   to: number;
   /** the self-message that drew it, for nested bars */
   self?: string;
-  /** who called, and the last row the participant was busy (opened or sent) */
+  /** who called */
   caller?: string;
-  busy?: number;
 }
 
 /**
  * Activation bars by simulation over the messages in order, per participant a stack of open bars:
  * - a call to an idle participant opens a bar; a call to one that is waiting on its own call nests a bar inside,
  *   when it is a callback or comes from a new caller (a caller repeating its request with no reply drawn stays in
- *   the bar it opened); a call from someone new to a participant that is busy but waiting on nobody first ends the
- *   old bar where it was last busy;
+ *   the bar it opened); a call from someone new to a participant that is busy but waiting on nobody first ends its
+ *   old bars at its last message;
  * - a reply closes the replier's bar opened by the one it answers (else its innermost), with any nested inside;
- * - a self-call nests a short bar; sending or receiving keeps a bar busy;
+ * - a self-call nests a short bar;
  * - a bar still open at the end runs to its participant's last message.
  */
 export function activations(edges: DiagramEdge[]): Bar[] {
@@ -59,10 +58,6 @@ export function activations(edges: DiagramEdge[]): Bar[] {
     if (!st) stacks.set(p, (st = []));
     return st;
   };
-  const touch = (p: string, row: number) => {
-    const top = stacks.get(p)?.at(-1);
-    if (top) top.busy = row;
-  };
   /** Whether `p` is waiting on `q`, directly or down its chain of calls: a call from `q` is then a callback. */
   const awaits = (p: string, q: string) => {
     const seen = new Set([p]);
@@ -75,15 +70,14 @@ export function activations(edges: DiagramEdge[]): Bar[] {
     return false;
   };
   edges.forEach((e, row) => {
+    const lastBefore = last.get(e.to);
     last.set(e.from, row);
     last.set(e.to, row);
-    touch(e.from, row);
     if (e.from === e.to) {
       bars.push({ participant: e.from, depth: stackOf(e.from).length, from: row, to: row, self: e.id });
       return;
     }
     if (e.kind === 'return') {
-      touch(e.to, row);
       const st = stackOf(e.from);
       let i = st.map((b) => b.caller).lastIndexOf(e.to);
       if (i < 0) i = st.length - 1;
@@ -98,20 +92,18 @@ export function activations(edges: DiagramEdge[]): Bar[] {
     const top = st.at(-1);
     if (top && !pending && top.caller !== e.from) {
       // Busy with someone else and waiting on nobody: that earlier work is done.
-      for (const bar of st.splice(0)) bar.to = bar.busy ?? bar.from;
+      for (const bar of st.splice(0)) bar.to = lastBefore!;
     }
-    // Receiving counts as busy, but only for work this message belongs to (checked above).
-    touch(e.to, row);
     // Without the caller check, every repeat of an unanswered request would nest one bar deeper.
     if (!st.length || (pending && e.kind !== 'async' && (awaits(e.to, e.from) || !st.some((b) => b.caller === e.from)))) {
-      const bar: Bar = { participant: e.to, depth: st.length, from: row, to: row, caller: e.from, busy: row };
+      const bar: Bar = { participant: e.to, depth: st.length, from: row, to: row, caller: e.from };
       st.push(bar);
       bars.push(bar);
     }
     if (e.kind !== 'async') waiting.set(e.from, [...(waiting.get(e.from) ?? []), e.to]);
   });
   for (const st of stacks.values()) for (const bar of st) bar.to = last.get(bar.participant)!;
-  return bars.map(({ caller: _c, busy: _b, ...b }) => b);
+  return bars.map(({ caller: _, ...b }) => b);
 }
 
 export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {

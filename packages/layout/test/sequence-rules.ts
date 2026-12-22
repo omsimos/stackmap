@@ -55,6 +55,13 @@ export const BAR_RULES: Record<string, (messages: Message[], bars: Bar[]) => boo
       }),
     ),
 
+  'a caller stays on the bar it called from until it is answered, unless it replies first': (messages, bars) =>
+    [...answers(messages)].every(([call, reply]) => {
+      const caller = messages[call]!.from;
+      if (messages.slice(call, reply).some((m) => isReply(m) && m.from === caller)) return true;
+      return bars.every((b) => b.self || b.participant !== caller || !covers(b, call) || b.from === call || b.to >= reply);
+    }),
+
   'a callback opens a bar of its own': (messages, bars) =>
     messages.every((m, row) => !isBlocking(m) || bars.some((b) => b.participant === m.to && b.from === row) || !heldUpBy(messages, row, m.to, m.from)),
 

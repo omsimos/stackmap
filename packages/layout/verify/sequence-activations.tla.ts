@@ -34,3 +34,6 @@ export const everyRuleHolds = () => broken.length === 0;
 /** @always */
 export const barsStayWhereTheyBegan = (before: { bars: Bar[] }) =>
   before.bars.every((b, i) => bars[i]?.participant === b.participant && bars[i]?.depth === b.depth && bars[i]?.from === b.from);
+
+/** @always */
+export const barsNeverShrink = (before: { bars: Bar[] }) => before.bars.every((b, i) => bars[i] !== undefined && bars[i].to >= b.to);
