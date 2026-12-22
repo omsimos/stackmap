@@ -17,7 +17,8 @@ const offLine = (p: Point, line: Point[]) =>
       return gap(p, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
     }),
   );
-const fraction = fc.double({ min: 0, max: 1, noNaN: true });
+/** Evenly spread: `fc.double` spreads over representable floats, so nearly every draw from 0 to 1 is close to 0. */
+const fraction = fc.integer({ min: 0, max: 100_000 }).map((n) => n / 100_000);
 
 const stub: Point[] = [{ x: 0, y: 0 }];
 const edges = (n: number, maxLength = 12): fc.Arbitrary<FlowEdge[]> =>
@@ -90,7 +91,7 @@ describe('a flow', () => {
 
   it('a pulse is never off its path, its trail is behind its head, and every fade runs from 0 to 1', () =>
     fc.assert(
-      fc.property(anyFlow, fc.double({ min: -20_000, max: 200_000, noNaN: true }), (flow, ms) => {
+      fc.property(anyFlow, fc.integer({ min: -200_000, max: 2_000_000 }).map((n) => n / 10), (flow, ms) => {
         for (const p of flow.pulses) {
           const f = pulseFrame(flow, p, ms);
           if (!f) continue;
