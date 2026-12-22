@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DiagramDraft } from '@stackmap/core';
 import { deliverCommand, validateCommand } from '../src/commands';
 import { EMPTY_DATA_BLOCK } from '../src/embed';
-import { writeAtomic } from '../src/io';
+import { CliError, writeAtomic } from '../src/io';
 import { markup } from './arbitraries';
 
 const TEMPLATE = `<!doctype html><head><title>stackmap</title></head>${EMPTY_DATA_BLOCK}`;
@@ -111,11 +111,24 @@ describe('writeAtomic', () => {
     );
   });
 
-  it('leaves a target it cannot replace as it was', () => {
-    const dir = join(root, 'taken');
-    mkdirSync(join(dir, 'o.html'), { recursive: true });
-    expect(() => writeAtomic(join(dir, 'o.html'), 'x')).toThrow(/^cannot write /);
-    expect(existsSync(join(dir, 'o.html'))).toBe(true);
-    expect(readdirSync(dir)).toEqual(['o.html']);
+  it('says it cannot write, and leaves every file as it was, whatever stands in the way', async () => {
+    let n = 0;
+    const folders = fc.array(fc.constantFrom('new', 'deep'), { maxLength: 2 });
+    await fc.assert(
+      fc.property(fc.constantFrom('taken/o.html', 'file/o.html', 'nowhere/o.html', 'x'.repeat(256)), folders, (blocked, below) => {
+        const dir = join(root, `blocked${n++}`);
+        mkdirSync(join(dir, 'taken', 'o.html'), { recursive: true });
+        writeFileSync(join(dir, 'file'), 'kept');
+        symlinkSync('missing', join(dir, 'nowhere'));
+        const path = blocked === 'taken/o.html' ? join(dir, blocked) : join(dir, dirname(blocked), ...below, basename(blocked));
+        const before = files(dir);
+        const write = () => writeAtomic(path, 'x');
+        expect(write).toThrow(CliError);
+        expect(write).toThrow(`cannot write ${path}: `);
+        expect(files(dir)).toEqual(before);
+        expect(existsSync(join(dir, 'taken', 'o.html'))).toBe(true);
+        expect(readFileSync(join(dir, 'file'), 'utf8')).toBe('kept');
+      }),
+    );
   });
 });
