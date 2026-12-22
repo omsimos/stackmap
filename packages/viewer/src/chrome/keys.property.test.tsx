@@ -147,11 +147,13 @@ describe('a search', () => {
     { weight: 2, arbitrary: fc.record({ key: fc.constantFrom('f', 'h', 'z', 'Escape'), at: fc.nat() }) },
   );
 
-  it('dims the diagram only while its box is on screen', () =>
+  it('dims the diagram only while its box is on screen, and hiding the toolbar takes the box and the filter away', () =>
     fc.assert(
       fc.property(fc.array(step, { minLength: 2, maxLength: 8 }), (script) => {
         open();
+        const folded = () => !!screen.queryByRole('button', { name: 'Show the toolbar (H)' });
         for (const s of script) {
+          const before = folded();
           if (s === 'search') {
             press('/');
             if (searchBox()) fireEvent.change(searchBox()!, { target: { value: 'orders' } });
@@ -162,9 +164,10 @@ describe('a search', () => {
             focusOn(s.at);
             press(s.key);
           }
+          if (folded() && !before) expect(searchBox() ?? screen.queryByRole('group', { name: 'Show node types' })).toBeNull();
           if (!searchBox()) expect(document.querySelectorAll('.sm-card[data-emphasis="dim"]')).toHaveLength(0);
         }
       }),
-      runs,
+      { numRuns: 80 },
     ));
 });
