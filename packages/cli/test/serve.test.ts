@@ -55,7 +55,6 @@ async function subscribe(url: string) {
   return { hello, next, close: () => reader.cancel() };
 }
 const isDiag = (ok: boolean) => (e: Sse) => e.event === 'diagnostics' && JSON.parse(e.data).ok === ok;
-const isReload = (e: Sse) => e.event === 'reload';
 
 const page = async (url: string) => (await fetch(url)).text();
 const titleOf = (html: string) => /<title>(.*?)<\/title>/.exec(html)?.[1];
@@ -121,7 +120,7 @@ describe('serve', () => {
     const sse = await subscribe(server.url);
     expect(JSON.parse(sse.hello.data).build).toBe(first);
     write(withTitle('Commerce v2'));
-    await sse.next(isReload);
+    await sse.next(isDiag(true));
     const second = buildOf(await page(server.url));
     expect(second).not.toBe(first);
     await sse.close();
@@ -157,9 +156,9 @@ describe('serve', () => {
     expect(titleOf(await page(url))).toBe('Commerce API · stackmap');
 
     write(withTitle('Commerce v2'));
-    await sse.next(isDiag(true));
-    await sse.next(isReload);
+    const fixed = await sse.next(isDiag(true));
     expect(titleOf(await page(url))).toBe('Commerce v2 · stackmap');
+    expect(JSON.parse(fixed.data).build).toBe(buildOf(await page(url)));
     await sse.close();
   });
 
@@ -172,7 +171,7 @@ describe('serve', () => {
     expect(JSON.parse(gone.data).diagnostics[0]).toMatchObject({ code: 'io/unreadable' });
     expect(titleOf(await page(server.url))).toBe('Commerce API · stackmap');
     write(withTitle('Back again'));
-    await sse.next(isReload);
+    await sse.next(isDiag(true));
     expect(titleOf(await page(server.url))).toBe('Back again · stackmap');
     await sse.close();
   });

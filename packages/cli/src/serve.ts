@@ -75,8 +75,8 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
   let lastInput = '';
   const clients = new Set<ServerResponse>();
 
-  const send = (res: ServerResponse, event: string, data: string) => res.write(`event: ${event}\ndata: ${data}\n\n`);
-  const broadcast = (event: string, data: string) => clients.forEach((res) => send(res, event, data));
+  /** A tab reloads when the build in here isn't the one it shows. */
+  const sendState = (res: ServerResponse) => res.write(`event: diagnostics\ndata: ${JSON.stringify(state)}\n\n`);
 
   const publish = (next: { ok: boolean; diagnostics: Diagnostic[] }, html?: string) => {
     const key = createHash('sha256').update(JSON.stringify(next)).update(html ?? '').digest('hex');
@@ -88,9 +88,8 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
       page = withLive(html, build);
     }
     state = { ...next, build };
-    broadcast('diagnostics', JSON.stringify(state));
+    clients.forEach(sendState);
     if (html !== undefined) {
-      broadcast('reload', '');
       log(`✓ ${basename(path)} ${first ? 'ready' : 'reloaded'}`);
     } else {
       const errors = state.diagnostics.filter((d) => d.severity === 'error').length;
@@ -135,7 +134,7 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
     } else if (req.method === 'GET' && pathname === '/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write('retry: 1000\n\n');
-      send(res, 'diagnostics', JSON.stringify(state));
+      sendState(res);
       clients.add(res);
       req.on('close', () => clients.delete(res));
     } else {
