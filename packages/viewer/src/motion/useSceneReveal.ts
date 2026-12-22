@@ -55,10 +55,12 @@ export function useSceneReveal(root: RefObject<HTMLElement | null>, scene: Scene
       const at = sequence ? e.points[0]!.y : undefined;
       targets.edges.push({ el: path, from: at ?? centre.get(e.from) ?? 0, to: at ?? centre.get(e.to) ?? 0, async: e.kind !== 'sync', label });
     }
-    // A sequence's activation bars arrive with the message that opens them.
+    // A sequence's activation bars arrive with the message that opens them: the first to land on them.
     if (sequence) {
       el.querySelectorAll<HTMLElement>('[data-activation]').forEach((bar, i) => {
-        if (fresh(`n:${scene.activations[i]!.node}`)) targets.items.push({ el: bar, at: 0, kind: 'frame' });
+        const { node, rect } = scene.activations[i]!;
+        const opens = scene.edges.find((e) => e.to === node && e.points.at(-1)!.y >= rect.y);
+        if (fresh(`n:${node}`)) targets.items.push({ el: bar, at: (opens?.points[0] ?? rect).y, kind: 'bar' });
       });
     }
     const motion = revealScene(targets);

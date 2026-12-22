@@ -105,8 +105,8 @@ export function revealChrome(panels: HTMLElement[]): Motion {
 }
 
 export interface RevealTargets {
-  /** cards and frames to bring in, and the position along the reading direction that orders them */
-  items: { el: HTMLElement; at: number; kind: 'card' | 'frame' }[];
+  /** cards, frames and activation bars to bring in, and the position along the reading direction that orders them */
+  items: { el: HTMLElement; at: number; kind: 'card' | 'frame' | 'bar' }[];
   edges: { el: SVGPathElement; from: number; to: number; async: boolean; label?: HTMLElement }[];
 }
 
@@ -122,11 +122,12 @@ export function revealScene({ items, edges }: RevealTargets): Motion {
   const min = Math.min(...positions);
   const range = Math.max(...positions) - min || 1;
   const wave = (at: number) => ((at - min) / range) * WAVE_SPAN;
-  const edgeDelay = (e: RevealTargets['edges'][number]) => 60 + wave(Math.max(e.from, e.to)) + DURATION.card * 0.5;
+  const lineDelay = (at: number) => 60 + wave(at) + DURATION.card * 0.5;
+  const edgeDelay = (e: RevealTargets['edges'][number]) => lineDelay(Math.max(e.from, e.to));
   return group([
     ...items.map((i) =>
-      i.kind === 'frame'
-        ? play(i.el, fade, 320, wave(i.at) * 0.6)
+      i.kind !== 'card'
+        ? play(i.el, fade, 320, i.kind === 'bar' ? lineDelay(i.at) : wave(i.at) * 0.6)
         : play(i.el, fadeUp('translateY(6px) scale(0.985)'), DURATION.card, 60 + wave(i.at)),
     ),
     // Async edges keep their dash pattern, so they fade rather than draw.
