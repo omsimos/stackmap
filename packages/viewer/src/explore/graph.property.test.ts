@@ -194,4 +194,25 @@ describe('neighbourInDirection', () => {
       }),
       { numRuns: 500 },
     ));
+
+  it('leads from any card to every other, one arrow at a time', () => {
+    // On a coarse grid many cards line up or lie equally far away.
+    const cell = fc.integer({ min: 0, max: 5 });
+    const placed = fc.oneof(fc.tuple(side, side), fc.tuple(cell, cell));
+    const apart = fc
+      .uniqueArray(placed, { minLength: 1, maxLength: 25, size: 'max', selector: String })
+      .map((list) => Object.fromEntries(list.map(([x, y], i) => [`c${i}`, { x, y, width: 240, height: 80 }])));
+    return fc.assert(
+      fc.property(apart, (all) => {
+        const ids = Object.keys(all);
+        const moves = new Map(ids.map((id) => [id, directions.map((d) => neighbourInDirection(all, id, d) ?? id)]));
+        for (const start of ids) {
+          const reached = new Set([start]);
+          for (const at of reached) for (const to of moves.get(at)!) reached.add(to);
+          expect(ids.filter((id) => !reached.has(id))).toEqual([]);
+        }
+      }),
+      { numRuns: 2000 },
+    );
+  });
 });
