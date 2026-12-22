@@ -55,6 +55,17 @@ describe('a text is never measured narrower than a browser draws it', () => {
   });
 });
 
+it('kerning joins only characters of the font', async () => {
+  const outside = fc.oneof(fc.constantFrom(...WIDE, ...PICTOGRAPHS), fc.integer({ min: 0x20000, max: 0x200ff }).map((cp) => String.fromCodePoint(cp)));
+  await fc.assert(
+    fc.property(fc.constantFrom(...PRINTABLE), outside, face, fc.boolean(), (inside, out, f, first) => {
+      const w = (t: string) => textWidths(t, f, 1000).exact;
+      expect(w(first ? inside + out : out + inside)).toBeCloseTo(w(inside) + w(out), 6);
+    }),
+    { numRuns: 2000 },
+  );
+});
+
 it('a character outside the font counts once, however many code units it takes', async () => {
   await fc.assert(
     fc.property(fc.constantFrom(...WIDE, ...PICTOGRAPHS), face, size, (ch, f, px) => {
