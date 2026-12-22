@@ -134,6 +134,16 @@ test('the viewer’s keys work only while it has focus', async ({ page }) => {
   await expect(search).toBeVisible();
 });
 
+test('T still traces in the viewer after ticking a type in its filter', async ({ page }) => {
+  await page.goto('/');
+  const viewer = page.getByRole('group', { name: /The stackmap viewer/ });
+  await viewer.locator('.sm-card[data-card-id="api"]').click();
+  await viewer.getByRole('button', { name: 'Filter by type' }).click();
+  await viewer.getByRole('group', { name: 'Show node types' }).getByRole('checkbox').first().click();
+  await page.keyboard.press('t');
+  await expect(page.getByRole('group', { name: 'Try the viewer' }).getByRole('button', { name: /Trace/ })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the kind tabs swap the stage, by click and by arrow key', async ({ page }) => {
   await page.goto('/');
   const tabs = page.getByRole('tablist', { name: 'Diagram kinds' });

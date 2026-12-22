@@ -6,7 +6,7 @@ import { KIND_LABELS, type LaidOutDiagram } from '@stackmap/core';
 import { CanvasPanel } from '@stackmap/viewer/src/canvas/CanvasPanel';
 import { DiagramCanvas } from '@stackmap/viewer/src/canvas/DiagramCanvas';
 import { Inspector } from '@stackmap/viewer/src/chrome/Inspector';
-import { Toolbar } from '@stackmap/viewer/src/chrome/Toolbar';
+import { isShortcut, Toolbar } from '@stackmap/viewer/src/chrome/Toolbar';
 import { ViewTabs } from '@stackmap/viewer/src/chrome/ViewTabs';
 import { ExploreProvider, useExplore } from '@stackmap/viewer/src/explore/ExploreContext';
 import { formatHash } from '@stackmap/viewer/src/explore/state';
@@ -16,8 +16,6 @@ import type { StaticDiagram } from '@/lib/data/static-html';
 import { FitDiagram } from '@/components/diagram/FitDiagram';
 import { toggleTheme, useTheme } from '@/components/site/theme';
 import './viewer.css';
-
-const typing = (t: EventTarget) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 const INTRO_MS = 1100;
 
@@ -74,7 +72,7 @@ function useAutoplay(frame: RefObject<HTMLElement | null>, live: boolean) {
 
 /** The viewer's T: trace the selection. A delivered file traces from the toolbar; the embed adds the key. */
 function onTraceKey(e: KeyboardEvent, selected: string | null, trace: () => void) {
-  if ((e.key !== 't' && e.key !== 'T') || e.metaKey || e.ctrlKey || e.altKey || e.repeat || typing(e.target) || !selected) return;
+  if ((e.key !== 't' && e.key !== 'T') || !selected || !isShortcut(e.nativeEvent)) return;
   e.preventDefault();
   trace();
 }
