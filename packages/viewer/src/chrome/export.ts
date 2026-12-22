@@ -63,7 +63,10 @@ async function snapshot<T>(
   const height = Math.ceil(content.height + 2 * EXPORT_PADDING);
   const scale = scaleFor(width, height);
   const stage = getComputedStyle(document.documentElement).getPropertyValue('--sm-stage').trim();
-  fontCss ??= getFontEmbedCSS(node);
+  fontCss ??= getFontEmbedCSS(node).catch((e) => {
+    fontCss = undefined;
+    throw e;
+  });
   const options: Options = {
     width,
     height,

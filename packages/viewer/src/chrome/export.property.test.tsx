@@ -130,6 +130,27 @@ describe('the snapshot', () => {
       { numRuns: 60 },
     ));
 
+  it('reads the fonts once, and again only after a read that failed', () =>
+    fc.assert(
+      fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }), async (loads) => {
+        vi.resetModules();
+        const page = await import('html-to-image');
+        const fresh = await import('./export');
+        vi.mocked(page.toBlob).mockImplementation(shoot(new Blob(['png'])));
+        let reads = 0;
+        vi.mocked(page.getFontEmbedCSS).mockImplementation(async () => {
+          if (!loads[reads++]) throw new Error('no fonts');
+          return '@font-face{}';
+        });
+        const said: string[] = [];
+        for (const _ of loads) said.push(await fresh.exportPng({ x: 0, y: 0, width: 10, height: 10 }, 1).then(() => 'saved', (e: Error) => e.message));
+        const loaded = loads.includes(true) ? loads.indexOf(true) : loads.length;
+        expect(said).toEqual(loads.map((_, i) => (i < loaded ? 'no fonts' : 'saved')));
+        expect(reads).toBe(Math.min(loaded + 1, loads.length));
+      }),
+      { numRuns: 30 },
+    ));
+
   it('never catches a playing pulse', async () => {
     await exportPng({ x: 0, y: 0, width: 10, height: 10 }, 1);
     const { filter } = taken.at(-1)!;
