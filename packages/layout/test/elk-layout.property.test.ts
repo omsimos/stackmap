@@ -121,14 +121,9 @@ describe('edge labels in architecture and dataflow layouts', () => {
   const TITLE_CLEARANCE = 8;
   const frames = (d: DiagramDraft, out: LaidOutDiagram) => (d.groups ?? []).map((g) => ({ rect: out.groups[g.id]!, band: GROUP_LABEL_BAND, title: Math.ceil(titleRoom(g)) + TITLE_CLEARANCE }));
 
-  it('are placed for every labelled edge, short of the right and bottom edges', () =>
+  it('are placed inside the diagram for every labelled edge', () =>
     holdsFor((d, out) => {
-      for (const e of d.edges) {
-        if (!e.label) continue;
-        const r = pill(out.labels![e.id]!, e.label);
-        expect(r.x + r.width, e.id).toBeLessThanOrEqual(out.bounds.width);
-        expect(r.y + r.height, e.id).toBeLessThanOrEqual(out.bounds.height);
-      }
+      for (const e of d.edges) if (e.label) expect(holds(box(out.bounds), pill(out.labels![e.id]!, e.label)), e.id).toBe(true);
     }));
 
   const coverNothing = (d: DiagramDraft, out: LaidOutDiagram) => {

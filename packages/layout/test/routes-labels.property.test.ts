@@ -96,11 +96,10 @@ describe('edge labels', () => {
       { numRuns: 500 },
     ));
 
-  it('stay right of the left edge and below the top one, given a spot', () =>
+  it('stay right of the left edge and below the top one, with or without a spot', () =>
     fc.assert(
       fc.property(scene, (s) => {
-        const { labels, forced } = place({ ...s, keepMidpoints: false });
-        fc.pre(forced === 0);
+        const { labels } = place(s);
         for (const e of s.edges) if (e.label) expect(pill(labels[e.id]!, e.label), e.id).toMatchObject({ x: expect.toSatisfy((x: number) => x >= 0), y: expect.toSatisfy((y: number) => y >= 0) });
       }),
       { numRuns: 500 },
