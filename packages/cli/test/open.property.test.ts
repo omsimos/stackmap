@@ -4,7 +4,7 @@ import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browserCommands, isWsl, openWith, startCommand, type Opener } from '../src/open';
 
-type End = { exit: number } | { signal: 'SIGKILL' } | { error: 'ENOENT' | 'EACCES' };
+type End = { exit: number } | { signal: 'SIGKILL' } | { error: 'ENOENT' | 'EACCES' } | { throws: 'ENOTDIR' };
 /** How each command ends, and after how many ms; one that isn't listed never does. */
 const ends = new Map<string, { end: End; after: number }>();
 const spawned: { cmd: string; args: string[] }[] = [];
@@ -20,9 +20,11 @@ vi.mock('node:child_process', () => ({
     spawned.push({ cmd, args });
     const child = Object.assign(new EventEmitter(), { unref: () => {} });
     const planned = ends.get(cmd);
+    if (planned && 'throws' in planned.end) throw Object.assign(new Error(planned.end.throws), { code: planned.end.throws });
     if (planned)
       setTimeout(() => {
         const { end } = planned;
+        if ('throws' in end) return;
         if ('error' in end) child.emit('error', Object.assign(new Error(end.error), { code: end.error }));
         else if ('signal' in end) child.emit('exit', null, end.signal);
         else child.emit('exit', end.exit, null);
@@ -170,6 +172,7 @@ describe('openWith', () => {
     fc.record({ exit: fc.constantFrom(0, 1, 2, 255) }),
     fc.constant({ signal: 'SIGKILL' as const }),
     fc.record({ error: fc.constantFrom('ENOENT' as const, 'EACCES' as const) }),
+    fc.constant({ throws: 'ENOTDIR' as const }),
   );
   const waits = [100, 3000, 15_000];
   const after = fc.oneof(fc.constantFrom(0, ...waits.flatMap((ms) => [ms - 1, ms, ms + 1])), fc.nat(20_000));
@@ -186,7 +189,9 @@ describe('openWith', () => {
           return { cmd: `cmd${i}`, args: [`${i}`], ...(blind ? { blind: true as const } : {}), ...(wait === undefined ? {} : { wait }), ...(elsewhere === null ? {} : { orAt: () => `at${i}` }) };
         });
         const failure = (run: { end: End; after: number } | undefined, blind: boolean, wait = 3000): string | null => {
-          if (!run || run.after > wait) return null;
+          if (!run) return null;
+          if ('throws' in run.end) return `failed (${run.end.throws})`;
+          if (run.after > wait) return null;
           if ('error' in run.end) return run.end.error === 'ENOENT' ? 'not found' : `failed (${run.end.error})`;
           if (blind) return null;
           if ('signal' in run.end) return `was killed by ${run.end.signal}`;

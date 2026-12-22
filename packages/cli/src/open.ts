@@ -136,15 +136,18 @@ async function run(
 
 /** Resolves null once the command exits cleanly or is still running after `wait` ms, else what went wrong. */
 function launch(cmd: string, args: string[], wait: number, blind = false): Promise<string | null> {
-  return new Promise((done) => {
+  return new Promise<string | null>((done, failed) => {
+    // Where the PATH holds a file as if it were a folder, `spawn` throws instead of emitting an error.
     const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsVerbatimArguments: cmd === 'cmd' });
     const timer = setTimeout(() => done(null), wait);
-    const finish = (why: string | null) => {
+    child.once('error', (e) => {
       clearTimeout(timer);
-      done(why);
-    };
-    child.once('error', (e) => finish((e as NodeJS.ErrnoException).code === 'ENOENT' ? NOT_FOUND : `failed (${e.message})`));
-    child.once('exit', (code, signal) => finish(blind ? null : code ? `exited with ${code}` : signal ? `was killed by ${signal}` : null));
+      failed(e);
+    });
+    child.once('exit', (code, signal) => {
+      clearTimeout(timer);
+      done(blind ? null : code ? `exited with ${code}` : signal ? `was killed by ${signal}` : null);
+    });
     child.unref();
-  });
+  }).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? NOT_FOUND : `failed (${e.message})`));
 }
