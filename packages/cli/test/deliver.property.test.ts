@@ -111,6 +111,14 @@ describe('writeAtomic', () => {
     );
   });
 
+  it('follows a link before a `..`, as the system does', () => {
+    const dir = join(root, 'linked');
+    mkdirSync(join(dir, 'real', 'sub'), { recursive: true });
+    symlinkSync(join('real', 'sub'), join(dir, 'deep'));
+    writeAtomic(`${dir}/deep/../sub/o.html`, 'x');
+    expect(files(dir)).toEqual([join(dir, 'deep'), join(dir, 'real', 'sub', 'o.html')]);
+  });
+
   it('writes a name of any length the disk takes', async () => {
     const dir = join(root, 'long');
     await fc.assert(
