@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import ElkApi from 'elkjs/lib/elk-api.js';
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElk } from '../src/elk';
@@ -18,24 +19,34 @@ describe('a thread that lays out graphs', () => {
     { weight: 1, arbitrary: fc.record({ type: fc.constantFrom('error' as const, 'exit' as const) }) },
   );
 
-  it('settles every request it takes once, with its own answer or with why the thread stopped', () =>
+  const fakeThread = () => Object.assign(new EventEmitter(), { postMessage() {}, terminate() {} });
+  const reasons = { error: 'out of memory', exit: 'ELK thread stopped (exit code 1)' };
+  const stop = (thread: EventEmitter, how: keyof typeof reasons) => thread.emit(how, how === 'error' ? new Error(reasons.error) : 1);
+
+  it('settles every request once, with its own answer or with why the thread stopped, those made after that included', () =>
     fc.assert(
       fc.property(fc.array(step, { maxLength: 14 }), fc.constantFrom('error' as const, 'exit' as const), (steps, end) => {
-        const thread = Object.assign(new EventEmitter(), { postMessage() {}, terminate() {} });
+        const thread = fakeThread();
         const port = threadPort(thread);
         const answers = new Map<number, Answer['data'][]>();
         port.onmessage = ({ data }) => void answers.get((data as Answer['data']).id)!.push(data as Answer['data']);
         const waiting: number[] = [];
         const expected = new Map<number, string>();
-        const die = (type: 'error' | 'exit') => {
-          for (const id of waiting.splice(0)) expected.set(id, type === 'error' ? 'out of memory' : 'ELK thread stopped (exit code 1)');
-          thread.emit(type, type === 'error' ? new Error('out of memory') : 1);
+        let stopped = '';
+        let gone = false;
+        const die = (how: 'error' | 'exit') => {
+          if (gone) return;
+          gone = how === 'exit';
+          stopped ||= reasons[how];
+          for (const id of waiting.splice(0)) expected.set(id, stopped);
+          stop(thread, how);
         };
         for (const s of steps) {
           if (s.type === 'ask') {
             const id = answers.size;
             answers.set(id, []);
-            waiting.push(id);
+            if (stopped) expected.set(id, stopped);
+            else waiting.push(id);
             port.postMessage({ id });
           } else if (!('which' in s)) die(s.type);
           else if (waiting.length) {
@@ -51,6 +62,25 @@ describe('a thread that lays out graphs', () => {
         }
       }),
       { numRuns: 1000 },
+    ));
+
+  it('fails the layouts asked of it when it stops, and nothing no one waits for', () =>
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 3 }), fc.integer({ min: 1, max: 3 }), fc.constantFrom('error' as const, 'exit' as const), async (before, after, how) => {
+        const unhandled: unknown[] = [];
+        const note = (reason: unknown) => void unhandled.push(reason);
+        process.on('unhandledRejection', note);
+        const thread = fakeThread();
+        const elk = new ElkApi({ workerFactory: () => threadPort(thread) as never });
+        const ask = (count: number) => Array.from({ length: count }, () => elk.layout({ id: 'root' }).then(() => 'laid out', (e: Error) => e.message));
+        const early = ask(before);
+        stop(thread, how);
+        expect(await Promise.all([...early, ...ask(after)])).toEqual(Array(before + after).fill(reasons[how]));
+        await new Promise(setImmediate);
+        process.off('unhandledRejection', note);
+        expect(unhandled).toEqual([]);
+      }),
+      { numRuns: 60 },
     ));
 });
 

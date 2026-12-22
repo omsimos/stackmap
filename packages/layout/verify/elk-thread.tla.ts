@@ -15,7 +15,6 @@ let inbox: number[] = [];
 /** answers PromisedWorker holds until its setTimeout fires */
 let held: { id: number; failed: boolean }[] = [];
 let fates: Fate[] = ['unasked', 'unasked', 'unasked'];
-let toRunningThread: boolean[] = [false, false, false];
 let disposed = false;
 
 const on: { message: (m: Message) => void; error: (e: Error) => void; exit: (code: number) => void } = { message: () => {}, error: () => {}, exit: () => {} };
@@ -38,8 +37,7 @@ port.onmessage = ({ data }) => {
 
 const ask = (id: number) => {
   fates = fates.map((f, i) => (i === id ? 'waiting' : f));
-  toRunningThread = toRunningThread.map((r, i) => (i === id ? thread === 'running' : r));
-  port.postMessage({ id });
+  port.postMessage({ id, cmd: id === REGISTER ? 'register' : 'layout' });
 };
 export const start = () => {
   if (fates[REGISTER] !== 'unasked') return;
@@ -96,5 +94,7 @@ export const receive = () => {
 
 export const noRequestSettlesTwice = () => !fates.includes('settled twice');
 export const nothingIsAnsweredUnasked = () => held.every((a) => fates[a.id] !== 'unasked');
+/** elkjs has no handler for a registration that fails, so Node would end the process. */
+export const noRegistrationFails = () => fates[REGISTER] !== 'failed';
 /** @eventuallyAlways */
-export const aRequestToARunningThreadSettles = () => fates.every((f, i) => !toRunningThread[i] || f === 'done' || f === 'failed');
+export const everyRequestSettles = () => fates.every((f) => f !== 'waiting');
