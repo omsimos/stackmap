@@ -106,6 +106,20 @@ describe('Escape', () => {
 });
 
 describe('a search', () => {
+  it('keeps what was typed when / is pressed again from outside its box, and goes back to it', () =>
+    fc.assert(
+      fc.property(fc.constantFrom('', 'n', 'orders', ' '), fc.nat(), (typed, place) => {
+        open();
+        press('/');
+        fireEvent.change(searchBox()!, { target: { value: typed } });
+        focusOn(place);
+        press('/');
+        expect(searchBox()).toHaveFocus();
+        expect(searchBox()).toHaveValue(typed);
+      }),
+      runs,
+    ));
+
   const step = fc.oneof(
     { weight: 3, arbitrary: fc.constant('search' as const) },
     { weight: 3, arbitrary: fc.record({ click: fc.constantFrom('Present', 'Hide the toolbar', 'Show the toolbar', 'End presentation', 'Filter by type', 'Focus on the canvas') }) },

@@ -123,9 +123,8 @@ export const pressR = () => {
 };
 export const pressSlash = () => {
   if (leaving || focus === 'searchBox' || !toolbarMounted()) return;
-  // SearchPanel focuses its box as it mounts, not when it is already open.
-  if (s.query === null) focus = 'searchBox';
-  s = explore(s, { type: 'search', query: '' });
+  focus = 'searchBox';
+  if (s.query === null) s = explore(s, { type: 'search', query: '' });
   lensOpen = false;
 };
 

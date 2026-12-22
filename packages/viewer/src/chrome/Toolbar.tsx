@@ -50,6 +50,7 @@ export function Toolbar({
   const root = useRef<HTMLDivElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const lensButton = useRef<HTMLButtonElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   // Popovers opened from the keyboard (`/`, or Enter/Space on the button: a click with detail 0) appear at once.
   const [searchByKey, setSearchByKey] = useState(false);
   const [lensByKey, setLensByKey] = useState(false);
@@ -91,6 +92,7 @@ export function Toolbar({
       }
       if (e.key !== '/') return;
       e.preventDefault();
+      if (searchBox.current) return searchBox.current.focus();
       setSearchByKey(true);
       dispatch({ type: 'search', query: '' });
     };
@@ -214,7 +216,7 @@ export function Toolbar({
           </>
         )}
       </p>
-      {searchOpen && <SearchPanel origin={searchByKey ? undefined : originOf(searchButton.current)} />}
+      {searchOpen && <SearchPanel box={searchBox} origin={searchByKey ? undefined : originOf(searchButton.current)} />}
       {lensShown && <LensPanel origin={lensByKey ? undefined : originOf(lensButton.current)} />}
     </div>
   );
