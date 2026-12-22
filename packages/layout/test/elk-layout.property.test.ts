@@ -117,14 +117,35 @@ describe('architecture and dataflow layouts', () => {
       { numRuns: 250 },
     ));
 
-  it('line up the tops of cards in one row, top-down', () =>
+  it('line up the tops of cards in one row, top-down, those with self-loops included', () =>
     holdsFor(
-      (_d, out) => {
-        for (const [a, b] of pairs(Object.values(out.nodes))) if (a.y < b.y + b.height && b.y < a.y + a.height) expect(a.y).toBe(b.y);
+      (d, out) => {
+        for (const [m, n] of pairs(d.nodes)) {
+          const [a, b] = [out.nodes[m.id]!, out.nodes[n.id]!];
+          if (m.group === n.group && a.y < b.y + b.height && b.y < a.y + a.height) expect(a.y, `${m.id} beside ${n.id}`).toBe(b.y);
+        }
       },
-      { numRuns: 50, only: (d) => d.direction === 'DOWN' && !d.groups && !d.edges.some((e) => e.from === e.to) },
+      { only: (d) => d.direction === 'DOWN' },
     ));
 });
+
+it('the cards one card calls, top-down, have their tops on one line, whatever their height, their self-loops and the groups beside them', () =>
+  fc.assert(
+    fc.property(fc.array(fc.record({ rows: fc.nat(5), loops: fc.nat(3), grouped: fc.boolean() }), { minLength: 2, maxLength: 5 }), async (called) => {
+      const nodes = called.map((c, i) => ({ id: `n${i}`, type: 'service' as const, ...(c.grouped ? { group: `g${i}` } : {}), card: { title: `N${i}`, rows: Array.from({ length: c.rows }, (_, j) => ({ label: `k${j}`, value: 'v' })) } }));
+      const d: DiagramDraft = {
+        kind: 'architecture',
+        title: 't',
+        direction: 'DOWN',
+        nodes: [{ id: 'hub', type: 'client', card: { title: 'Hub' } }, ...nodes],
+        edges: called.flatMap((c, i) => [{ id: `to-n${i}`, from: 'hub', to: `n${i}` }, ...Array.from({ length: c.loops }, (_, j) => ({ id: `loop-n${i}-${j}`, from: `n${i}`, to: `n${i}` }))]),
+        groups: called.flatMap((c, i) => (c.grouped ? [{ id: `g${i}`, label: 'Group' }] : [])),
+      };
+      const out = await layoutDiagram(d);
+      expect(new Set(nodes.filter((n) => !n.group).map((n) => out.nodes[n.id]!.y)).size).toBeLessThanOrEqual(1);
+    }),
+    { numRuns: 100 },
+  ));
 
 describe('edge labels in architecture and dataflow layouts', () => {
   /** Labels keep this far past the end of a title, so a spot within it is not a free one. */

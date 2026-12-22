@@ -103,6 +103,12 @@ function portKey(e: DiagramDraft['edges'][number], node: string, role: 'out' | '
   return `${node}:${role}:${flipped ? 'flipped' : 'flow'}:${e.tone ?? ''}:${e.kind ?? 'sync'}`;
 }
 
+/** Wider layer gaps, and the straight run into and out of a card. */
+interface Room {
+  gap: number;
+  run: number;
+}
+
 export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram> {
   if (isLaneKind(draft.kind)) return layoutLanes(draft);
   if (draft.kind === 'sequence') return layoutSequence(draft);
@@ -197,7 +203,7 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
 
   const { elk, dispose } = createElk(large);
   try {
-    const run = async (room?: { gap: number; run: number }) => {
+    const layOut = async (room?: Room) => {
       const graph = structuredClone(root);
       if (room) {
         // The straight run into (and out of) a card becomes long enough to hold a label by the arrowhead.
@@ -230,6 +236,13 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
       const wrap = folded !== null && fit(folded) > FOLD_GAIN * fit(flat);
       // `flat` only when it isn't what was collected: the layout before wrapping.
       return { laid: collect(draft, wrap ? folded : flat, direction, stages !== null, reversed), flat: wrap ? flat : null };
+    };
+    const run = async (room?: Room) => {
+      const first = await layOut(room);
+      const short = direction === 'DOWN' && !large ? shortOfHeadroom(draft, first.laid) : [];
+      if (!short.length) return first;
+      for (const { id, by } of short) giveHeadroom(cards.get(id)!, by);
+      return layOut(room);
     };
     const first = await run();
     let laid = first.laid;
@@ -274,6 +287,33 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
   } finally {
     dispose();
   }
+}
+
+/** The room ELK keeps over a group for the edges that enter it from above. */
+const GROUP_HEADROOM = 5;
+/**
+ * Top-down, the cards that sit higher than others in their row, and by how much less room they have above them: ELK
+ * lowers a row to fit the self-loops over one of its cards, or the edges into a group, but not its tallest cards.
+ */
+function shortOfHeadroom(draft: DiagramDraft, { nodes, groups, edges }: LaidOutDiagram): { id: string; by: number }[] {
+  const loopsOver = (id: string) => Math.max(0, ...draft.edges.filter((e) => e.from === id && e.to === id).map((e) => nodes[id]!.y - Math.min(...edges[e.id]!.map((p) => p.y))));
+  const beside = (a: Rect, b: Rect) => a.y < b.y + b.height && b.y < a.y + a.height;
+  return draft.nodes.flatMap(({ id, group }) => {
+    const card = nodes[id]!;
+    const row = draft.nodes.filter((n) => n.group === group && beside(nodes[n.id]!, card));
+    if (!row.some((n) => nodes[n.id]!.y > card.y)) return [];
+    const besideGroup = draft.groups?.some((g) => g.parent === group && beside(groups[g.id]!, card));
+    const by = Math.max(besideGroup ? GROUP_HEADROOM : 0, ...row.map((n) => loopsOver(n.id))) - loopsOver(id);
+    return by > 0 ? [{ id, by }] : [];
+  });
+}
+
+/** ELK's own gap between a card and a label above it. */
+const LABEL_GAP = 5;
+/** A label over a card has ELK keep room there; it skips one without text. */
+function giveHeadroom(card: ElkNode, by: number): void {
+  const height = (card.labels?.[0]?.height ?? -LABEL_GAP) + by;
+  card.labels = [{ id: `headroom:${card.id}`, text: ' ', width: 1, height, layoutOptions: { 'elk.nodeLabels.placement': 'H_CENTER V_TOP OUTSIDE' } }];
 }
 
 /**
