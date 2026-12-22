@@ -25,5 +25,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test-setup.ts'],
+    // Property tests render hundreds of diagrams each, past the 5 s default on a 4-core CI runner.
+    testTimeout: 30_000,
   },
 });
