@@ -12,10 +12,14 @@ const transform: fc.Arbitrary<Transform> = fc.record({
   k: fc.double({ min: MIN_ZOOM, max: MAX_ZOOM, noNaN: true }),
 });
 
+/** A diagram and a stage; often one as tall as the space between the chrome bands at `zoom`, give or take a little. */
+const framing = (zoom: number) =>
+  fc.tuple(contentRect, stageSize, fc.option(fc.integer({ min: -20, max: 60 }))).map(([content, stage, spare]) => ({ stage, content: spare === null ? content : { ...content, height: (band(stage) - spare) / zoom } }));
+
 describe('fitting', () => {
   it('a diagram that fits at a usable zoom lies on stage, centred across it and clear of the chrome bands', () =>
     fc.assert(
-      fc.property(contentRect, stageSize, (content, stage) => {
+      fc.property(framing(MIN_ZOOM), ({ content, stage }) => {
         const t = fitTransform(content, stage, { inset });
         const width = content.width * t.k;
         const height = content.height * t.k;
@@ -70,15 +74,14 @@ describe('fitting', () => {
 describe('the opening camera', () => {
   it('a phone-width stage opens with labels readable, starting where the diagram starts', () =>
     fc.assert(
-      fc.property(contentRect, stageSize, (content, size) => {
+      fc.property(framing(LABEL_MIN_ZOOM), ({ content, stage: size }) => {
         const stage = { ...size, width: Math.min(size.width, NARROW_STAGE - 1) };
         const t = openingTransform(content, stage, inset);
         expect(t.k).toBeGreaterThanOrEqual(LABEL_MIN_ZOOM);
         const start = { x: content.x * t.k + t.x, y: content.y * t.k + t.y };
         expect(start.x).toBeGreaterThanOrEqual(0);
         expect(start.x).toBeLessThan(stage.width);
-        // One that only just fits at the zoom floor is centred between uneven bands: up to half their difference higher.
-        expect(start.y).toBeGreaterThanOrEqual((inset.top + inset.bottom) / 2 - EPS);
+        expect(start.y).toBeGreaterThanOrEqual(inset.top - EPS);
         expect(start.y).toBeLessThan(stage.height);
       }),
     ));
