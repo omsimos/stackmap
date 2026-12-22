@@ -48,8 +48,8 @@ function distance(p: Point, pts: Point[]): number {
 const pillAt = (p: Point, w: number): Rect => ({ x: p.x - w / 2, y: p.y - LABEL_H / 2, width: w, height: LABEL_H });
 /** Off the left or top edge there is no diagram to grow into. */
 const offCanvas = (pill: Rect) => pill.x < 0 || pill.y < 0;
-/** Room kept between a label and the edge of the diagram. */
-const EDGE_ROOM = 16;
+/** Room kept between a label or a route and the edge of the diagram. */
+export const EDGE_ROOM = 16;
 
 /**
  * The diagram's bounds, grown to hold any label that hangs past the right or bottom edge: a pill beside an outer

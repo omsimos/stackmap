@@ -513,7 +513,7 @@ export function nudge(routes: Record<string, Point[]>, ends: Record<string, { fr
 }
 
 /**
- * Whether a segment can move `off` along `axis`: the moved run keeps NUDGE_CLEAR off every card, it and the runs either
+ * Whether a segment can move `off` along `axis`: the moved run stays on the canvas and keeps NUDGE_CLEAR off every card, it and the runs either
  * side of it (which stretch or shrink with it) cross no card or obstacle, and a port run neither turns back into its
  * card nor stretches onto a line some other card's edge runs along.
  */
@@ -521,6 +521,7 @@ function fits(routes: Record<string, Point[]>, ends: Record<string, { from: stri
   const pts = routes[seg.edge]!;
   const [i, j] = [seg.i, seg.i + 1];
   const [a, b] = [i, j].map((k) => ({ ...pts[k]!, [axis]: round(seg.at + off) })) as [Point, Point];
+  if (a[axis] < 0) return false;
   if ([...cards.map((r) => inflate(r, NUDGE_CLEAR)), ...obstacles].some((r) => crosses(a, b, r))) return false;
   for (const [port, moved, at, role] of [
     [pts[i - 1]!, a, i === 1, 'out'],

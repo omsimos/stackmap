@@ -75,6 +75,15 @@ describe('lane routes', () => {
       }
     }));
 
+  it('stay inside the diagram, however many leave one card', () =>
+    fc.assert(
+      fc.property(laneDraft({ nodes: 2, edges: 40 }, { nodes: 1, edges: 20 }), (d) => {
+        const out = layoutLanes(d);
+        for (const e of d.edges) expect(holds(box(out.bounds), spanOf(out.edges[e.id]!)), e.id).toBe(true);
+      }),
+      { numRuns: 100, endOnFailure: true },
+    ));
+
   it('never cross a card', () =>
     holdsFor((d, out) => {
       for (const e of d.edges) for (const run of runsOf(out.edges[e.id]!)) for (const card of Object.values(out.nodes)) expect(crosses(run, card), e.id).toBe(false);
