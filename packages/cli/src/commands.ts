@@ -53,7 +53,6 @@ const real = (p: string) => {
 };
 
 const report = (diagnostics: Diagnostic[]) => diagnostics.map((d) => `${formatDiagnostic(d)}\n`).join('');
-/** What validate prints: each diagnostic, then the summary line. */
 export const validationReport = (diagnostics: Diagnostic[]) => `${report(diagnostics)}${summary(diagnostics)}\n`;
 
 export async function validateCommand(path: string, { json }: { json: boolean }): Promise<CommandResult> {

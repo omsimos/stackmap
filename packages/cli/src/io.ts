@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 
 export class CliError extends Error {}
 
-const reason = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
+export const reason = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
 
 export function readText(path: string): string {
   try {

@@ -14,7 +14,6 @@ const LINE: Record<number, string> = {
   [UP]: '│', [DOWN]: '│', [UP | DOWN]: '│', [LEFT]: '─', [RIGHT]: '─', [LEFT | RIGHT]: '─',
   [DOWN | RIGHT]: '╭', [DOWN | LEFT]: '╮', [UP | RIGHT]: '╰', [UP | LEFT]: '╯',
   [UP | DOWN | RIGHT]: '├', [UP | DOWN | LEFT]: '┤', [LEFT | RIGHT | DOWN]: '┬', [LEFT | RIGHT | UP]: '┴',
-  [UP | DOWN | LEFT | RIGHT]: '┼',
 };
 const DASH: Record<number, string> = { [UP | DOWN]: '┆', [LEFT | RIGHT]: '┄' };
 const ARROW: Record<number, string> = { [RIGHT]: '▶', [LEFT]: '◀', [DOWN]: '▼', [UP]: '▲' };

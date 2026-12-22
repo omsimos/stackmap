@@ -42,6 +42,7 @@ const progress = (line: string) => process.stderr.write(`${line}\n`);
 
 export async function run(argv: string[], version: string): Promise<CommandResult> {
   const HELP = help(version);
+  const usage = (msg: string): CommandResult => ({ code: 2, stdout: '', stderr: `stackmap: ${msg}\n\n${HELP}` });
   let parsed;
   try {
     parsed = parseArgs({
@@ -60,12 +61,11 @@ export async function run(argv: string[], version: string): Promise<CommandResul
       },
     });
   } catch (e) {
-    return { code: 2, stdout: '', stderr: `stackmap: ${(e as Error).message}\n\n${HELP}` };
+    return usage((e as Error).message);
   }
   const { values, positionals } = parsed;
   if (values.version) return { code: 0, stdout: `${version}\n`, stderr: '' };
   const [command, file, ...extra] = positionals;
-  const usage = (msg: string): CommandResult => ({ code: 2, stdout: '', stderr: `stackmap: ${msg}\n\n${HELP}` });
   if (values.help || command === 'help') return { code: 0, stdout: HELP, stderr: '' };
   if (!command) return usage('missing command');
   if (command !== 'validate' && command !== 'deliver' && command !== 'serve' && command !== 'view') return usage(`unknown command "${command}"`);
@@ -83,7 +83,7 @@ export async function run(argv: string[], version: string): Promise<CommandResul
   try {
     template = readFileSync(new URL('./viewer.html', import.meta.url), 'utf8');
   } catch (e) {
-    return { code: 2, stdout: '', stderr: `stackmap: internal error: viewer template missing (${(e as Error).message})\n` };
+    return failure(new Error(`viewer template missing (${(e as Error).message})`));
   }
   if (command === 'deliver') {
     const open = values.open ? openInBrowser : undefined;
@@ -93,7 +93,7 @@ export async function run(argv: string[], version: string): Promise<CommandResul
   // Digits only: Number('') and Number(' ') are 0, which would silently mean "any free port".
   const port = values.port === undefined ? 4400 : /^\d+$/.test(values.port) ? Number(values.port) : NaN;
   if (!(port >= 0 && port <= 65535)) return usage(`--port must be 0-65535, got "${values.port}"`);
-  const server = await serve(file, { template, port, log: (line) => process.stderr.write(`${line}\n`) });
+  const server = await serve(file, { template, port, log: progress });
   process.stdout.write(sign(command, `serving ${style.path(server.url)} · watching ${file} · Ctrl-C to stop\n`));
   await new Promise<void>((resolve) => process.once('SIGINT', resolve));
   await server.close();
