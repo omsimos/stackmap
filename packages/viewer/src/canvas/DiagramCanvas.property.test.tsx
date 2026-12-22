@@ -161,7 +161,7 @@ describe('the camera', () => {
         const view = viewIndex === undefined ? undefined : views[viewIndex];
         const node = nodeIndex === undefined ? undefined : d.draft.nodes[nodeIndex % d.draft.nodes.length];
         location.hash = formatHash({ ...INITIAL, view: view?.id ?? null, selected: node?.id ?? null });
-        const m = mount(d, size, { hash: true, strict: strict && !view });
+        const m = mount(d, size, { hash: true, strict });
         const framed = (r: Rect): Transform => {
           const t = fitTransform(r, size, { inset: CHROME_INSET });
           const band = size.height - CHROME_INSET.top - CHROME_INSET.bottom;

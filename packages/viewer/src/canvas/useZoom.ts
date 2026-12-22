@@ -59,6 +59,8 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
   const behavior = useRef<ZoomBehavior<HTMLDivElement, unknown> | null>(null);
   // Read once per mount; `stackmap serve` stores the camera right before it reloads the page.
   const [stored] = useState(() => readStoredViewport());
+  // The diagram the camera has opened on. StrictMode runs the effect twice for one, which must not undo a move in between.
+  const opened = useRef<Rect | null>(null);
 
   useLayoutEffect(() => {
     const el = stageRef.current;
@@ -100,25 +102,19 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
     if (wheel === 'modifier') el.style.touchAction = 'pan-x pan-y';
     behavior.current = z;
 
-    const size = sizeOf(el);
-    setStage(size);
-    const open = (t: Transform) => sel.call(z.transform, toZoom((target.current = t)));
-    open(stored ?? openingTransform(content, size, CHROME_INSET));
+    const sized = () => {
+      const size = sizeOf(el);
+      setStage(size);
+      // A stage that mounts hidden or collapsed has no size to fit to; fit on its first real one instead.
+      if (opened.current === content || !(stored || (size.width > 0 && size.height > 0))) return;
+      opened.current = content;
+      target.current = stored ?? openingTransform(content, size, CHROME_INSET);
+      sel.call(z.transform, toZoom(target.current));
+    };
+    sized();
     if (stored) clearStoredViewport();
-    // A stage that mounts hidden or collapsed has no size to fit to; fit on its first real one instead.
-    let fitted = stored !== null || (size.width > 0 && size.height > 0);
 
-    const observer =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver(() => {
-            const next = sizeOf(el);
-            setStage(next);
-            if (!fitted && next.width > 0 && next.height > 0) {
-              fitted = true;
-              open(openingTransform(content, next, CHROME_INSET));
-            }
-          });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sized);
     observer?.observe(el);
     return () => {
       observer?.disconnect();
