@@ -177,11 +177,12 @@ function sequenceDiagnostics(d: DiagramDraft): Diagnostic[] {
   for (const sp of spans) {
     const listed = new Set(d.phases![sp.i]!.edges);
     const unlisted = d.edges.slice(sp.first, sp.last + 1).filter((e) => !listed.has(e.id)).map((e) => e.id);
-    const elsewhere = d.phases!.some((p) => p.edges?.some((id) => unlisted.includes(id)));
+    // Neither a message of another phase, nor one whose id means an earlier message.
+    const addable = unlisted.every((id) => !d.phases!.some((p) => p.edges?.includes(id)) && d.edges.findIndex((e) => e.id === id) > sp.first);
     if (unlisted.length)
       out.push(
         warning('semantics/phase-gap', `/phases/${sp.i}/edges`, `Phase "${sp.id}" also covers ${unlisted.map((x) => `"${x}"`).join(', ')}, between its first and last message`, { id: sp.id, unlisted }, [
-          ...(elsewhere ? [] : [`add ${unlisted.map((x) => `"${x}"`).join(', ')} to the phase`]),
+          ...(addable ? [`add ${unlisted.map((x) => `"${x}"`).join(', ')} to the phase`] : []),
           'reorder the messages so the band is contiguous',
         ]),
       );
