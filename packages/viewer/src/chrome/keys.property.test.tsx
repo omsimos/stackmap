@@ -126,6 +126,28 @@ describe('Escape with nothing open', () => {
     ));
 });
 
+describe('a route ended from the inspector', () => {
+  it('puts focus on the card it starts from, by its button or by Escape', () =>
+    fc.assert(
+      fc.property(fc.nat(5), fc.option(fc.nat(5), { nil: undefined }), fc.boolean(), fc.boolean(), (from, to, byKey, embedded) => {
+        fc.pre(from !== to);
+        open(embedded);
+        const cards = document.querySelectorAll<HTMLElement>('.sm-card');
+        fireEvent.click(document.querySelector('button[aria-label^="Route between"]')!);
+        fireEvent.click(cards[from]!);
+        if (to !== undefined) fireEvent.click(cards[to]!);
+        const end = screen.getByRole('button', { name: 'End the route (Esc)' });
+        focusFrom(end);
+        if (byKey) press('Escape');
+        else fireEvent.click(end);
+        expect(end).not.toBeInTheDocument();
+        expect(cards[from]).toHaveFocus();
+        expect(cards[from]).toHaveAttribute('aria-pressed', 'false');
+      }),
+      runs,
+    ));
+});
+
 describe('a search', () => {
   it('keeps what was typed when / is pressed again from outside its box, and goes back to it', () =>
     fc.assert(

@@ -245,7 +245,7 @@ function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () 
 }
 
 /** The route between two picked nodes: its steps along one shortest path, or why there is none. */
-function RouteDetail({ toggle }: { toggle: ReactNode }) {
+function RouteDetail({ onClear, toggle }: { onClear: () => void; toggle: ReactNode }) {
   const { draft, state, graph, dispatch } = useExplore();
   // While the flow plays, the step a pulse is heading for lights up as it travels.
   const inFlight = useInFlight();
@@ -257,7 +257,7 @@ function RouteDetail({ toggle }: { toggle: ReactNode }) {
     <div className="flex items-center justify-between">
       <div className={eyebrow}>Route</div>
       <div className="flex">
-        <IconButton label="End the route (Esc)" onClick={() => dispatch({ type: 'toggleRoute' })}>
+        <IconButton label="End the route (Esc)" onClick={onClear}>
           <X size={16} strokeWidth={1.75} />
         </IconButton>
         {toggle}
@@ -376,13 +376,14 @@ export function Inspector({
       {collapsed ? <PanelRightOpen size={17} strokeWidth={1.75} /> : <PanelRightClose size={17} strokeWidth={1.75} />}
     </IconButton>
   );
-  // What had focus in here goes with the selection: back to the card, where the keyboard user came from.
+  // What had focus in here goes with the selection or route: back to the card, where the keyboard user came from.
+  const cameFrom = selected?.id ?? ('from' in state.mode ? state.mode.from : undefined);
   const clear = () => {
     dispatch({ type: 'clear' });
-    focusCard(selected!.id, root());
+    if (cameFrom) focusCard(cameFrom, root());
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || !selected || !isShortcut(e.nativeEvent)) return;
+    if (e.key !== 'Escape' || !cameFrom || !isShortcut(e.nativeEvent)) return;
     e.preventDefault();
     clear();
   };
@@ -420,7 +421,7 @@ export function Inspector({
     <aside aria-label="Inspector" onKeyDown={onKeyDown} className={`relative shrink-0 overflow-y-auto rounded-[20px] bg-panel p-5 ${narrow ? `w-[300px] ${NARROW_OPEN}` : ''}`} style={PANEL_STYLE}>
       <div ref={body}>
       {isRouting(state.mode) ? (
-        <RouteDetail toggle={toggle} />
+        <RouteDetail onClear={clear} toggle={toggle} />
       ) : selected ? (
         <NodeDetail node={selected} onClear={clear} toggle={toggle} />
       ) : (
