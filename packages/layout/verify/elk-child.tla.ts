@@ -19,8 +19,8 @@ const settle = (next: 'laid out' | 'failed') => {
   outcome = outcome === 'waiting' ? next : 'settled twice';
 };
 const spawned = {
-  stdout: { on: (_: 'data', listener: Listener) => void (on.data = listener) },
-  stderr: { on: (_: 'data', listener: Listener) => void (on.said = listener) },
+  stdout: { setEncoding: () => ({ on: (_: 'data', listener: Listener) => void (on.data = listener) }) },
+  stderr: { setEncoding: () => ({ on: (_: 'data', listener: Listener) => void (on.said = listener) }) },
   stdin: { on: (_: 'error', listener: Listener) => void (on.pipe = listener), end: () => {} },
   on: (event: 'error' | 'close', listener: Listener) => void (on[event] = listener),
 };

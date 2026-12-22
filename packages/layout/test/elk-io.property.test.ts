@@ -87,9 +87,15 @@ describe('a thread that lays out graphs', () => {
 describe('a child process that lays out a graph', () => {
   const fakeChild = () => Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough() });
   const printed = fc.oneof(
-    fc.dictionary(fc.constantFrom('id', 'x', 'width'), fc.integer()).map((graph) => JSON.stringify(graph)),
+    fc.dictionary(fc.constantFrom('id', 'x', 'width'), fc.oneof(fc.integer(), fc.constantFrom('größe', '日本'))).map((graph) => JSON.stringify(graph)),
     fc.constantFrom('', '{"id":', 'Segmentation fault'),
   );
+  /** In pieces, as a pipe delivers it: cut anywhere, inside a character too. */
+  const write = (stream: PassThrough, text: string, cuts: number[]) => {
+    const bytes = Buffer.from(text);
+    const marks = [0, ...cuts.map((c) => Math.min(c, bytes.length)).sort((a, b) => a - b), bytes.length];
+    marks.slice(1).forEach((to, i) => stream.write(bytes.subarray(marks[i], to)));
+  };
   const parsed = (text: string) => {
     try {
       return { value: JSON.parse(text) as unknown };
@@ -104,7 +110,7 @@ describe('a child process that lays out a graph', () => {
         fc.record({
           out: printed,
           cuts: fc.array(fc.nat(40), { maxLength: 3 }),
-          said: fc.constantFrom('', 'stack overflow\n'),
+          said: fc.constantFrom('', 'stack overflow\n', 'mémoire épuisée\n'),
           brokenPipe: fc.boolean(),
           failsToStart: fc.boolean(),
           end: fc.constantFrom({ code: 0, signal: null }, { code: 1, signal: null }, { code: null, signal: 'SIGKILL' }, { code: null, signal: 'SIGSEGV' }),
@@ -118,9 +124,8 @@ describe('a child process that lays out a graph', () => {
           );
           if (brokenPipe) child.stdin.emit('error', new Error('write EPIPE'));
           if (failsToStart) child.emit('error', new Error('spawn ENOENT'));
-          const marks = [0, ...cuts.map((c) => Math.min(c, out.length)).sort((a, b) => a - b), out.length];
-          marks.slice(1).forEach((to, i) => child.stdout.write(out.slice(marks[i], to)));
-          child.stderr.write(said);
+          write(child.stdout, out, cuts);
+          write(child.stderr, said, cuts);
           await new Promise(setImmediate);
           child.emit('close', end.code, end.signal);
           await done;

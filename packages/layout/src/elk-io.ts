@@ -43,8 +43,8 @@ export function runChild<T>(child: ChildProcessWithoutNullStreams, input: string
   return new Promise<T>((resolve, reject) => {
     let out = '';
     let err = '';
-    child.stdout.on('data', (c: Buffer) => (out += c));
-    child.stderr.on('data', (c: Buffer) => (err += c));
+    child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text));
+    child.stderr.setEncoding('utf8').on('data', (text: string) => (err += text));
     child.on('error', reject);
     // EPIPE when the child dies before reading its input: 'close' reports why.
     child.stdin.on('error', () => {});
