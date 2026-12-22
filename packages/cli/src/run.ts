@@ -5,6 +5,7 @@ import { deliverCommand, failure, validateCommand, validateFile, validationRepor
 import { openInBrowser } from './open';
 import { serve } from './serve';
 import { styleFor } from './style';
+import { printable } from './view/printable';
 import { isThemeChoice, THEME_CHOICES } from './view/theme';
 import { viewGate } from './view-gate';
 
@@ -38,7 +39,7 @@ const sign = (command: string, text: string) => {
   return banner && text ? banner + text.replace(/^(?=.)/gm, '  ') : text;
 };
 const signed = (command: string, r: CommandResult): CommandResult => ({ ...r, stdout: sign(command, r.stdout) });
-const progress = (line: string) => process.stderr.write(`${line}\n`);
+const progress = (line: string) => process.stderr.write(`${printable(line)}\n`);
 
 export async function run(argv: string[], version: string): Promise<CommandResult> {
   const HELP = help(version);
@@ -61,14 +62,16 @@ export async function run(argv: string[], version: string): Promise<CommandResul
       },
     });
   } catch (e) {
-    return usage((e as Error).message);
+    // The message quotes an argument as it is, and has line breaks of its own.
+    const shown = argv.map(printable);
+    return shown.every((arg, i) => arg === argv[i]) ? usage((e as Error).message) : run(shown, version);
   }
   const { values, positionals } = parsed;
   if (values.version) return { code: 0, stdout: `${version}\n`, stderr: '' };
   const [command, file, ...extra] = positionals;
   if (values.help || command === 'help') return { code: 0, stdout: HELP, stderr: '' };
   if (!command) return usage('missing command');
-  if (command !== 'validate' && command !== 'deliver' && command !== 'serve' && command !== 'view') return usage(`unknown command "${command}"`);
+  if (command !== 'validate' && command !== 'deliver' && command !== 'serve' && command !== 'view') return usage(`unknown command "${printable(command)}"`);
   if (!file || extra.length) return usage(`${command} takes exactly one diagram file`);
   if (values.port !== undefined && command !== 'serve') return usage('--port applies to serve');
   if (values.open && command !== 'deliver') return usage('--open applies to deliver');
@@ -92,9 +95,9 @@ export async function run(argv: string[], version: string): Promise<CommandResul
 
   // Digits only: Number('') and Number(' ') are 0, which would silently mean "any free port".
   const port = values.port === undefined ? 4400 : /^\d+$/.test(values.port) ? Number(values.port) : NaN;
-  if (!(port >= 0 && port <= 65535)) return usage(`--port must be 0-65535, got "${values.port}"`);
+  if (!(port >= 0 && port <= 65535)) return usage(`--port must be 0-65535, got "${printable(values.port!)}"`);
   const server = await serve(file, { template, port, log: progress });
-  process.stdout.write(sign(command, `serving ${style.path(server.url)} · watching ${file} · Ctrl-C to stop\n`));
+  process.stdout.write(sign(command, `serving ${style.path(server.url)} · watching ${printable(file)} · Ctrl-C to stop\n`));
   await new Promise<void>((resolve) => process.once('SIGINT', resolve));
   await server.close();
   return { code: 0, stdout: '', stderr: '' };
@@ -108,7 +111,7 @@ async function view(
   if (print && watch) return usage('--watch applies to the interactive view, not --print');
   if (print && theme !== undefined) return usage('--theme applies to the interactive view, not --print');
   const choice = theme ?? 'auto';
-  if (!isThemeChoice(choice)) return usage(`--theme must be ${THEME_CHOICES.join('|')}, got "${choice}"`);
+  if (!isThemeChoice(choice)) return usage(`--theme must be ${THEME_CHOICES.join('|')}, got "${printable(choice)}"`);
   let draft: DiagramDraft | null = null;
   // Under --watch the app opens on an invalid or missing file and shows why in its footer.
   if (!watch) {

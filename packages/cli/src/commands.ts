@@ -9,6 +9,7 @@ import { formatDiagnostic, summary } from './format';
 import { CliError, readText, writeAtomic } from './io';
 import { locateJsonError } from './json-error';
 import { plain, type Style } from './style';
+import { printable } from './view/printable';
 
 export interface CommandResult {
   code: 0 | 1 | 2;
@@ -40,7 +41,7 @@ export function validateFile(path: string): ValidationResult {
 export const failure = (e: unknown): CommandResult => ({
   code: 2,
   stdout: '',
-  stderr: `stackmap: ${e instanceof CliError ? '' : 'internal error: '}${(e as Error).message}\n`,
+  stderr: `stackmap: ${e instanceof CliError ? '' : 'internal error: '}${printable((e as Error).message)}\n`,
 });
 
 /** Where a write to `p` lands, counting each folder that isn't there yet as the plain one it will be made as. */
@@ -116,8 +117,8 @@ export async function deliverCommand(
     const sha = createHash('sha256').update(html).digest('hex');
     // The file is written either way, so a browser that won't open is a warning, not a failure.
     const unopened = open ? await open(target) : null;
-    const warning = unopened ? `warning: couldn't open ${target} in a browser (${unopened})\n` : '';
-    return { code: 0, stdout: `delivered ${style.path(target)} · sha256 ${sha} · ${bytes} bytes\n`, stderr: report(diagnostics) + warning };
+    const warning = unopened ? `${printable(`warning: couldn't open ${target} in a browser (${unopened})`)}\n` : '';
+    return { code: 0, stdout: `delivered ${style.path(printable(target))} · sha256 ${sha} · ${bytes} bytes\n`, stderr: report(diagnostics) + warning };
   } catch (e) {
     return failure(e);
   }
