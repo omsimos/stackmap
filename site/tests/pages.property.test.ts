@@ -92,8 +92,8 @@ describe('every page', () => {
     expect([...pages.values()].some((p) => footerHeadings(p).length > 0)).toBe(true);
   });
 
-  it('gives an id to one element only, besides the arrowheads every drawing defines for itself', () => {
-    expect(every((p) => idsOf({ ...p, tags: p.tags.filter((t) => t.name !== 'marker') }).filter((id, i, all) => all.indexOf(id) !== i))).toEqual({});
+  it('gives an id to one element only', () => {
+    expect(every((p) => idsOf(p).filter((id, i, all) => all.indexOf(id) !== i))).toEqual({});
   });
 
   it('links only to pages and sections the site has', () => {
