@@ -27,6 +27,8 @@ const INSPECTOR = { columns: 38, minScreen: 100 } as const;
 const SEARCH_FIELD = 24;
 /** a cut view tab keeps its digit and at least three letters, as `2·Asy…` */
 const MIN_TAB = 6;
+/** A digit typed this soon after the one that opened a view makes one number with it, for the views past 9. */
+const TYPING_MS = 1000;
 const PAN = { key: 1, shift: 4, wheelRows: 3, wheelColumns: 6 } as const;
 const ARROWS: Partial<Record<Key['name'], [number, number]>> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 
@@ -115,6 +117,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   let selected: string | null = null;
   let trace = false;
   let view: number | null = null;
+  let viewOpenedAt = 0;
   let searching = false;
   let query = '';
   let beforeSearch: string | null = null;
@@ -177,6 +180,26 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const at = selected ? pool.indexOf(selected) : -1;
     const next = at < 0 ? (step > 0 ? 0 : pool.length - 1) : (at + step + pool.length) % pool.length;
     select(pool[next] ?? null);
+  }
+
+  /** Opens view `number`, or the whole diagram for 0; false when there is no such view. */
+  function openView(number: number): boolean {
+    if (number === 0) {
+      view = null;
+      return true;
+    }
+    const next = views()[number - 1];
+    if (!next) return false;
+    view = number - 1;
+    viewOpenedAt = Date.now();
+    selected = null;
+    if (next.nodes[0]) reveal(next.nodes[0]);
+    return true;
+  }
+
+  function typeDigit(digit: string): boolean {
+    const typed = view === null || selected || Date.now() - viewOpenedAt >= TYPING_MS ? '' : view + 1;
+    return openView(Number(`${typed}${digit}`)) || openView(Number(digit));
   }
 
   function nodeAt(x: number, y: number): string | null {
@@ -248,13 +271,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
       searching = true;
       query = '';
       beforeSearch = selected;
-    } else if (key.text === '0') view = null;
-    else if (/^[1-9]$/.test(key.text) && views()[Number(key.text) - 1]) {
-      view = Number(key.text) - 1;
-      selected = null;
-      const first = views()[view]?.nodes[0];
-      if (first) reveal(first);
-    } else return false;
+    } else return /^\d$/.test(key.text) && typeDigit(key.text);
     return true;
   }
 
