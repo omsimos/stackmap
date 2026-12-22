@@ -224,6 +224,7 @@ describe('edges that turn on one line, or beside it', () => {
 const COLUMN = 300;
 const ROW = 150;
 const CARD = { width: 176, height: 60 };
+const sideOf = (card: Rect, p: Point) => (p.x === card.x ? 'left' : p.x === card.x + card.width ? 'right' : p.y === card.y ? 'top' : 'bottom');
 const allSides = SIDES.map((side) => ({ side, cost: 0 }));
 /** Cards on some cells of a 4 × 3 board, with a channel down every gutter and along every aisle. */
 const board = fc
@@ -294,6 +295,27 @@ describe('the lane router', () => {
         for (const { id } of requests) expect(leaving.has(JSON.stringify(out[id]!.at(-1))), `${id} enters where another leaves`).toBe(false);
       }),
       { numRuns: 400 },
+    ));
+
+  it('takes a self-loop round a corner of its card, by another side once the one it asks for has no port left', () =>
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: PORTS_PER_SIDE }), fc.array(fc.constantFrom(...SIDES), { maxLength: PORTS_PER_SIDE }), (loops, others) => {
+        const nodes = { a: { x: COLUMN + 60, y: ROW + 45, ...CARD }, b: { x: 3 * COLUMN + 60, y: ROW + 45, ...CARD } };
+        const requests: RouteRequest[] = [
+          ...others.map((side, i) => ({ id: `into${i}`, from: 'b', to: 'a', sources: [{ side: 'left' as const, cost: 0 }], targets: [{ side, cost: 0 }] })),
+          ...Array.from({ length: loops }, (_, i) => ({ id: `loop${i}`, from: 'a', to: 'a', tone: 'self', sources: [{ side: 'right' as const, cost: 0 }], targets: [{ side: 'bottom' as const, cost: 0 }] })),
+        ];
+        const out = routeEdges(nodes, requests, { xs: [0, COLUMN, 2 * COLUMN], ys: [0, ROW, 2 * ROW] });
+        const entered = new Set(others.map((_, i) => JSON.stringify(out[`into${i}`]!.at(-1))));
+        const ports = requests.slice(others.length).flatMap(({ id }) => {
+          const [start, end] = [out[id]![0]!, out[id]!.at(-1)!];
+          expect(sideOf(nodes.a, start), id).not.toBe(sideOf(nodes.a, end));
+          return [start, end].map((p) => JSON.stringify(p));
+        });
+        expect(new Set(ports).size).toBe(ports.length);
+        expect(ports.filter((p) => entered.has(p))).toEqual([]);
+      }),
+      { numRuns: 300 },
     ));
 
   it('leaves a boxed-in card by the right and enters the left of the other, still square', () =>

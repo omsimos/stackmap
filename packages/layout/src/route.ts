@@ -35,8 +35,8 @@ const BARRED = 3000;
 const TRACK = 8;
 /** Cost of a side the request didn't ask for: a last resort, so every edge gets an orthogonal route. */
 const ANY_SIDE = 400;
-/** Cost of leaving through a side an arrow already enters, or entering one an edge leaves: reads as two-way. */
-const OPPOSED = 5000;
+/** Cost of what a drawing must not claim: a two-way arrow, or a line between two cards that share no edge. */
+const MISLEADING = 5000;
 const SIDES: Side[] = ['right', 'bottom', 'left', 'top'];
 /** Shortest straight run a nudge may leave at a port (arrowhead + gap). */
 const MIN_RUN = 12;
@@ -217,6 +217,16 @@ interface Port {
   slot: Slot;
   cost: number;
 }
+/** A port with the grid point its stub ends at. */
+interface Stub extends Port {
+  k: number;
+}
+interface Path {
+  points: number[];
+  src: Port;
+  dst: Port;
+  cost: number;
+}
 
 /**
  * Routes every request around `nodes` (and extra `obstacles`, e.g. labels), using `xs`/`ys` as channel lines.
@@ -267,10 +277,10 @@ export function routeEdges(
     return SIDES.flatMap((side) =>
       SLOTS.map((slot) => {
         const use = slotUse.get(`${node}:${side}:${slot}`);
-        const clash = !use ? 0 : use.role !== role ? OPPOSED : use.pairs.has(pair) || !use.tones.has(tone) ? BARRED : 0;
+        const clash = !use ? 0 : use.role !== role ? MISLEADING : use.pairs.has(pair) || !use.tones.has(tone) ? BARRED : 0;
         const span = portSpan(nodes[node]!, side, slot);
         // End to end on one line, two edges would draw as one between cards that share no edge.
-        const facing = runLines.get(span.line)?.some((u) => (role === 'out' ? u.from : u.to) !== node && span.lo < u.hi && u.lo < span.hi) ? BARRED : 0;
+        const facing = runLines.get(span.line)?.some((u) => (role === 'out' ? u.from : u.to) !== node && span.lo < u.hi && u.lo < span.hi) ? MISLEADING : 0;
         return { side, slot, cost: (listed.get(side) ?? ANY_SIDE) + Math.abs(slot) * SLOT_COST + clash + facing };
       }),
     );
@@ -290,26 +300,19 @@ export function routeEdges(
     const dst = nodes[req.to]!;
     const tone = req.tone ?? '';
     const pair = `${req.from}>${req.to}`;
-    // A self-loop leaves only by the sides it asks for, so the card's other sides remain to come back in by.
-    const self = req.from === req.to;
-    const leaveBy = self ? new Set(req.sources.map((c) => c.side)) : null;
-    const starts = ports(req.sources, req.from, 'out', tone, pair).filter((c) => !leaveBy || leaveBy.has(c.side)).flatMap((c) => {
-      const k = find(stubPoint(src, c.side, c.slot));
-      return k === undefined ? [] : [{ ...c, k }];
-    });
-    const goals = new Map<number, Port[]>();
-    // A goal on a start point would be a route of no length: only a self-loop can offer one, and it must go round.
-    const startAt = new Set(starts.map((c) => c.k));
-    for (const c of ports(req.targets, req.to, 'in', tone, pair)) {
-      const k = find(stubPoint(dst, c.side, c.slot));
-      if (k !== undefined && !startAt.has(k) && !leaveBy?.has(c.side)) goals.set(k, [...(goals.get(k) ?? []), c]);
-    }
+    const stubs = (card: Rect, list: Port[]) =>
+      list.flatMap((c): Stub[] => {
+        const k = find(stubPoint(card, c.side, c.slot));
+        return k === undefined ? [] : [{ ...c, k }];
+      });
+    const starts = stubs(src, ports(req.sources, req.from, 'out', tone, pair));
+    const goals = stubs(dst, ports(req.targets, req.to, 'in', tone, pair));
     // Fan-out from one card and fan-in to one card share a trunk on purpose; only unrelated edges pay.
     const unrelated = (list: Used[] | undefined) => !!list?.some((u) => u.from !== req.from && u.to !== req.to);
     // Edges that may use a port themselves (out of the same card, or into it) run along its line freely.
     const facing = (a: number, b: number) => {
       const { line, lo, hi } = spanOf(grid.pts[a]!, grid.pts[b]!);
-      return portLines.get(line)?.some((u) => (u.role === 'out' ? req.from : req.to) !== u.node && lo < u.hi && u.lo < hi) ? BARRED : 0;
+      return portLines.get(line)?.some((u) => (u.role === 'out' ? req.from : req.to) !== u.node && lo < u.hi && u.lo < hi) ? MISLEADING : 0;
     };
     // Along a line the diagram rules itself (a lane's edge) the edge would read as part of it.
     const onRule = (a: number, b: number) => grid.pts[a]!.y === grid.pts[b]!.y && ruled.has(grid.pts[a]!.y);
@@ -317,7 +320,8 @@ export function routeEdges(
       (unrelated(usedSteps.get(stepKey(a, b))) ? SHARED * len : 0) + (unrelated(usedPoints.get(b)) ? CROSS : 0) + facing(a, b) + (onRule(a, b) ? BARRED : 0);
     // Search near the two cards first (most routes stay local); only a route that needs more room gets the grid.
     const box = { x0: Math.min(src.x, dst.x) - REGION, y0: Math.min(src.y, dst.y) - REGION, x1: Math.max(src.x + src.width, dst.x + dst.width) + REGION, y1: Math.max(src.y + src.height, dst.y + dst.height) + REGION };
-    const path = search(grid, starts, goals, extra, box) ?? search(grid, starts, goals, extra);
+    const route = req.from === req.to ? roundACorner : search;
+    const path = route(grid, starts, goals, extra, box) ?? route(grid, starts, goals, extra);
     if (!path) {
       // Boxed in (every stub blocked): out of the right side, into the left, square at both ends. It may cross a
       // card, but it is never diagonal and never meets a card along its side.
@@ -354,14 +358,29 @@ export function routeEdges(
   return out;
 }
 
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** The cheapest route of a self-loop, which comes back in by another side of its card than the one it left by. */
+const roundACorner = (grid: Grid, starts: Stub[], goals: Stub[], extra: (a: number, b: number, len: number) => number, box?: Box) =>
+  SIDES.reduce<Path | null>((best, side) => search(grid, starts.filter((c) => c.side === side), goals.filter((c) => c.side !== side), extra, box, best?.cost) ?? best, null);
+
+/** The cheapest route from a start to a goal, inside the box if one is given; none if it would cost `limit` or more. */
 function search(
   grid: Grid,
-  starts: (Port & { k: number })[],
-  goals: Map<number, Port[]>,
+  starts: Stub[],
+  goals: Stub[],
   extra: (a: number, b: number, len: number) => number,
-  box?: { x0: number; y0: number; x1: number; y1: number },
-): { points: number[]; src: Port; dst: Port; cost: number } | null {
-  if (!starts.length || !goals.size) return null;
+  box?: Box,
+  limit = Infinity,
+): Path | null {
+  if (!starts.length || !goals.length) return null;
+  const goalsAt = new Map<number, Port[]>();
+  for (const c of goals) goalsAt.set(c.k, [...(goalsAt.get(c.k) ?? []), c]);
   const gen = ++grid.generation;
   const { stamp } = grid;
   const distOf = (st: number) => (stamp[st] === gen ? grid.dist[st]! : Infinity);
@@ -372,7 +391,7 @@ function search(
   };
   const srcOf = new Map<number, Port>();
   const heap = new Heap();
-  const goalPts = [...goals.keys()].map((k) => grid.pts[k]!);
+  const goalPts = [...goalsAt.keys()].map((k) => grid.pts[k]!);
   const h = (k: number) => {
     const p = grid.pts[k]!;
     let best = Infinity;
@@ -390,16 +409,16 @@ function search(
   let best: { state: number; cost: number; port: Port } | null = null;
   while (heap.size) {
     const [f, state] = heap.pop();
-    if (best && f >= best.cost) break;
+    if (f >= (best?.cost ?? limit)) break;
     const k = state >> 2;
     const dir = (state & 3) as Dir;
     const g = distOf(state);
     if (f - h(k) > g + 1e-6) continue;
-    for (const c of goals.get(k) ?? []) {
+    for (const c of goalsAt.get(k) ?? []) {
       // Arriving heading into the card costs nothing; any other heading needs one more bend.
       const into = (SIDE_DIR[c.side] + 2) % 4;
       const total = g + c.cost + (dir === into ? 0 : BEND);
-      if (!best || total < best.cost) best = { state, cost: total, port: c };
+      if (total < (best?.cost ?? limit)) best = { state, cost: total, port: c };
     }
     for (let d = 0 as Dir; d < 4; d = (d + 1) as Dir) {
       if (d === (dir + 2) % 4) continue; // no U-turns in place
