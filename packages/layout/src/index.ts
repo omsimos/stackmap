@@ -22,6 +22,7 @@ const FULL_GAP_MAX = 280;
 const GROUP_LAYER_GAP = 80;
 const LAYER_GAP = 'elk.layered.spacing.nodeNodeBetweenLayers';
 const EDGE_RUN = 'elk.layered.spacing.edgeNodeBetweenLayers';
+const STRAIGHT_RUN = 24;
 const GROUP_PREFIX = 'group:';
 const shieldWidth = (g: DiagramGroup) => (g.tone === 'security' ? 19 : 0);
 /** A group title's width from its frame's left edge, as the viewer draws it: 12.5px medium, 20px in, a shield on a trust boundary. */
@@ -44,7 +45,7 @@ const rootOptions = (direction: Direction, compact: boolean, large: boolean): Re
   // The layer gap must fit an edge label pill, which is far wider than it is tall.
   // Full cards reserve a label pill in every gap; compact layouts start tight and widen for labels (compactLabels).
   'elk.layered.spacing.nodeNodeBetweenLayers': direction === 'RIGHT' ? String(compact ? COMPACT_GAP.right : 120) : '72',
-  'elk.layered.spacing.edgeNodeBetweenLayers': '24',
+  [EDGE_RUN]: String(STRAIGHT_RUN),
   // Network simplex straightens edges best but dominates the run time on large graphs.
   'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
   // Draft order is the author's intended stacking; ELK otherwise reorders ties freely.
@@ -135,8 +136,9 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
       layoutOptions: {
         'elk.padding': `[top=${GROUP_LABEL_BAND},left=24,bottom=24,right=24]`,
         // Spacing doesn't inherit into containers. ELK's 20px layer gap can't fit a label pill plus an
-        // arrowhead, and its 10px edge-node gap routes edges flush under cards.
+        // arrowhead, and its 10px edge-node gaps route edges flush under cards and turn them right at the arrowhead.
         [LAYER_GAP]: String(GROUP_LAYER_GAP),
+        [EDGE_RUN]: String(STRAIGHT_RUN),
         'elk.spacing.edgeNode': '20',
       },
     });

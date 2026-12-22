@@ -5,7 +5,7 @@ import { GROUP_LABEL_BAND, layoutDiagram, STAGE_LABEL_BAND } from '../src/index'
 import { placeLabels } from '../src/labels';
 import { elkDraft, GROUP_LABELS } from './elk-arbitrary';
 import { edge, fanIntoGroup, KINDS, TITLE_TEXT, TONES } from './lanes-arbitrary';
-import { box, crosses, flaws, holds, inflated, overlaps, pill, runsOf, sharedLength, spanOf } from './routes-geometry';
+import { box, crosses, flaws, holds, inflated, overlaps, pill, portRuns, runLength, runsOf, sharedLength, spanOf } from './routes-geometry';
 
 const SMALL = { nodes: 7, edges: 9 };
 const laidOut = new Map<string, Promise<LaidOutDiagram>>();
@@ -108,6 +108,14 @@ describe('architecture and dataflow layouts', () => {
         else expect(apart, `${a.e.id} from ${b.e.id}`).toBeGreaterThan(4);
       }
     }));
+
+  it('run straight for 24px into and out of a card, in a group as outside one', () =>
+    holdsFor(
+      (d, out) => {
+        for (const e of d.edges) for (const run of portRuns(out.edges[e.id]!)) expect(runLength(run), e.id).toBeGreaterThanOrEqual(24);
+      },
+      { only: (d) => d.edges.every((e) => e.from !== e.to) },
+    ));
 
   it('draw a step too shallow to read as a turn only where a straight line has no room', () => holdsFor(noNeedlessStep));
 
