@@ -115,17 +115,20 @@ interface Turns {
   stops: number[];
   from: number[];
   to: number[];
+  /** how far beside the channel each turns */
+  beside?: number[];
 }
-const turning = ({ upright, left, right, starts, stops, from, to }: Turns): Corridor => {
+const turning = ({ upright, left, right, starts, stops, from, to, beside = [] }: Turns): Corridor => {
   const routes: Corridor['routes'] = {};
   const ends: Corridor['ends'] = {};
   starts.forEach((start, i) => {
     const stop = stops[i]!;
     if (start === stop) return;
+    const x = CHANNEL + (beside[i] ?? 0);
     const route = [
       { x: CHANNEL - left, y: start },
-      { x: CHANNEL, y: start },
-      { x: CHANNEL, y: stop },
+      { x, y: start },
+      { x, y: stop },
       { x: CHANNEL + right, y: stop },
     ];
     routes[`e${i}`] = upright ? route : route.map(transposed);
@@ -137,7 +140,7 @@ const turning = ({ upright, left, right, starts, stops, from, to }: Turns): Corr
  * Edges from ports on the left to ports on the right that all turn on one line, and the same scene on its side. Ports
  * that `face` share their lines with those across, so two edges can block each other's way to a track.
  */
-const corridor = (gap: { min: number; max: number }, face = false): fc.Arbitrary<Corridor> =>
+const corridor = (gap: { min: number; max: number }, { face = false, beside = [0] } = {}): fc.Arbitrary<Corridor> =>
   fc
     .record({
       upright: fc.boolean(),
@@ -147,6 +150,7 @@ const corridor = (gap: { min: number; max: number }, face = false): fc.Arbitrary
       stops: fc.shuffledSubarray([...Array(9).keys()], { minLength: 9, maxLength: 9 }),
       from: fc.array(fc.nat(3), { minLength: 8, maxLength: 8 }),
       to: fc.array(fc.nat(3), { minLength: 8, maxLength: 8 }),
+      beside: fc.array(fc.constantFrom(...beside), { minLength: 8, maxLength: 8 }),
     })
     .map((r) => turning({ ...r, starts: r.starts.map((s) => s * 40), stops: r.stops.map((s) => s * 40 + (face ? 0 : 20)) }));
 /** Edges between cards of their own that all overlap on the line, so the last of them have to go past their ports. */
@@ -159,10 +163,10 @@ const isTrunk = (a: { from: string; to: string }, b: { from: string; to: string 
 const pairs = <T>(list: T[]) => list.flatMap((a, i) => list.slice(i + 1).map((b) => [a, b] as const));
 const middle = (route: Point[]) => [route[1]!, route[2]!] as const;
 
-describe('edges that turn on one line', () => {
+describe('edges that turn on one line, or beside it', () => {
   it('each get a line of their own where there is room, unless they are one trunk', () =>
     fc.assert(
-      fc.property(corridor({ min: 100, max: 200 }), ({ routes, ends }) => {
+      fc.property(corridor({ min: 100, max: 200 }, { beside: [0, 0, 8, -8, 16] }), ({ routes, ends }) => {
         const out = nudge(routes, ends);
         for (const [a, b] of pairs(Object.keys(routes))) if (!isTrunk(ends[a]!, ends[b]!)) expect(sharedLength(middle(out[a]!), middle(out[b]!)), `${a} on ${b}`).toBeLessThanOrEqual(0.5);
       }),
@@ -171,7 +175,7 @@ describe('edges that turn on one line', () => {
 
   it('keep their ports, and an arrowhead of straight run that leaves the card the way it did', () =>
     fc.assert(
-      fc.property(fc.oneof(corridor({ min: 12, max: 60 }, true), crowdedCorridor), ({ routes, ends }) => {
+      fc.property(fc.oneof(corridor({ min: 12, max: 60 }, { face: true }), crowdedCorridor), ({ routes, ends }) => {
         const out = nudge(routes, ends);
         for (const [id, route] of Object.entries(routes)) {
           expect([out[id]![0], out[id]!.at(-1)]).toEqual([route[0], route.at(-1)]);
@@ -206,7 +210,7 @@ describe('edges that turn on one line', () => {
 
   it('never stretch a port run over the port run of an edge between other cards', () =>
     fc.assert(
-      fc.property(corridor({ min: 30, max: 200 }, true), ({ routes, ends }) => {
+      fc.property(corridor({ min: 30, max: 200 }, { face: true }), ({ routes, ends }) => {
         const out = nudge(routes, ends);
         for (const [a, b] of pairs(Object.keys(routes))) {
           if (ends[a]!.from === ends[b]!.from || ends[a]!.to === ends[b]!.to) continue;

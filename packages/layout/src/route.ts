@@ -48,6 +48,8 @@ const FACING = 600;
 const PORT_CLEAR = 12;
 /** Closest a nudged run comes to a card, or a stretched port run to another edge on its line. */
 const NUDGE_CLEAR = 4;
+/** Rounds of nudging: moves seldom disturb each other more than once. */
+const SWEEPS = 4;
 
 type Dir = 0 | 1 | 2 | 3; // right, down, left, up
 const DX = [1, 0, -1, 0];
@@ -441,6 +443,7 @@ export function simplify(points: Point[]): Point[] {
   });
 }
 
+type Ends = Record<string, { from: string; to: string }>;
 interface Seg {
   edge: string;
   i: number;
@@ -448,76 +451,61 @@ interface Seg {
   at: number;
   lo: number;
   hi: number;
-  src: string;
-  dst: string;
 }
+type Axis = 'x' | 'y';
+/** The runs of a route on lines of one fixed coordinate, those on its ports included. */
+const runsAcross = (edge: string, pts: Point[], axis: Axis): Seg[] =>
+  pts.slice(1).flatMap((b, i) => {
+    const [a, along] = [pts[i]!, axis === 'x' ? ('y' as const) : ('x' as const)];
+    return a[axis] === b[axis] ? [{ edge, i, at: a[axis], lo: Math.min(a[along], b[along]), hi: Math.max(a[along], b[along]) }] : [];
+  });
+/** Two edges may lie on one line only as a trunk: out of one card to two others, or into one card from two others. */
+const mayShare = (a: { from: string; to: string }, b: { from: string; to: string }) => (a.from === b.from) !== (a.to === b.to);
 
 /**
- * Spreads unrelated edges that run along the same line over parallel tracks, TRACK px apart. Segments of
- * edges that share a source or a target stay merged (a trunk). Segments on a port never move, and a move
- * never shortens a port's straight run below MIN_RUN, so edges still meet their cards square. A segment takes the
- * nearest track that keeps it and the runs it stretches off the `cards` and the `obstacles`, its port runs off other
- * edges' lines, and a horizontal run off the `ruled` lines the diagram draws itself; with none, it stays where it was
- * routed.
+ * Spreads unrelated edges that run along the same line over parallel tracks, TRACK px apart, or half that where the
+ * channel is too narrow. Segments of edges that share a source or a target stay merged (a trunk). Segments on a port
+ * never move, and a move never shortens a port's straight run below MIN_RUN, so edges still meet their cards square.
+ * A segment takes the nearest track no other edge runs along that keeps it and the runs it stretches off the `cards`
+ * and the `obstacles`, its port runs off other edges' lines, and a horizontal run off the `ruled` lines the diagram
+ * draws itself; with none, it stays where it was routed.
  */
-export function nudge(routes: Record<string, Point[]>, ends: Record<string, { from: string; to: string }>, cards: Rect[] = [], ruled: number[] = [], obstacles: Rect[] = []): Record<string, Point[]> {
+export function nudge(routes: Record<string, Point[]>, ends: Ends, cards: Rect[] = [], ruled: number[] = [], obstacles: Rect[] = []): Record<string, Point[]> {
   const out: Record<string, Point[]> = Object.fromEntries(Object.entries(routes).map(([k, v]) => [k, simplify(v).map((p) => ({ ...p }))]));
-  for (const vertical of [true, false]) {
-    const lines = new Map<number, Seg[]>();
-    for (const [edge, pts] of Object.entries(out)) {
-      for (let i = 1; i + 1 < pts.length - 1; i++) {
-        const a = pts[i]!;
-        const b = pts[i + 1]!;
-        if (vertical ? a.x !== b.x : a.y !== b.y) continue;
-        const at = vertical ? a.x : a.y;
-        const [lo, hi] = vertical ? [Math.min(a.y, b.y), Math.max(a.y, b.y)] : [Math.min(a.x, b.x), Math.max(a.x, b.x)];
-        const seg = { edge, i, at, lo, hi, src: ends[edge]!.from, dst: ends[edge]!.to };
-        lines.set(at, [...(lines.get(at) ?? []), seg]);
-      }
-    }
-    for (const segs of lines.values()) {
-      if (segs.length < 2) continue;
-      // Two overlapping segments may share a track only as a trunk: the same edge, or one source (or one target)
-      // with different far ends. Tracks are handed out greedily, so sharing is never transitive.
-      const overlap = (a: Seg, b: Seg) => Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > 0.5;
-      const mayShare = (a: Seg, b: Seg) => a.edge === b.edge || ((a.src === b.src) !== (a.dst === b.dst));
-      const track = new Map<Seg, number>();
-      const axis = vertical ? 'x' : 'y';
-      const free = (seg: Seg, t: number) => !segs.some((o) => track.get(o) === t && overlap(o, seg) && !mayShare(o, seg));
-      const offset = (t: number) => (t % 2 ? 1 : -1) * Math.ceil(t / 2) * TRACK;
-      // Each segment moves as soon as it has its track, so the next one is checked against where things now are.
-      for (const seg of segs) {
-        let t = 0;
-        const onRule = (off: number) => !vertical && ruled.some((y) => Math.abs(seg.at + off - y) < 0.5);
-        while (!free(seg, t) || (t > 0 && (onRule(offset(t)) || !fits(out, ends, cards, obstacles, seg, axis, offset(t))))) {
-          if (++t <= 2 * segs.length + 8) continue;
-          // No track fits: it holds the first free one, as a segment kept back by its port run does, and stays put.
-          t = 0;
-          while (!free(seg, t)) t++;
-          track.set(seg, t);
-          t = 0;
-          break;
-        }
-        if (!track.has(seg)) track.set(seg, t);
-        if (!t) continue;
-        const off = offset(t);
+  // A move stretches the runs either side of it, which can put one of those on another edge's line.
+  for (let sweep = 0, moved = true; moved && sweep < SWEEPS; sweep++) {
+    moved = false;
+    for (const axis of ['x', 'y'] as const) {
+      const runs = Object.entries(out).flatMap(([edge, pts]) => runsAcross(edge, pts, axis));
+      const inner = runs.filter((r) => r.i > 0 && r.i + 1 < out[r.edge]!.length - 1);
+      // The first run on a line keeps it: the first time round, those still to come don't count.
+      const waiting = new Set(sweep ? [] : inner);
+      for (const seg of inner) {
+        waiting.delete(seg);
+        const beside = runs.filter((o) => o.edge !== seg.edge && Math.min(o.hi, seg.hi) - Math.max(o.lo, seg.lo) > 0.5 && !mayShare(ends[o.edge]!, ends[seg.edge]!));
+        const taken = beside.filter((o) => o.at !== seg.at || !waiting.has(o)).map((o) => o.at);
+        const isFree = (at: number) => !taken.some((t) => Math.abs(t - at) < 0.5);
+        if (isFree(seg.at)) continue;
+        const track = tracks(taken.length).find((off) => isFree(seg.at + off) && !(axis === 'y' && ruled.some((y) => Math.abs(seg.at + off - y) < 0.5)) && fits(out, ends, cards, obstacles, seg, axis, off));
+        if (track === undefined) continue;
         const pts = out[seg.edge]!;
-        // Moving a point next to a port stretches or shrinks that port's run; keep room for the arrowhead.
-        const run = (j: number, port: number) => Math.abs(pts[j]![axis] + off - pts[port]![axis]);
-        if ((seg.i === 1 && run(1, 0) < MIN_RUN) || (seg.i + 1 === pts.length - 2 && run(seg.i + 1, pts.length - 1) < MIN_RUN)) continue;
-        for (const j of [seg.i, seg.i + 1]) pts[j]![axis] = round(seg.at + off);
+        seg.at = round(seg.at + track);
+        pts[seg.i]![axis] = pts[seg.i + 1]![axis] = seg.at;
+        moved = true;
       }
     }
   }
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, simplify(v)]));
 }
+/** Offsets to try, nearest first: whole tracks either side, then the half tracks between them. */
+const tracks = (count: number) => [0, TRACK / 2].flatMap((start) => Array.from({ length: count + 4 }, (_, n) => n * TRACK + start).flatMap((d) => (d ? [d, -d] : [])));
 
 /**
- * Whether a segment can move `off` along `axis`: the moved run stays on the canvas and keeps NUDGE_CLEAR off every card, it and the runs either
- * side of it (which stretch or shrink with it) cross no card or obstacle, and a port run neither turns back into its
- * card nor stretches onto a line some other card's edge runs along.
+ * Whether a segment can move `off` along `axis`: the moved run stays on the canvas and keeps NUDGE_CLEAR off every
+ * card, it and the runs either side of it (which stretch or shrink with it) cross no card or obstacle, and a port run
+ * keeps MIN_RUN on its own side of its card and never stretches onto a line some other card's edge runs along.
  */
-function fits(routes: Record<string, Point[]>, ends: Record<string, { from: string; to: string }>, cards: Rect[], obstacles: Rect[], seg: Seg, axis: 'x' | 'y', off: number): boolean {
+function fits(routes: Record<string, Point[]>, ends: Ends, cards: Rect[], obstacles: Rect[], seg: Seg, axis: Axis, off: number): boolean {
   const pts = routes[seg.edge]!;
   const [i, j] = [seg.i, seg.i + 1];
   const [a, b] = [i, j].map((k) => ({ ...pts[k]!, [axis]: round(seg.at + off) })) as [Point, Point];
@@ -530,7 +518,7 @@ function fits(routes: Record<string, Point[]>, ends: Record<string, { from: stri
     if ([...cards, ...obstacles].some((r) => crosses(port, moved, r))) return false;
     if (!at) continue;
     const [was, now] = [seg.at - port[axis], moved[axis] - port[axis]];
-    if (Math.sign(now) !== Math.sign(was)) return false;
+    if (Math.sign(now) !== Math.sign(was) || Math.abs(now) < MIN_RUN) return false;
     if (Math.abs(now) <= Math.abs(was)) continue;
     // Stretched: nothing else on its line within reach, unless that edge may use this port too.
     const other = axis === 'x' ? 'y' : 'x';

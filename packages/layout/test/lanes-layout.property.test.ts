@@ -109,6 +109,18 @@ describe('lane routes', () => {
       for (const e of d.edges) for (const [a, b] of runsOf(out.edges[e.id]!)) expect(a.y === b.y && ruled.includes(a.y), e.id).toBe(false);
     }));
 
+  it('never run along one line with an edge that shares neither end with them', () =>
+    fc.assert(
+      fc.property(laneDraft({ nodes: 12, edges: 12 }, { nodes: 5, edges: 4 }), (d) => {
+        const out = layoutLanes(d);
+        for (const [a, b] of pairs(d.edges)) {
+          if (a.from === b.from || a.to === b.to) continue;
+          for (const p of runsOf(out.edges[a.id]!)) for (const q of runsOf(out.edges[b.id]!)) expect(sharedLength(p, q), `${a.id} on ${b.id}`).toBeLessThanOrEqual(0.5);
+        }
+      }),
+      { numRuns: 500, endOnFailure: true },
+    ));
+
   it('from one card to another never leave a card where such an edge enters it', () =>
     holdsFor((d, out) => {
       const between = d.edges.filter((e) => e.from !== e.to);
