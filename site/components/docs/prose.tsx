@@ -82,7 +82,7 @@ export function Table({ head, rows, className = '' }: { head: string[]; rows: Re
 /** A request the reader can give their agent, with a copy button. */
 export function Ask({ text, className = '' }: { text: string; className?: string }) {
   return (
-    <div className={`ask pnl ${className}`}>
+    <div className={`d-ask pnl ${className}`}>
       <p>{text}</p>
       <CopyButton text={text} label="Copy the request" />
     </div>

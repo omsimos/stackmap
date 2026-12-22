@@ -489,3 +489,37 @@ test('the docs search selects its first result when the index arrives after an a
   await expect(first).toHaveAttribute('aria-selected', 'true');
   await expect(box).toHaveAttribute('aria-activedescendant', (await first.getAttribute('id'))!);
 });
+
+test('a page looks the same reached from the others as opened on its own', async ({ page }) => {
+  // The browser keeps the stylesheet of every page visited, so one page's rules can restyle another.
+  const look = async () => {
+    await page.waitForLoadState('networkidle');
+    return page.locator('main *, footer *').evaluateAll((all) =>
+      all
+        .filter((el) => el instanceof HTMLElement && !el.closest('.ev, [inert]'))
+        .map((el) => {
+          const { fontSize, lineHeight, padding, margin, backgroundColor, boxShadow, borderRadius, color } = getComputedStyle(el);
+          const writes = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
+          return [`${el.tagName} ${el.className}`, fontSize, lineHeight, padding, margin, backgroundColor, boxShadow, borderRadius, writes ? color : ''].join(' | ');
+        }),
+    );
+  };
+  const tour = [
+    { path: '/', link: 'stackmap home' },
+    { path: '/docs', link: 'Docs' },
+    { path: '/examples', link: 'Examples' },
+  ];
+  const alone = new Map<string, string[]>();
+  for (const { path } of tour) {
+    await page.goto(path);
+    alone.set(path, await look());
+  }
+  await page.goto('/examples/food-delivery');
+  for (const { path, link } of [...tour, ...tour]) {
+    await page.locator('header').getByRole('link', { name: link, exact: true }).first().click();
+    await page.waitForURL(path);
+    await expect(page.locator('h1').first()).toBeVisible();
+    const now = await look();
+    expect(now.filter((l, i) => l !== alone.get(path)![i]), path).toEqual([]);
+  }
+});
