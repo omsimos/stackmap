@@ -127,6 +127,27 @@ describe.skipIf(!node24)('view app', () => {
     expect(viewApp.snapshot().selected).toBe('inbox');
   });
 
+  it('finds a Greek title at every letter typed, in capitals or not', async () => {
+    const draft: DiagramDraft = {
+      kind: 'architecture',
+      title: 'Jobs',
+      nodes: [
+        { id: 'inbox', type: 'queue', card: { title: 'Inbox' } },
+        { id: 'worker', type: 'service', card: { title: 'Διαχείριση' } },
+      ],
+      edges: [{ id: 'drain', from: 'inbox', to: 'worker' }],
+    };
+    for (const word of ['ΔΙΑΧΕΊΡΙΣΗ', 'διαχείριση']) {
+      const { app, viewApp } = await open(draft);
+      app.press('/');
+      for (const letter of word) {
+        app.type(letter);
+        expect(viewApp.snapshot().selected).toBe('worker');
+        expect(app.screen().at(-1)).not.toContain('no match');
+      }
+    }
+  });
+
   it('restores the earlier selection when search is cancelled', async () => {
     const { app, viewApp } = await open(commerceApi);
     app.press('tab');

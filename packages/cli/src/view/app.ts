@@ -1,5 +1,5 @@
 import { center, drawBox, type Frame, Input, type Key, matchesShortcut, type Mouse, type Rect, type StyleInput, text, wrap } from 'tui';
-import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, ThemeName } from '@stackmap/core';
+import { foldCase, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence, type ThemeName } from '@stackmap/core';
 import type { CellLayout, TextMetrics } from '@stackmap/layout';
 import { paletteFor, type CellStyle } from './palette';
 import { printable, urlPath, urlWithoutControls } from './printable';
@@ -165,10 +165,10 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   }
 
   function matches(value: string): string[] {
-    const needle = value.trim().toLowerCase();
+    const needle = foldCase(value.trim());
     if (!needle || !graph) return [];
     return graph.draft.nodes
-      .filter((n) => [n.id, n.card.title, n.card.subtitle ?? ''].some((field) => field.toLowerCase().includes(needle)))
+      .filter((n) => [n.id, n.card.title, n.card.subtitle ?? ''].some((field) => foldCase(field).includes(needle)))
       .map((n) => n.id);
   }
 
