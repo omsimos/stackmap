@@ -1,0 +1,123 @@
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import * as fc from 'fast-check';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElk } from '../src/elk';
+import { runChild, threadPort } from '../src/elk-io';
+
+interface Answer {
+  data: { id: number; error?: Error; layout?: string };
+}
+
+describe('a thread that lays out graphs', () => {
+  /** Requests, and the answers and deaths they meet, in any order. */
+  const step = fc.oneof(
+    { weight: 3, arbitrary: fc.record({ type: fc.constant('ask' as const) }) },
+    { weight: 3, arbitrary: fc.record({ type: fc.constantFrom('answer' as const, 'refuse' as const), which: fc.nat() }) },
+    { weight: 1, arbitrary: fc.record({ type: fc.constantFrom('error' as const, 'exit' as const) }) },
+  );
+
+  it('settles every request it takes once, with its own answer or with why the thread stopped', () =>
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 14 }), fc.constantFrom('error' as const, 'exit' as const), (steps, end) => {
+        const thread = Object.assign(new EventEmitter(), { postMessage() {}, terminate() {} });
+        const port = threadPort(thread);
+        const answers = new Map<number, Answer['data'][]>();
+        port.onmessage = ({ data }) => void answers.get((data as Answer['data']).id)!.push(data as Answer['data']);
+        const waiting: number[] = [];
+        const expected = new Map<number, string>();
+        const die = (type: 'error' | 'exit') => {
+          for (const id of waiting.splice(0)) expected.set(id, type === 'error' ? 'out of memory' : 'ELK thread stopped (exit code 1)');
+          thread.emit(type, type === 'error' ? new Error('out of memory') : 1);
+        };
+        for (const s of steps) {
+          if (s.type === 'ask') {
+            const id = answers.size;
+            answers.set(id, []);
+            waiting.push(id);
+            port.postMessage({ id });
+          } else if (!('which' in s)) die(s.type);
+          else if (waiting.length) {
+            const [id] = waiting.splice(s.which % waiting.length, 1) as [number];
+            expected.set(id, s.type === 'answer' ? `layout ${id}` : `refused ${id}`);
+            thread.emit('message', s.type === 'answer' ? { id, layout: `layout ${id}` } : { id, error: { message: `refused ${id}` } });
+          }
+        }
+        die(end);
+        for (const [id, got] of answers) {
+          expect(got).toHaveLength(1);
+          expect(got[0]!.error instanceof Error ? got[0]!.error.message : got[0]!.layout).toBe(expected.get(id));
+        }
+      }),
+      { numRuns: 1000 },
+    ));
+});
+
+describe('a child process that lays out a graph', () => {
+  const fakeChild = () => Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough() });
+  const printed = fc.oneof(
+    fc.dictionary(fc.constantFrom('id', 'x', 'width'), fc.integer()).map((graph) => JSON.stringify(graph)),
+    fc.constantFrom('', '{"id":', 'Segmentation fault'),
+  );
+  const parsed = (text: string) => {
+    try {
+      return { value: JSON.parse(text) as unknown };
+    } catch {
+      return null;
+    }
+  };
+
+  it('settles once: with the graph it printed if it ended well, and with the first thing that went wrong if not', () =>
+    fc.assert(
+      fc.property(
+        fc.record({
+          out: printed,
+          cuts: fc.array(fc.nat(40), { maxLength: 3 }),
+          said: fc.constantFrom('', 'stack overflow\n'),
+          brokenPipe: fc.boolean(),
+          failsToStart: fc.boolean(),
+          end: fc.constantFrom({ code: 0, signal: null }, { code: 1, signal: null }, { code: null, signal: 'SIGKILL' }, { code: null, signal: 'SIGSEGV' }),
+        }),
+        async ({ out, cuts, said, brokenPipe, failsToStart, end }) => {
+          const child = fakeChild();
+          const settled: string[] = [];
+          const done = runChild(child as unknown as ChildProcessWithoutNullStreams, '{}').then(
+            (graph) => settled.push(`graph ${JSON.stringify(graph)}`),
+            (e: Error) => settled.push(`failed: ${e.message}`),
+          );
+          if (brokenPipe) child.stdin.emit('error', new Error('write EPIPE'));
+          if (failsToStart) child.emit('error', new Error('spawn ENOENT'));
+          const marks = [0, ...cuts.map((c) => Math.min(c, out.length)).sort((a, b) => a - b), out.length];
+          marks.slice(1).forEach((to, i) => child.stdout.write(out.slice(marks[i], to)));
+          child.stderr.write(said);
+          await new Promise(setImmediate);
+          child.emit('close', end.code, end.signal);
+          await done;
+          const graph = parsed(out);
+          const ended =
+            end.code === 0 ? (graph ? `graph ${JSON.stringify(graph.value)}` : 'failed: ELK answered with invalid JSON') : `failed: ${said.trim() || (end.signal ? `ELK was killed by ${end.signal}` : 'ELK exited with code 1')}`;
+          expect(settled).toHaveLength(1);
+          expect(settled[0]!.startsWith(failsToStart ? 'failed: spawn ENOENT' : ended), settled[0]).toBe(true);
+        },
+      ),
+      { numRuns: 500 },
+    ));
+
+  afterEach(() => void vi.unstubAllGlobals());
+
+  // Windows has no such child: a large graph is laid out in-process there.
+  it.skipIf(process.platform === 'win32')('is stopped by the clean-up, however many are still at work', () =>
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 4 }), async (count) => {
+        // Bun's globals, which choose the child process.
+        vi.stubGlobal('self', globalThis);
+        vi.stubGlobal('Worker', class {});
+        const { elk, dispose } = createElk(true);
+        const layouts = Array.from({ length: count }, () => elk.layout({ id: 'root', children: [], edges: [] }).then(() => 'laid out', (e: Error) => e.message));
+        dispose();
+        expect(await Promise.all(layouts)).toEqual(layouts.map(() => 'ELK was killed by SIGTERM'));
+      }),
+      { numRuns: 4 },
+    ));
+});
