@@ -9,6 +9,8 @@ const at = (limit: number) => fc.integer({ min: 0, max: limit / 10 }).map((n) =>
 const label = fc.option(fc.constantFrom(...EDGE_LABELS), { nil: undefined });
 const card = fc.record({ x: at(900), y: at(600), width: fc.integer({ min: 40, max: 200 }), height: fc.integer({ min: 30, max: 120 }) });
 const frame: fc.Arbitrary<LabelFrame> = fc.record({ rect: fc.record({ x: at(800), y: at(500), width: fc.integer({ min: 80, max: 500 }), height: fc.integer({ min: 80, max: 300 }) }), band: fc.constantFrom(28, 48), title: fc.integer({ min: 40, max: 400 }) });
+/** An id may be the name of something every object has. */
+const edgeId = (i: number) => (i === 0 ? 'constructor' : `e${i}`);
 /** Edges on routes that turn at every corner, crossing the scene anywhere, over cards and frames too. */
 const scene = fc
   .record({
@@ -22,9 +24,9 @@ const scene = fc
     edges.forEach((e, i) => {
       const turns = e.stops.slice(2).reduce<Point[]>((route, to, k) => [...route, e.sideways === (k % 2 === 0) ? { x: to, y: route.at(-1)!.y } : { x: route.at(-1)!.x, y: to }], [{ x: e.stops[0]!, y: e.stops[1]! }]);
       const route = turns.filter((p, k) => k === 0 || p.x !== turns[k - 1]!.x || p.y !== turns[k - 1]!.y);
-      routes[`e${i}`] = route.length > 1 ? route : [...route, { x: route[0]!.x + 100, y: route[0]!.y }];
+      routes[edgeId(i)] = route.length > 1 ? route : [...route, { x: route[0]!.x + 100, y: route[0]!.y }];
     });
-    return { edges: edges.map((e, i) => ({ id: `e${i}`, from: `n${e.from}`, to: `n${e.to}`, label: e.label })), routes, ...rest };
+    return { edges: edges.map((e, i) => ({ id: edgeId(i), from: `n${e.from}`, to: `n${e.to}`, label: e.label })), routes, ...rest };
   });
 type Scene = typeof scene extends fc.Arbitrary<infer S> ? S : never;
 const place = (s: Scene) => placeLabels(s.edges, s.routes, s.cards, s.keepMidpoints, s.frames);

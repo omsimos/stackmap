@@ -135,7 +135,7 @@ export function placeLabels(
   const rivals = Object.entries(routes).map(([id, pts]) => line(pts, id));
   const lines = [...rivals, ...borders.map((pts) => line(pts))];
   const taken: Rect[] = [];
-  const labels: Record<string, Point> = {};
+  const spots = new Map<string, Point>();
   if (keepMidpoints) {
     for (const e of labelled) {
       if (bias.get(e.id) !== 'mid') continue;
@@ -144,21 +144,21 @@ export function placeLabels(
       if (cards.some((r) => overlaps(pill, r)) || taken.some((r) => overlaps(pill, r)) || crossed(pill, lines, e.id)) continue;
       // Claimed now, so a later label whose midpoint lands here is the one that moves.
       taken.push(pill);
-      labels[e.id] = { x: round(p.x), y: round(p.y) };
+      spots.set(e.id, { x: round(p.x), y: round(p.y) });
     }
   }
   // Runs an edge has to itself first, for every label, before any label settles beside a trunk it shares.
   for (const e of labelled) {
-    if (labels[e.id]) continue;
+    if (spots.has(e.id)) continue;
     const spot = findLabelSpot(routes[e.id]!, e.label!, cards, taken, lines, bias.get(e.id), rivals, false, e.id);
-    if (spot) labels[e.id] = spot;
+    if (spot) spots.set(e.id, spot);
   }
   let misfit = 0;
   let unseated = 0;
   for (const e of labelled) {
-    if (labels[e.id]) continue;
+    if (spots.has(e.id)) continue;
     const spot = findLabelSpot(routes[e.id]!, e.label!, cards, taken, lines, bias.get(e.id), rivals, true, e.id);
-    if (spot) labels[e.id] = spot;
+    if (spot) spots.set(e.id, spot);
     else {
       misfit = Math.max(misfit, labelWidth(e.label!));
       unseated++;
@@ -166,12 +166,12 @@ export function placeLabels(
   }
   let forced = 0;
   for (const e of labelled) {
-    if (labels[e.id]) continue;
+    if (spots.has(e.id)) continue;
     const spot = findLabelSpot(routes[e.id]!, e.label!, cards, taken, [], bias.get(e.id));
     if (!spot) forced++;
-    labels[e.id] = spot ?? claimFallback(routes[e.id]!, e.label!, taken);
+    spots.set(e.id, spot ?? claimFallback(routes[e.id]!, e.label!, taken));
   }
-  return { labels, misfit, unseated, forced };
+  return { labels: Object.fromEntries(spots), misfit, unseated, forced };
 }
 
 /** A spot that fits, claimed in `taken`; null when none does. */
