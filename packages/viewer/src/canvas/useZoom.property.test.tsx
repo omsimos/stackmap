@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Point, Rect } from '@stackmap/core';
 import { readStoredViewport, storeViewport } from '../live';
-import { contentRect, int, stageSize } from './diagram.arbitrary';
+import { contentRect, int, maybe, stageSize } from './diagram.arbitrary';
 import { useZoom, type ViewportApi } from './useZoom';
 import { CHROME_INSET, fitTransform, MAX_ZOOM, MIN_ZOOM, openingTransform, type Size, type Transform } from './viewport';
 
@@ -164,8 +164,9 @@ describe('camera moves', () => {
       point.map((p) => (m: Mounted) => drag(m, p, 0, 0)),
     );
     await fc.assert(
-      fc.property(contentRect, stageSize, heading, int(0, 149), cut, step, step, (content, size, first, ms, interrupt, dx, dy) => {
+      fc.property(contentRect, stageSize, maybe(int(-200, 200)), heading, int(0, 149), cut, step, step, (content, size, scrolled, first, ms, interrupt, dx, dy) => {
         withStage(content, size, (m) => {
+          if (scrolled) m.wheel(scrolled, { x: 5, y: 5 });
           m.do(first.run);
           wait(ms);
           interrupt(m);
