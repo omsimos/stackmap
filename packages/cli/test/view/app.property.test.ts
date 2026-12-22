@@ -83,7 +83,7 @@ describe.skipIf(!node24)('view app', () => {
       const size = { columns: 130, rows: 40 };
 
       await fc.assert(
-        fc.asyncProperty(fc.constantFrom<DraftName>('full', 'renumbered', 'small'), fc.array(step, { maxLength: 25 }), async (first, steps) => {
+        fc.asyncProperty(fc.constantFrom<DraftName>('full', 'renumbered', 'small'), fc.array(step, { maxLength: 25, size: 'max' }), async (first, steps) => {
           vi.resetModules();
           const model = await import('../../verify/view.tla');
           const started = open(layouts.get(first)!, size);
@@ -189,26 +189,35 @@ describe.skipIf(!node24)('view app', () => {
       }
       return seen;
     };
-    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
-    const edges = fc.array(fc.tuple(fc.constantFrom(...ids), fc.constantFrom(...ids)), { maxLength: 9 }).map((ends) => ends.map(([from, to], i) => ({ id: `e${i}`, from, to })));
+    const linked = fc.integer({ min: 2, max: 6 }).chain((count) => {
+      const ids = ['a', 'b', 'c', 'd', 'e', 'f'].slice(0, count);
+      const id = fc.constantFrom(...ids);
+      const links = fc.array(fc.record({ from: id, to: id }), { maxLength: 9, size: 'max' }).map((ends) => ends.map((e, i) => ({ id: `e${i}`, ...e })));
+      return fc.record({ ids: fc.constant(ids), links });
+    });
     await fc.assert(
-      fc.property(edges, fc.integer({ min: 1, max: ids.length }), (links, presses) => {
+      fc.property(linked, ({ ids, links }) => {
         const draft: DiagramDraft = { kind: 'architecture', title: 'T', nodes: ids.map((id) => ({ id, type: 'service', card: { title: id } })), edges: links };
         const nodes = Object.fromEntries(ids.map((id, i) => [id, { x: 0, y: 4 * i, w: 14, h: 3 }]));
         const layout: CellLayout = { draft, width: 14, height: 4 * ids.length, nodes, groups: {}, edges: {}, labels: {}, stages: {} };
         const { app, viewApp, onScreen } = open(layout, roomFor(layout));
-        for (let i = 0; i < presses; i++) app.press('tab');
-        const selected = viewApp.snapshot().selected!;
         const lit = () =>
           ids.filter((id) => {
             const { x, y } = onScreen(nodes[id]!.x, nodes[id]!.y);
             return !app.cell(x, y).dim;
           });
-        const touching = links.filter((e) => e.from === selected || e.to === selected).flatMap((e) => [e.from, e.to]);
-        expect(lit()).toEqual(ids.filter((id) => id === selected || touching.includes(id)));
-        app.press('t');
-        const [down, up] = [reach(links, selected, true), reach(links, selected, false)];
-        expect(lit()).toEqual(ids.filter((id) => down.has(id) || up.has(id)));
+        const visited = ids.map(() => {
+          app.press('tab');
+          const selected = viewApp.snapshot().selected!;
+          const touching = links.filter((e) => e.from === selected || e.to === selected).flatMap((e) => [e.from, e.to]);
+          expect(lit()).toEqual(ids.filter((id) => id === selected || touching.includes(id)));
+          app.press('t');
+          const [down, up] = [reach(links, selected, true), reach(links, selected, false)];
+          expect(lit()).toEqual(ids.filter((id) => down.has(id) || up.has(id)));
+          app.press('t');
+          return selected;
+        });
+        expect(visited.sort()).toEqual(ids);
       }),
       { numRuns: 400 },
     );

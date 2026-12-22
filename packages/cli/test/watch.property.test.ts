@@ -52,11 +52,15 @@ const DEBOUNCE = 100;
 const PATH = '/d/d.json';
 
 type Step = { save: Content } | 'notify' | 'debounced' | 'finish' | 'fail' | 'close' | 'neighbour saves';
+const save = fc.record({ save: fc.constantFrom<Content>('a', 'b', 'gone') });
 const step: fc.Arbitrary<Step> = fc.oneof(
-  { weight: 3, arbitrary: fc.record({ save: fc.constantFrom<Content>('a', 'b', 'gone') }) },
+  { weight: 3, arbitrary: save },
   { weight: 9, arbitrary: fc.constantFrom<Step>('notify', 'notify', 'debounced', 'debounced', 'finish', 'finish', 'fail', 'neighbour saves') },
   { weight: 1, arbitrary: fc.constant<Step>('close') },
 );
+/** A save seen through to the end of a build: single steps alone seldom get as far as a second one. */
+const round = fc.tuple(save, fc.constantFrom<Step>('finish', 'fail')).map(([s, end]): Step[] => [s, 'notify', 'debounced', end]);
+const steps = fc.array(fc.oneof(step.map((s) => [s]), round), { maxLength: 20, size: 'max' }).map((parts) => parts.flat());
 
 async function begin() {
   vi.resetModules();
@@ -85,7 +89,7 @@ async function begin() {
 
 it('does what its model does, in every order of saves, events, debounces, builds and close', async () => {
   await fc.assert(
-    fc.asyncProperty(fc.array(step, { maxLength: 30 }), async (steps) => {
+    fc.asyncProperty(steps, async (steps) => {
       const { model, real, watch, build } = await begin();
       let pending = false;
       let failures = 0;

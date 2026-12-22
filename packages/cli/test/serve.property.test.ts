@@ -149,12 +149,12 @@ describe('serve', () => {
     server = await serve(FILE, { template: TEMPLATE, port: 0 });
     const { url } = server;
     const { port, host } = new URL(url);
-    const target = fc.oneof(
-      fc.constantFrom('/', '//', '///', '/?', '/?x=1', '/events/', '//events', '/%', '/%ff', '/..', '*', 'http://', 'http://[', '/\\', '/#'),
-      fc.string({ unit: fc.constantFrom(...'/?#%[]@:.\\ab1&=;~|{}'), minLength: 1, maxLength: 12 }),
-    );
+    const methods = ['GET', 'HEAD', 'POST', 'DELETE'];
+    const known = ['/', '//', '///', '/?', '/?x=1', '/events', '/events?x', '/events/', '//events', '/%', '/%ff', '/..', '*', 'http://', 'http://[', '/\\', '/#'];
+    const examples = known.flatMap((path) => methods.map((method): [string, string] => [path, method]));
+    const target = fc.string({ unit: fc.constantFrom(...'/?#%[]@:.\\ab1&=;~|{}'), minLength: 1, maxLength: 12 });
     await fc.assert(
-      fc.asyncProperty(target, fc.constantFrom('GET', 'HEAD', 'POST', 'DELETE'), async (path, method) => {
+      fc.asyncProperty(target, fc.constantFrom(...methods), async (path, method) => {
         const status = await new Promise<number>((resolve, reject) => {
           const socket = connect(Number(port), '127.0.0.1', () => socket.write(`${method} ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
           socket.once('data', (d) => {
@@ -162,13 +162,17 @@ describe('serve', () => {
             resolve(Number(String(d).split(' ')[1]));
           });
           socket.once('error', reject);
+          socket.setTimeout(5000, () => {
+            socket.destroy();
+            reject(new Error('no answer'));
+          });
         });
         const [pathname] = path.split('?', 1);
         const reads = method === 'GET' || method === 'HEAD';
         if (status !== 400) expect(status).toBe((reads && pathname === '/') || (method === 'GET' && pathname === '/events') ? 200 : 404);
         expect((await read(url)).status).toBe(200);
       }),
-      { numRuns: 200 },
+      { numRuns: examples.length + 150, examples, endOnFailure: true },
     );
   });
 

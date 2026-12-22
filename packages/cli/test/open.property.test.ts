@@ -171,12 +171,14 @@ describe('openWith', () => {
     fc.constant({ signal: 'SIGKILL' as const }),
     fc.record({ error: fc.constantFrom('ENOENT' as const, 'EACCES' as const) }),
   );
-  const planned = fc.option(fc.record({ end: ending, after: fc.nat(20_000) }), { nil: undefined });
+  const waits = [100, 3000, 15_000];
+  const after = fc.oneof(fc.constantFrom(0, ...waits.flatMap((ms) => [ms - 1, ms, ms + 1])), fc.nat(20_000));
+  const planned = fc.option(fc.record({ end: ending, after }), { nil: undefined });
   const opener = fc.record({ first: planned, elsewhere: fc.option(planned, { nil: null }), blind: fc.boolean(), wait: fc.constantFrom(undefined, 100, 15_000) });
 
   it('tries openers in order until one hands the file off, and otherwise says why each one failed', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(opener, { maxLength: 4 }), async (plan) => {
+      fc.asyncProperty(fc.array(opener, { maxLength: 4, size: 'max' }), async (plan) => {
         reset();
         const openers = plan.map(({ first, elsewhere, blind, wait }, i): Opener => {
           if (first) ends.set(`cmd${i}`, first);
@@ -184,7 +186,7 @@ describe('openWith', () => {
           return { cmd: `cmd${i}`, args: [`${i}`], ...(blind ? { blind: true as const } : {}), ...(wait === undefined ? {} : { wait }), ...(elsewhere === null ? {} : { orAt: () => `at${i}` }) };
         });
         const failure = (run: { end: End; after: number } | undefined, blind: boolean, wait = 3000): string | null => {
-          if (!run || run.after >= wait) return null;
+          if (!run || run.after > wait) return null;
           if ('error' in run.end) return run.end.error === 'ENOENT' ? 'not found' : `failed (${run.end.error})`;
           if (blind) return null;
           if ('signal' in run.end) return `was killed by ${run.end.signal}`;

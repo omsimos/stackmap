@@ -58,22 +58,22 @@ describe.skipIf(!node24)('viewCommand', () => {
 
 describe('viewGate', () => {
   it('lets view run only on Node 24 or later, for a kind it draws, in a terminal that can show it unless printing', async () => {
-    const input = fc.record({
-      nodeVersion: fc.tuple(fc.integer({ min: 18, max: 30 }), fc.nat(30), fc.nat(9)).map((v) => v.join('.')),
-      kind: fc.constantFrom(undefined, ...DIAGRAM_KINDS),
-      print: fc.boolean(),
-      stdinTTY: fc.boolean(),
-      stdoutTTY: fc.boolean(),
-      term: fc.constantFrom(undefined, 'dumb', 'xterm-256color', ''),
-    });
+    const version = fc.tuple(fc.integer({ min: 18, max: 30 }), fc.nat(30), fc.nat(9)).map((v) => v.join('.'));
+    const either = [true, false];
+    const settings = [undefined, ...DIAGRAM_KINDS].flatMap((kind) =>
+      [undefined, 'dumb', 'xterm-256color', ''].flatMap((term) =>
+        either.flatMap((print) => either.flatMap((stdinTTY) => either.map((stdoutTTY) => ({ kind, term, print, stdinTTY, stdoutTTY })))),
+      ),
+    );
     await fc.assert(
-      fc.property(input, (i) => {
-        const terminal = i.stdinTTY && i.stdoutTTY && i.term !== 'dumb';
-        const refused = viewGate(i);
-        expect(refused === null).toBe(parseInt(i.nodeVersion) >= 24 && !(i.kind && isLaneKind(i.kind)) && (i.print || terminal));
-        if (refused) expect(refused).toEqual({ code: 2, stdout: '', stderr: expect.stringMatching(/^stackmap view .+\n$/) });
+      fc.property(version, (nodeVersion) => {
+        for (const s of settings) {
+          const terminal = s.stdinTTY && s.stdoutTTY && s.term !== 'dumb';
+          const refused = viewGate({ nodeVersion, ...s });
+          expect(refused === null, JSON.stringify(s)).toBe(parseInt(nodeVersion) >= 24 && !(s.kind && isLaneKind(s.kind)) && (s.print || terminal));
+          if (refused) expect(refused).toEqual({ code: 2, stdout: '', stderr: expect.stringMatching(/^stackmap view .+\n$/) });
+        }
       }),
-      { numRuns: 500 },
     );
   });
 });

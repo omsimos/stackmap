@@ -32,7 +32,8 @@ const KEYS = [...new Set(objects(buildJsonSchema() as JsonSchema).flatMap((o) =>
 const SYNONYMS = ['name', 'label', 'description', 'desc', 'icon', 'logo'];
 
 const typo = fc.tuple(fc.constantFrom(...KEYS), fc.nat(), fc.constantFrom('', 'x', 's')).map(([key, i, c]) => key.slice(0, i % key.length) + c + key.slice((i % key.length) + 1));
-const key = fc.oneof(fc.constantFrom(...KEYS), fc.constantFrom(...SYNONYMS), typo, fc.constantFrom('x', 'constructor', 'toString', 'colour', 'position'));
+const NAMES = [...new Set([...KEYS, ...SYNONYMS, 'x', 'constructor', 'toString', 'colour', 'position'])];
+const key = fc.oneof(fc.constantFrom(...NAMES), { weight: 2, arbitrary: typo });
 
 /** The diagram once an agent has done what `fix` says to the key it names, at `path`. */
 function apply(fix: string, path: Path): Json {
@@ -46,16 +47,18 @@ function apply(fix: string, path: Path): Json {
 }
 
 describe('fixes for a key the schema does not know', () => {
+  const place = (path: Path, name: string) => {
+    const root = diagram();
+    const here = at(root, path);
+    const known = Object.hasOwn(here, name);
+    if (!known) Object.defineProperty(here, name, { value: 'x', enumerable: true, configurable: true, writable: true });
+    return { path, name, root, known };
+  };
   const placed = fc
     .tuple(fc.constantFrom(...PLACES), key)
-    .map(([path, name]) => {
-      const root = diagram();
-      const here = at(root, path);
-      const known = Object.hasOwn(here, name);
-      if (!known) Object.defineProperty(here, name, { value: 'x', enumerable: true, configurable: true, writable: true });
-      return { path, name, root, known };
-    })
+    .map(([path, name]) => place(path, name))
     .filter(({ known }) => !known);
+  const everyName = PLACES.flatMap((path) => NAMES.map((name) => place(path, name)).filter(({ known }) => !known));
   const fixesFor = (path: Path, name: string, found: Diagnostic[]) => found.find((d) => d.subject === pointer(path))!.allowedFixes.filter((f) => f.includes(`"${name}"`));
 
   it('leave no unknown key and no list turned into an object, whichever one is followed', async () => {
@@ -71,7 +74,7 @@ describe('fixes for a key the schema does not know', () => {
           expect(after.filter((d) => d.message.startsWith('Expected array, received object')), fix).toEqual([]);
         }
       }),
-      { numRuns: 1000 },
+      { numRuns: everyName.length + 500, examples: everyName.map((p) => [p]) },
     );
   });
 
