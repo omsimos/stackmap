@@ -40,6 +40,19 @@ describe('text slots', () => {
     );
   });
 
+  // Chromium draws a full-width space 1em wide and a no-break space as wide as a space, however many there are.
+  it('white space a card keeps is measured, every one of it', async () => {
+    const kept = fc.constantFrom('\u00a0', '\u2003', '\u3000');
+    await fc.assert(
+      fc.property(text, kept, fc.integer({ min: 1, max: 4 }), (word, space, n) => {
+        const width = (t: string) => measureText(shownText(t), 'sans500', 13.5);
+        expect(width(word + space.repeat(n) + word)).toBeGreaterThan(width(word + space.repeat(n - 1) + word));
+        expect(width(space.repeat(n) + word)).toBeGreaterThan(width(word));
+        if (space === '\u3000') expect(width(word + space.repeat(n) + word) - width(word + word)).toBeGreaterThanOrEqual(n * 13);
+      }),
+    );
+  });
+
   it('a row whose label and value both fit has room for them side by side', async () => {
     await fc.assert(
       fc.property(card, (c) => {
