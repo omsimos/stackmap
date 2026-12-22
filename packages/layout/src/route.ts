@@ -27,23 +27,19 @@ const MARGIN = 12;
 const BEND = 48;
 /** Extra cost per px for running along a channel another, unrelated edge already uses. */
 const SHARED = 1.5;
-/** Extra cost per px for running along a line the diagram rules itself (a lane's edge): the edge would read as part of it. */
-const RULED = 1.5;
+/**
+ * Cost of what a drawing must not show. It outweighs any detour, so an edge does so only where every way there is does
+ * too: in a diagram that crowded it is still drawn.
+ */
+const BARRED = 3000;
 const TRACK = 8;
 /** Cost of a side the request didn't ask for: a last resort, so every edge gets an orthogonal route. */
 const ANY_SIDE = 400;
 /** Cost of leaving through a side an arrow already enters, or entering one an edge leaves: reads as two-way. */
 const OPPOSED = 5000;
 const SIDES: Side[] = ['right', 'bottom', 'left', 'top'];
-/** Cost of sharing a port slot with an edge of another tone: another slot is almost always better. */
-const MIXED_TONE = 300;
 /** Shortest straight run a nudge may leave at a port (arrowhead + gap). */
 const MIN_RUN = 12;
-/**
- * Cost of running along the line of a port some other card's edge uses, or of taking a port on a line another edge
- * already runs along: end to end, the two would draw as one line between cards that share no edge.
- */
-const FACING = 600;
 /** How far past its stub a port keeps other edges off its line. */
 const PORT_CLEAR = 12;
 /** Closest a nudged run comes to a card, or a stretched port run to another edge on its line. */
@@ -224,7 +220,7 @@ interface Port {
 
 /**
  * Routes every request around `nodes` (and extra `obstacles`, e.g. labels), using `xs`/`ys` as channel lines.
- * `ruled` are the horizontal lines the diagram draws itself, which routes keep off where another way is as short.
+ * `ruled` are the horizontal lines the diagram draws itself, which routes keep off.
  * Returns each edge's polyline from port to port, first point on the source card, last on the target card.
  */
 export function routeEdges(
@@ -271,9 +267,10 @@ export function routeEdges(
     return SIDES.flatMap((side) =>
       SLOTS.map((slot) => {
         const use = slotUse.get(`${node}:${side}:${slot}`);
-        const clash = !use ? 0 : use.role !== role ? OPPOSED : use.pairs.has(pair) || !use.tones.has(tone) ? MIXED_TONE : 0;
+        const clash = !use ? 0 : use.role !== role ? OPPOSED : use.pairs.has(pair) || !use.tones.has(tone) ? BARRED : 0;
         const span = portSpan(nodes[node]!, side, slot);
-        const facing = runLines.get(span.line)?.some((u) => (role === 'out' ? u.from : u.to) !== node && span.lo < u.hi && u.lo < span.hi) ? FACING : 0;
+        // End to end on one line, two edges would draw as one between cards that share no edge.
+        const facing = runLines.get(span.line)?.some((u) => (role === 'out' ? u.from : u.to) !== node && span.lo < u.hi && u.lo < span.hi) ? BARRED : 0;
         return { side, slot, cost: (listed.get(side) ?? ANY_SIDE) + Math.abs(slot) * SLOT_COST + clash + facing };
       }),
     );
@@ -312,11 +309,12 @@ export function routeEdges(
     // Edges that may use a port themselves (out of the same card, or into it) run along its line freely.
     const facing = (a: number, b: number) => {
       const { line, lo, hi } = spanOf(grid.pts[a]!, grid.pts[b]!);
-      return portLines.get(line)?.some((u) => (u.role === 'out' ? req.from : req.to) !== u.node && lo < u.hi && u.lo < hi) ? FACING : 0;
+      return portLines.get(line)?.some((u) => (u.role === 'out' ? req.from : req.to) !== u.node && lo < u.hi && u.lo < hi) ? BARRED : 0;
     };
+    // Along a line the diagram rules itself (a lane's edge) the edge would read as part of it.
     const onRule = (a: number, b: number) => grid.pts[a]!.y === grid.pts[b]!.y && ruled.has(grid.pts[a]!.y);
     const extra = (a: number, b: number, len: number) =>
-      (unrelated(usedSteps.get(stepKey(a, b))) ? SHARED * len : 0) + (unrelated(usedPoints.get(b)) ? CROSS : 0) + facing(a, b) + (onRule(a, b) ? RULED * len : 0);
+      (unrelated(usedSteps.get(stepKey(a, b))) ? SHARED * len : 0) + (unrelated(usedPoints.get(b)) ? CROSS : 0) + facing(a, b) + (onRule(a, b) ? BARRED : 0);
     // Search near the two cards first (most routes stay local); only a route that needs more room gets the grid.
     const box = { x0: Math.min(src.x, dst.x) - REGION, y0: Math.min(src.y, dst.y) - REGION, x1: Math.max(src.x + src.width, dst.x + dst.width) + REGION, y1: Math.max(src.y + src.height, dst.y + dst.height) + REGION };
     const path = search(grid, starts, goals, extra, box) ?? search(grid, starts, goals, extra);
@@ -362,7 +360,7 @@ function search(
   goals: Map<number, Port[]>,
   extra: (a: number, b: number, len: number) => number,
   box?: { x0: number; y0: number; x1: number; y1: number },
-): { points: number[]; src: Port; dst: Port } | null {
+): { points: number[]; src: Port; dst: Port; cost: number } | null {
   if (!starts.length || !goals.size) return null;
   const gen = ++grid.generation;
   const { stamp } = grid;
@@ -429,7 +427,7 @@ function search(
     s = grid.prev[s]!;
   }
   points.reverse();
-  return { points, src: srcOf.get(first)!, dst: best.port };
+  return { points, src: srcOf.get(first)!, dst: best.port, cost: best.cost };
 }
 
 /** Drops repeated points and the middle of straight runs. */

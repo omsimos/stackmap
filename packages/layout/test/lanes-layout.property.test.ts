@@ -10,6 +10,8 @@ const PHASE_HEADER_BOTTOM = 80;
 const TWO_STUBS = 40;
 const WIDEST_GUTTER = 176;
 const START_MARKER = 28;
+/** Five to a side, less the one a start marker covers. */
+const PORTS_LEFT_AND_RIGHT = 9;
 
 const holdsFor = (rule: (d: DiagramDraft, out: LaidOutDiagram) => void, size = { nodes: 9, edges: 14 }, numRuns = 300) =>
   fc.assert(
@@ -103,12 +105,6 @@ describe('lane routes', () => {
       { numRuns: 500 },
     ));
 
-  it('never run along the bottom edge of a lane or of the phase headers', () =>
-    holdsFor((d, out) => {
-      const ruled = [...Object.values(out.lanes!).map((l) => l.y + l.height), ...(d.phases ? [PHASE_HEADER_BOTTOM] : [])];
-      for (const e of d.edges) for (const [a, b] of runsOf(out.edges[e.id]!)) expect(a.y === b.y && ruled.includes(a.y), e.id).toBe(false);
-    }));
-
   it('never run along one line with an edge that shares neither end with them', () =>
     fc.assert(
       fc.property(laneDraft({ nodes: 12, edges: 12 }, { nodes: 5, edges: 4 }), (d) => {
@@ -137,14 +133,31 @@ describe('lane routes', () => {
     }));
 });
 
-it('routes keep off the cards, and those from one card to another off each other there, in a crowded diagram too', () =>
+it('routes keep off the cards, the edges of the lanes and those of the phase headers, and those from one card to another off each other at a card, in a crowded diagram too', () =>
   fc.assert(
     fc.property(laneDraft({ nodes: 6, edges: 30 }, { nodes: 5, edges: 20 }), (d) => {
       const out = layoutLanes(d);
+      const ruled = [...Object.values(out.lanes!).flatMap((l) => [l.y, l.y + l.height]), ...(d.phases ? [PHASE_HEADER_BOTTOM] : [])];
+      for (const e of d.edges) for (const [a, b] of runsOf(out.edges[e.id]!)) expect(a.y === b.y && ruled.includes(a.y), e.id).toBe(false);
       for (const e of d.edges) for (const run of runsOf(out.edges[e.id]!)) for (const card of Object.values(out.nodes)) expect(crosses(run, card), e.id).toBe(false);
       for (const [a, b] of pairs(d.edges)) if (shareNoEnd(a, b)) for (const p of portRuns(out.edges[a.id]!)) for (const q of portRuns(out.edges[b.id]!)) expect(sharedLength(p, q), `${a.id} on ${b.id}`).toBeLessThanOrEqual(0.5);
     }),
     // Shrinking a crowd outlasts the test's timeout; the seed it reports replays it.
+    { numRuns: 400, endOnFailure: true },
+  ));
+
+it('two edges between the same cards, or of different tones, never leave or enter a card at one point while its sides have a port for each', () =>
+  fc.assert(
+    fc.property(laneDraft({ nodes: 6, edges: 30 }, { nodes: 5, edges: 20 }), (d) => {
+      const out = layoutLanes(d);
+      const tone = (e: DiagramDraft['edges'][number]) => `${e.tone} ${e.kind === 'return'}`;
+      const isRoomy = (card: string) => d.edges.flatMap((e) => [e.from, e.to]).filter((end) => end === card).length <= PORTS_LEFT_AND_RIGHT;
+      for (const [a, b] of pairs(d.edges.filter(betweenTwoCards))) {
+        if (tone(a) === tone(b) && (a.from !== b.from || a.to !== b.to)) continue;
+        if (a.from === b.from && isRoomy(a.from)) expect(out.edges[a.id]![0], `${a.id} and ${b.id} leave ${a.from}`).not.toEqual(out.edges[b.id]![0]);
+        if (a.to === b.to && isRoomy(a.to)) expect(out.edges[a.id]!.at(-1), `${a.id} and ${b.id} enter ${a.to}`).not.toEqual(out.edges[b.id]!.at(-1));
+      }
+    }),
     { numRuns: 400, endOnFailure: true },
   ));
 
