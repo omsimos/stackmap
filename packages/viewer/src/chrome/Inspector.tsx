@@ -96,9 +96,13 @@ function Notes({ draft }: { draft: DiagramDraft }) {
   );
 }
 
+// With the u flag this matches only unpaired halves, which encodeURIComponent throws on.
+const LONE_SURROGATE = /\p{Surrogate}/gu;
 // Each path segment is encoded, so `#`, `?`, `%` or spaces in a file name can't reshape the URL.
-const evidenceHref = (base: string, e: Evidence) =>
-  `${base.replace(/\/+$/, '')}/${e.file.split('/').filter(Boolean).map(encodeURIComponent).join('/')}${e.line ? `#L${e.line}` : ''}`;
+const evidenceHref = (base: string, { file, line }: Evidence) => {
+  const path = file.replace(LONE_SURROGATE, '\ufffd').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  return `${base.replace(/\/+$/, '')}/${path}${line ? `#L${line}` : ''}`;
+};
 
 function EvidenceItem({ item, base }: { item: Evidence; base?: string }) {
   const [copied, setCopied] = useState(false);
