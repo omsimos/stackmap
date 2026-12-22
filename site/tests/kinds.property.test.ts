@@ -64,4 +64,15 @@ describe('the landing’s five kinds', () => {
         for (const { onScreen, at, flows } of play(steps)) expect(flows).toEqual(DIAGRAM_KINDS.map((_, i) => onScreen && i === at));
       }),
     ));
+
+  it('play the intro of the one shown when the stage first comes on screen', () =>
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 10 }), (steps) => {
+        const seen = play(steps);
+        const arrival = seen.findIndex((s) => s.onScreen);
+        if (arrival < 0) return;
+        const [before, after] = [seen[arrival - 1]!, seen[arrival]!];
+        expect(after.plays).toEqual(before.plays.map((n, i) => (i === before.at ? n + 1 : n)));
+      }),
+    ));
 });
