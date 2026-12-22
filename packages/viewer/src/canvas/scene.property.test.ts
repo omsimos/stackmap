@@ -50,6 +50,14 @@ describe('the scene', () => {
       }),
     ));
 
+  it('a group the lane layout left out as empty gets no frame, whatever its id', () =>
+    fc.assert(
+      fc.property(laidOut(['workflow', 'lifecycle']), fc.constantFrom('empty', 'constructor'), (d, id) => {
+        const groups = [...(d.draft.groups ?? []), { id, label: 'Empty' }];
+        expect(toScene({ ...d, draft: { ...d.draft, groups } })).toEqual(toScene(d));
+      }),
+    ));
+
   it('what Fit frames holds every card, frame, lane, phase, lifeline and edge label', () =>
     fc.assert(
       fc.property(laidOut(), maybe(wideText), (d, wide) => {

@@ -202,7 +202,7 @@ function labelBox(label: string, mid: Point): Rect {
 export function toScene(d: LaidOutDiagram): Scene {
   const lanes = isLaneKind(d.draft.kind);
   // Lane layouts leave empty groups out (nothing to frame).
-  const groups = (d.draft.groups ?? []).filter((g) => !lanes || d.groups[g.id]);
+  const groups = (d.draft.groups ?? []).filter((g) => !lanes || Object.hasOwn(d.groups, g.id));
   const parentOf = new Map(groups.map((g) => [g.id, g.parent]));
   const depthOf = (id: string): number => {
     let depth = 0;
