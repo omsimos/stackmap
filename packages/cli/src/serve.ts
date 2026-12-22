@@ -155,10 +155,12 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
     url: `http://127.0.0.1:${bound}`,
     close: async () => {
       clearInterval(keepAlive);
-      const stopped = watcher.close();
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       clients.forEach((res) => res.end());
-      await stopped;
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await watcher.close();
+      // A tab whose stream ended asks for a new one, over a connection the server would wait for.
+      server.closeAllConnections();
+      await closed;
     },
   };
 }

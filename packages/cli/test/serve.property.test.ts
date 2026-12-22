@@ -1,6 +1,6 @@
 import { connect } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { get, request } from 'node:http';
+import { Agent, get, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as fc from 'fast-check';
@@ -11,11 +11,11 @@ import { CliError } from '../src/io';
 import { isLocalHost, serve, type ServeHandle } from '../src/serve';
 
 vi.mock('../src/commands', () => ({ buildHtml: vi.fn() }));
-const watched = vi.hoisted(() => ({ rebuild: async () => {}, onError: (_: Error) => {} }));
+const watched = vi.hoisted(() => ({ rebuild: async () => {}, onError: (_: Error) => {}, stopped: Promise.resolve() }));
 vi.mock('../src/watch', () => ({
   watchFile: (_path: string, rebuild: () => Promise<void>, onError: (e: Error) => void) => {
     Object.assign(watched, { rebuild, onError });
-    return { ready: rebuild(), close: async () => {} };
+    return { ready: rebuild(), close: () => watched.stopped };
   },
 }));
 
@@ -142,6 +142,35 @@ describe('serve', () => {
         }
       }),
       { numRuns: 60 },
+    );
+  });
+
+  it('ends as soon as the build under way has, whoever is connected or connects meanwhile', async () => {
+    const paths = fc.array(fc.constantFrom('/', '/events', '/events', '/nope'), { maxLength: 4 });
+    await fc.assert(
+      fc.asyncProperty(paths, paths, async (before, meanwhile) => {
+        plan({ html: '<body>page</body>' });
+        let built = () => {};
+        watched.stopped = new Promise((resolve) => (built = resolve));
+        const s = await serve(FILE, { template: TEMPLATE, port: 0 });
+        // Like a browser, it asks again over a connection whose last answer has ended.
+        const agent = new Agent({ keepAlive: true });
+        const visit = (path: string) => new Promise<void>((done) => get(`${s.url}${path}`, { agent }, (res) => done(void res.on('error', () => {}).resume())).on('error', () => done()));
+        try {
+          for (const path of before) await visit(path);
+          let closed = false;
+          const closing = s.close().then(() => (closed = true));
+          for (const path of meanwhile) await visit(path);
+          expect(closed).toBe(false);
+          built();
+          await Promise.race([closing, new Promise((resolve) => setTimeout(resolve, 1000))]);
+          expect(closed).toBe(true);
+        } finally {
+          agent.destroy();
+          watched.stopped = Promise.resolve();
+        }
+      }),
+      { endOnFailure: true },
     );
   });
 
