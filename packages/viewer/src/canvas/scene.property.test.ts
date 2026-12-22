@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import type { Point, Rect } from '@stackmap/core';
-import { laidOut } from './diagram.arbitrary';
+import { measureText, type Point, type Rect } from '@stackmap/core';
+import { laidOut, maybe } from './diagram.arbitrary';
 import { EDGE_RADIUS, toScene, type Scene, type SceneEdge } from './scene';
 
 const EPS = 1e-6;
@@ -31,6 +31,13 @@ const through = (e: SceneEdge, g: { x: number; y: number }, vertical: boolean, c
   });
 const bendsAt = (s: Scene, x: number, y: number) => s.edges.some((e) => e.points.some((p) => p.x === x && p.y === y));
 
+/** A label as SceneLayers draws it. */
+const labelBox = (s: Scene, e: SceneEdge): Rect => {
+  const [width, height] = s.labelStyle === 'text' ? [measureText(e.label!, 'sans400', 11.5) + 12, 16] : [measureText(e.label!, 'sans400', 11) + 16, 20];
+  return { x: e.mid!.x - width / 2, y: e.mid!.y - height / 2, width, height };
+};
+const wideText = fc.string({ unit: fc.constantFrom(...'WMmw@%&NOCAG05漢あПщعक👍🇯½—'), minLength: 1, maxLength: 40 });
+
 describe('the scene', () => {
   it('a frame is painted after every frame it sits in', () =>
     fc.assert(
@@ -45,15 +52,15 @@ describe('the scene', () => {
 
   it('what Fit frames holds every card, frame, lane, phase, lifeline and edge label', () =>
     fc.assert(
-      fc.property(laidOut(), (d) => {
-        const s = toScene(d);
+      fc.property(laidOut(), maybe(wideText), (d, wide) => {
+        const s = toScene(wide ? { ...d, draft: { ...d.draft, edges: d.draft.edges.map((e) => ({ ...e, label: wide })) } } : d);
         const boxes: Rect[] = [
           ...s.cards.map((c) => c.rect),
           ...s.frames.map((f) => f.rect),
           ...s.lanes.map((l) => l.rect),
           ...s.phases.map((p) => p.rect),
           ...s.lifelines.map((l) => ({ x: l.x, y: l.top, width: 0, height: l.bottom - l.top })),
-          ...s.edges.flatMap((e) => (e.label ? [{ x: e.mid!.x - e.label.length * 3, y: e.mid!.y - 8, width: e.label.length * 6, height: 16 }] : [])),
+          ...s.edges.flatMap((e) => (e.label ? [labelBox(s, e)] : [])),
         ];
         for (const box of boxes) expect(holds(s.content, box)).toBe(true);
       }),
