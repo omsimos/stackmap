@@ -91,30 +91,23 @@ function directed(g: Graph, a: string, b: string, use: (e: string) => boolean): 
  * the one before. The steps are the chain that reaches b first.
  */
 function timed(g: Graph, a: string, b: string): Found | null {
+  // A chain starts at its only a and ends at its only b: what only a detour through them reaches isn't on the way.
+  const messages = g.order.map((id, t) => ({ id, t, ...g.ends.get(id)! })).filter(({ from, to }) => from !== to && to !== a && from !== b);
   // Earliest time each participant hears from a (a itself: before the first message), and how.
-  const reached = new Map<string, number>([[a, -1]]);
+  const reached = new Map([[a, -1]]);
   const how = new Map<string, string>();
-  g.order.forEach((e, t) => {
-    const { from, to } = g.ends.get(e)!;
-    if (reached.has(from) && reached.get(from)! < t && !reached.has(to) && from !== to) {
-      reached.set(to, t);
-      how.set(to, e);
-    }
-  });
+  for (const { id, t, from, to } of messages) {
+    if (!reached.has(from) || reached.has(to)) continue;
+    reached.set(to, t);
+    how.set(to, id);
+  }
   if (!reached.has(b)) return null;
   // Latest time each participant can still get word to b (b itself: after the last message).
-  const latest = new Map<string, number>([[b, Infinity]]);
-  for (let t = g.order.length - 1; t >= 0; t--) {
-    const { from, to } = g.ends.get(g.order[t]!)!;
-    if (latest.has(to) && latest.get(to)! > t && from !== to) latest.set(from, Math.max(latest.get(from) ?? -Infinity, t));
-  }
-  const edges = new Set(
-    g.order.filter((e, t) => {
-      const { from, to } = g.ends.get(e)!;
-      return from !== to && to !== a && from !== b && reached.has(from) && reached.get(from)! < t && latest.has(to) && latest.get(to)! > t;
-    }),
-  );
-  const nodes = new Set([a, b, ...[...edges].flatMap((e) => [g.ends.get(e)!.from, g.ends.get(e)!.to])]);
+  const latest = new Map([[b, Infinity]]);
+  for (const { t, from, to } of [...messages].reverse()) if (latest.has(to) && !latest.has(from)) latest.set(from, t);
+  const onTheWay = messages.filter(({ t, from, to }) => reached.has(from) && reached.get(from)! < t && latest.has(to) && latest.get(to)! > t);
+  const edges = new Set(onTheWay.map(({ id }) => id));
+  const nodes = new Set(onTheWay.flatMap(({ from, to }) => [from, to]));
   const steps: string[] = [];
   for (let node = b; node !== a; node = g.ends.get(how.get(node)!)!.from) steps.unshift(how.get(node)!);
   return { from: a, to: b, nodes, edges, steps };
