@@ -37,19 +37,19 @@ function inspect(change: Partial<DiagramNode>, source?: DiagramDraft['source']) 
 describe('the inspector', () => {
   const text = fc.constantFrom('A', 'Some words');
   const facts = fc.array(fc.record({ label: text, value: text }), { maxLength: 2 });
-  const cards: fc.Arbitrary<CardData> = fc.record(
-    {
-      title: text,
-      subtitle: text,
-      tag: text,
-      rows: facts,
-      stats: facts,
-      statsNote: text,
-      footer: fc.record({ left: fc.record({ text }), right: fc.record({ text }) }, { requiredKeys: [] }),
-      cta: fc.record({ label: text, href: fc.webUrl() }, { requiredKeys: ['label'] }),
-    },
-    { requiredKeys: ['title'] },
-  );
+  const parts = {
+    subtitle: text,
+    tag: text,
+    rows: facts,
+    stats: facts,
+    statsNote: text,
+    footer: fc.record({ left: fc.record({ text }), right: fc.record({ text }) }, { requiredKeys: [] }),
+  };
+  const cta = fc.record({ label: text, href: fc.webUrl() }, { requiredKeys: ['label'] });
+  // Any set of parts as often as any other, so a card with a link and nothing to list turns up too.
+  const cards: fc.Arbitrary<CardData> = fc
+    .subarray(Object.keys(parts) as (keyof typeof parts)[])
+    .chain((shown) => fc.record({ title: text, cta: fc.option(cta, { nil: undefined }), ...Object.fromEntries(shown.map((part) => [part, parts[part]])) }));
 
   it('shows a card’s link whenever it has one, whatever else the card holds', () =>
     fc.assert(

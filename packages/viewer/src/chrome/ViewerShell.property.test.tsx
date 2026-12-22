@@ -49,16 +49,16 @@ function open(diagram: LaidOutDiagram = commerceApiLayout) {
 const press = (key: string, target: Element = document.body) => fireEvent.keyDown(target, { key });
 
 describe('the header', () => {
-  it('counts nodes and connections, with the singular for exactly one', () =>
-    fc.assert(
-      fc.property(fc.integer({ min: 1, max: ids.length }), fc.nat(sample.edges.length), (nodes, most) => {
+  it('counts nodes and connections, with the singular for exactly one', () => {
+    for (let nodes = 1; nodes <= ids.length; nodes++) {
+      for (let most = 0; most <= sample.edges.length; most++) {
         const diagram = cutTo(nodes, most);
         const edges = diagram.draft.edges.length;
         const header = open(diagram).container.querySelector('header')!;
         expect(header.lastElementChild!.textContent).toBe(`${nodes} node${nodes === 1 ? '' : 's'} · ${edges} connection${edges === 1 ? '' : 's'}`);
-      }),
-      runs,
-    ));
+      }
+    }
+  });
 
   it('moves the selected tab, the shown view and focus together, whatever the author calls a view', () =>
     fc.assert(
@@ -108,7 +108,10 @@ describe('full screen', () => {
     Reflect.deleteProperty(Element.prototype, 'requestFullscreen');
   });
 
-  const script = fc.array(fc.constantFrom('f' as const, 'z' as const, 'h' as const, 'land' as const, 'leave' as const), { maxLength: 10 });
+  // F and its landing repeated, so that quick presses and late answers are common.
+  const step = fc.constantFrom('f' as const, 'f' as const, 'f' as const, 'land' as const, 'land' as const, 'z' as const, 'z' as const, 'h' as const, 'leave' as const);
+  const script = fc.array(step, { minLength: 3, maxLength: 10 });
+  const mostlyGranted = fc.constantFrom(true, true, true, false);
   const play = (steps: ('f' | 'z' | 'h' | 'land' | 'leave')[], granted: boolean, after: () => void) => {
     current = null;
     inFlight = [];
@@ -127,17 +130,20 @@ describe('full screen', () => {
 
   it('never outlives the presentation once the browser has caught up', () =>
     fc.assert(
-      fc.property(script, fc.boolean(), (steps, granted) => {
-        play(steps, granted, () => {});
+      fc.property(script, mostlyGranted, (steps, granted) => {
+        const holds = () => {
+          if (current && !inFlight.length) expect(presenting()).toBe(true);
+        };
+        play(steps, granted, holds);
         while (inFlight.length) land();
-        if (current) expect(presenting()).toBe(true);
+        holds();
       }),
       runs,
     ));
 
   it('refits the diagram each time the stage gets another size: focus on or off, full screen landed or left', () =>
     fc.assert(
-      fc.property(script, fc.boolean(), (steps, granted) => {
+      fc.property(script, mostlyGranted, (steps, granted) => {
         const sizes = new Map<string, string>();
         play(steps, granted, () => {
           const size = `${!!document.querySelector('[data-focused]')} ${!!current}`;

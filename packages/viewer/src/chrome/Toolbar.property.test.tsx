@@ -54,11 +54,13 @@ function open({ draft, actions = [] }: { draft: DiagramDraft; actions?: ExploreA
   return { now: () => latest, send };
 }
 
-/** What a person can do to the two popovers; `detail` 0 is a click made with the keyboard. */
+/** What a person can do to the two popovers, mostly opening and leaving them; `detail` 0 is a click made with the keyboard. */
 const gestures = fc.oneof(
-  fc.record({ do: fc.constantFrom('clickSearch' as const, 'clickLens' as const), detail: fc.constantFrom(0, 1) }),
-  fc.record({ do: fc.constantFrom('slash' as const, 'openSearchFromThePage' as const, 'closeSearchFromThePage' as const, 'type' as const, 'escape' as const, 'pressOutside' as const, 'tick' as const) }),
+  { weight: 5, arbitrary: fc.record({ do: fc.constantFrom('clickSearch' as const, 'clickLens' as const, 'clickLens' as const), detail: fc.constantFrom(0, 1) }) },
+  { weight: 4, arbitrary: fc.record({ do: fc.constantFrom('escape' as const, 'openSearchFromThePage' as const) }) },
+  { weight: 3, arbitrary: fc.record({ do: fc.constantFrom('slash' as const, 'closeSearchFromThePage' as const, 'type' as const, 'pressOutside' as const, 'tick' as const) }) },
 );
+const scripts = fc.array(gestures, { minLength: 8, maxLength: 12 });
 type Gesture = typeof gestures extends fc.Arbitrary<infer G> ? G : never;
 
 const perform = (g: Gesture, send: (a: ExploreAction) => void) => {
@@ -76,7 +78,7 @@ const perform = (g: Gesture, send: (a: ExploreAction) => void) => {
 describe('the toolbar’s popovers', () => {
   it('open one at a time and only when asked for, and each button says whether its own is open', () =>
     fc.assert(
-      fc.property(sessions, fc.array(gestures, { maxLength: 12 }), (session, script) => {
+      fc.property(sessions, scripts, (session, script) => {
         const { send } = open({ draft: session.draft });
         for (const g of script) {
           const before = { search: !!searchBox(), lens: !!lens() };
@@ -96,7 +98,7 @@ describe('the toolbar’s popovers', () => {
 
   it('grow out of their button for a pointer and appear at once for the keyboard', () =>
     fc.assert(
-      fc.property(sessions, fc.array(gestures, { minLength: 1, maxLength: 10 }), (session, script) => {
+      fc.property(sessions, scripts, (session, script) => {
         const { send } = open({ draft: session.draft });
         for (const g of script) {
           const before = { search: !!searchBox(), lens: !!lens() };
@@ -186,10 +188,10 @@ describe('the toolbar’s modes', () => {
     Element.prototype.animate = vi.fn();
     let reducedMotion = false;
     return fc.assert(
-      fc.property(sessions, fc.boolean(), (session, reduced) => {
-        reducedMotion = reduced;
+      fc.property(sessions, (session) => {
         const { now, send } = open(session);
-        for (let press = 0; press < 2; press++) {
+        for (const reduced of [false, false, true, true]) {
+          reducedMotion = reduced;
           send({ type: 'togglePlay' });
           const { state, emphasis } = now();
           const edges = [...emphasis.edges.values()];
