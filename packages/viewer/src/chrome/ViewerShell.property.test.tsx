@@ -195,11 +195,11 @@ describe('F, Z and H', () => {
   it.each(['f', 'F', 'z', 'Z', 'h', 'H'])('%s acts once per press, and leaves a chord, a held key, a text field and an open menu alone', (key) => {
     const { baseElement } = open();
     const page = document.createElement('div');
-    page.innerHTML = '<button data-at="button"></button><input data-at="input"><textarea data-at="textarea"></textarea><div role="menu"><button data-at="menu"></button></div>';
+    page.innerHTML = '<button data-at="button"></button><input data-at="input"><input type="checkbox" data-at="checkbox"><textarea data-at="textarea"></textarea><div role="menu"><button data-at="menu"></button></div>';
     baseElement.firstElementChild!.append(page);
     const toggled = ({ f: 'presenting', z: 'focused', h: 'folded' } as const)[key.toLowerCase() as 'f' | 'z' | 'h'];
     for (const held of HELD) {
-      for (const place of ['page', 'button', 'input', 'textarea', 'menu']) {
+      for (const place of ['page', 'button', 'checkbox', 'input', 'textarea', 'menu']) {
         const before = shown();
         const untouched = fireEvent.keyDown(page.querySelector(`[data-at="${place}"]`) ?? document.body, { key, ...held });
         const ignored = isHeld(held) || ['input', 'textarea', 'menu'].includes(place);

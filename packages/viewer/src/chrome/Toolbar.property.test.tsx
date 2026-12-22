@@ -37,6 +37,7 @@ function open({ draft, actions = [] }: { draft: DiagramDraft; actions?: ExploreA
       <>
         <button type="button" aria-label="Beside the toolbar" />
         <input type="text" aria-label="a field" />
+        <input type="checkbox" aria-label="a box to tick" />
         <div role="menu">
           <button type="button" aria-label="Item in a menu" />
         </div>
@@ -211,7 +212,7 @@ describe('single-key shortcuts', () => {
     fc.assert(
       fc.property(sessions, fc.constantFrom('r', 'R', '/'), (session, key) => {
         const { now, send } = open({ draft: session.draft });
-        const places = { page: document.body, button: labelled('Beside'), field: document.querySelector<HTMLInputElement>('input[type="text"]')!, menu: labelled('Item') };
+        const places = { page: document.body, button: labelled('Beside'), field: document.querySelector<HTMLInputElement>('input[type="text"]')!, checkbox: document.querySelector<HTMLInputElement>('input[type="checkbox"]')!, menu: labelled('Item') };
         for (const held of HELD) {
           for (const [place, target] of Object.entries(places)) {
             send({ type: 'search', query: null });
