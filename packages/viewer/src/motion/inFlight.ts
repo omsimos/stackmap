@@ -6,7 +6,7 @@ const EMPTY: ReadonlySet<string> = new Set();
  * The edges a pulse is travelling right now, for chrome that follows playback (the route's step list).
  * Published by the flow layer only when the set changes, so subscribers re-render per hop, not per frame.
  */
-export interface InFlight {
+interface InFlight {
   set(ids: string[]): void;
   get(): ReadonlySet<string>;
   subscribe(listener: () => void): () => void;

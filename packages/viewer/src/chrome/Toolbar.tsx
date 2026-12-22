@@ -11,7 +11,7 @@ import { SearchPanel } from './SearchPanel';
 import { IconButton, PANEL_CLASS, PANEL_STYLE, ToolbarDivider } from './ui';
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-export const inMenu = (t: EventTarget | null) => t instanceof Element && !!t.closest('[role="menu"]');
+const inMenu = (t: EventTarget | null) => t instanceof Element && !!t.closest('[role="menu"]');
 /** Whether a key may act as a single-key shortcut: not while typing, from an open menu, in a chord, or on key repeat. */
 export const isShortcut = (e: KeyboardEvent) => !(typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || inMenu(e.target));
 
