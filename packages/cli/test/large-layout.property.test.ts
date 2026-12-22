@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import * as fc from 'fast-check';
-import { expect, it, vi } from 'vitest';
+import { afterAll, expect, it, vi } from 'vitest';
 import { DIAGRAM_KINDS, isLaneKind, type DiagramDraft } from '@stackmap/core';
 import { deliverCommand } from '../src/commands';
 import { EMPTY_DATA_BLOCK } from '../src/embed';
@@ -25,6 +25,7 @@ vi.mock('@stackmap/layout', async (original) => {
 
 const TEMPLATE = `<head><title>stackmap</title></head>${EMPTY_DATA_BLOCK}`;
 const FILE = join(mkdtempSync(join(tmpdir(), 'stackmap-large-')), 'd.json');
+afterAll(() => rmSync(dirname(FILE), { recursive: true, force: true }));
 const [NODES, EDGES] = [60, 180];
 
 const sized = fc

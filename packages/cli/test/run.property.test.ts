@@ -1,8 +1,8 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import * as fc from 'fast-check';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { run } from '../src/run';
 import { serve } from '../src/serve';
 
@@ -17,6 +17,7 @@ vi.mock('node:fs', async (original) => {
 });
 
 const MISSING = join(mkdtempSync(join(tmpdir(), 'stackmap-run-')), 'missing.json');
+afterAll(() => rmSync(dirname(MISSING), { recursive: true, force: true }));
 const STARTED = 'serve started';
 beforeEach(() => {
   build.template = true;

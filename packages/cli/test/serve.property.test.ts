@@ -1,10 +1,10 @@
 import { connect } from 'node:net';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { get, request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import * as fc from 'fast-check';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { Diagnostic } from '@stackmap/schema';
 import { buildHtml } from '../src/commands';
 import { CliError } from '../src/io';
@@ -21,6 +21,7 @@ vi.mock('../src/watch', () => ({
 
 const TEMPLATE = '<body>empty viewer</body>';
 const FILE = join(mkdtempSync(join(tmpdir(), 'stackmap-serve-')), 'd.json');
+afterAll(() => rmSync(dirname(FILE), { recursive: true, force: true }));
 
 let server: ServeHandle | undefined;
 afterEach(async () => {
