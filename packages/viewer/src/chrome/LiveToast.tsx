@@ -42,7 +42,8 @@ function ToastContent({ status, hasDiagram }: { status: LiveStatus | null; hasDi
   if (status?.disconnected) {
     return (
       <Toast key="disconnected" className="px-4 py-3 text-[13px] text-fg-muted">
-        Disconnected from <code className="font-mono text-fg">stackmap serve</code> · retrying…
+        Disconnected from <code className="font-mono text-fg">stackmap serve</code>
+        {status.disconnected === 'retrying' && ' · retrying…'}
       </Toast>
     );
   }

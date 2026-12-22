@@ -11,7 +11,7 @@ const diagnostic = fc.record({
   message: fc.constantFrom('no such node', 'expected a string'),
 });
 const status: fc.Arbitrary<LiveStatus> = fc.record(
-  { ok: fc.boolean(), diagnostics: fc.array(diagnostic, { maxLength: 9 }), build: fc.constantFrom('none', 'b1'), disconnected: fc.boolean() },
+  { ok: fc.boolean(), diagnostics: fc.array(diagnostic, { maxLength: 9 }), build: fc.constantFrom('none', 'b1'), disconnected: fc.constantFrom('retrying' as const, 'for good' as const) },
   { requiredKeys: ['ok', 'diagnostics'] },
 );
 
@@ -26,7 +26,7 @@ describe('LiveToast', () => {
           rerender(<LiveToast status={s} hasDiagram={hasDiagram} />);
           expect(container.querySelector('[role="status"]')).toBe(region);
           const errors = s.diagnostics.filter((d) => d.severity === 'error').length;
-          if (s.disconnected) expect(region).toHaveTextContent('Disconnected from stackmap serve');
+          if (s.disconnected) expect(region).toHaveTextContent(s.disconnected === 'retrying' ? 'Disconnected from stackmap serve · retrying…' : /^Disconnected from stackmap serve$/);
           else if (s.ok) expect(region).toBeEmptyDOMElement();
           else {
             const showing = hasDiagram ? 'showing the last good version' : 'waiting for a valid diagram';
