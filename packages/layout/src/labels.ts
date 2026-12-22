@@ -1,4 +1,5 @@
 import { measureText, polylineMidpoint, round, type Point, type Rect } from '@stackmap/core';
+import { crosses } from './route';
 
 // Edge label placement shared by the lane and ELK layouts: the viewer's pill (11px Geist, 8px padding each side,
 // 20px tall) on a run of the route, clear of cards, other labels and other edges' lines.
@@ -17,14 +18,8 @@ interface Line {
   y1: number;
 }
 function line(pts: Point[], id?: string): Line {
-  const l: Line = { id, pts, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (const p of pts) {
-    l.x0 = Math.min(l.x0, p.x);
-    l.y0 = Math.min(l.y0, p.y);
-    l.x1 = Math.max(l.x1, p.x);
-    l.y1 = Math.max(l.y1, p.y);
-  }
-  return l;
+  const [xs, ys] = [pts.map((p) => p.x), pts.map((p) => p.y)];
+  return { id, pts, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
 /** Whether any axis-aligned segment of a route (the edge's own aside) runs through the rectangle. */
 const crossed = (r: Rect, lines: Line[], own?: string) =>
@@ -35,10 +30,7 @@ const crossed = (r: Rect, lines: Line[], own?: string) =>
       l.x0 < r.x + r.width &&
       l.y1 > r.y &&
       l.y0 < r.y + r.height &&
-      l.pts.some((b, i) => {
-        const a = l.pts[i - 1];
-        return !!a && Math.max(a.x, b.x) > r.x && Math.min(a.x, b.x) < r.x + r.width && Math.max(a.y, b.y) > r.y && Math.min(a.y, b.y) < r.y + r.height;
-      }),
+      l.pts.some((b, i) => i > 0 && crosses(l.pts[i - 1]!, b, r)),
   );
 /** Whether the route comes within `d` of the point. */
 const within = (p: Point, l: Line, d: number) => Math.hypot(Math.max(l.x0 - p.x, 0, p.x - l.x1), Math.max(l.y0 - p.y, 0, p.y - l.y1)) < d && distance(p, l.pts) < d;

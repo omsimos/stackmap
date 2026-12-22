@@ -5,7 +5,7 @@ import { GROUP_LABEL_BAND, layoutDiagram, STAGE_LABEL_BAND } from '../src/index'
 import { placeLabels } from '../src/labels';
 import { elkDraft, GROUP_LABELS } from './elk-arbitrary';
 import { fanIntoGroup, TITLE_TEXT } from './lanes-arbitrary';
-import { box, crosses, flaws, holds, inflated, overlaps, pill, runLength, runsOf, sharedLength, spanOf } from './routes-geometry';
+import { box, crosses, flaws, holds, inflated, overlaps, pill, runsOf, sharedLength, spanOf } from './routes-geometry';
 
 const SMALL = { nodes: 7, edges: 9 };
 const laidOut = new Map<string, Promise<LaidOutDiagram>>();

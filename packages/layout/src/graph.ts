@@ -37,24 +37,15 @@ export function reversedEdges(draft: DiagramDraft): Set<string> {
     fed.add(b);
   }
   const state = new Map<string, 'open' | 'done'>();
-  const visit = (start: string) => {
-    const stack: { id: string; next: number }[] = [{ id: start, next: 0 }];
-    state.set(start, 'open');
-    while (stack.length) {
-      const top = stack.at(-1)!;
-      const edge = out.get(top.id)![top.next++];
-      if (!edge) {
-        state.set(top.id, 'done');
-        stack.pop();
-      } else if (state.get(edge.to) === 'open') {
+  const visit = (id: string) => {
+    state.set(id, 'open');
+    for (const edge of out.get(id)!) {
+      if (state.get(edge.to) === 'open') {
         // Points back at a node on the current path: flipping it (twice for a reply) keeps the flow acyclic.
-        if (reversed.has(edge.id)) reversed.delete(edge.id);
-        else reversed.add(edge.id);
-      } else if (!state.has(edge.to)) {
-        state.set(edge.to, 'open');
-        stack.push({ id: edge.to, next: 0 });
-      }
+        if (!reversed.delete(edge.id)) reversed.add(edge.id);
+      } else if (!state.has(edge.to)) visit(edge.to);
     }
+    state.set(id, 'done');
   };
   for (const n of draft.nodes) if (!fed.has(n.id) && !state.has(n.id)) visit(n.id);
   for (const n of draft.nodes) if (!state.has(n.id)) visit(n.id);
@@ -77,8 +68,5 @@ export function stagePartitions(draft: DiagramDraft): Map<string, number> {
   }
   // Partitions only order the top level; grouped nodes are left to the group's own layout. (ELK ignores a partition
   // set on a group or inside one, so a group can't be held to a stage.)
-  const grouped = new Set(draft.nodes.filter((n) => n.group !== undefined).map((n) => n.id));
-  for (const n of draft.nodes) if (!part.has(n.id)) part.set(n.id, 0);
-  for (const id of grouped) part.delete(id);
-  return part;
+  return new Map(draft.nodes.filter((n) => n.group === undefined).map((n) => [n.id, part.get(n.id) ?? 0]));
 }

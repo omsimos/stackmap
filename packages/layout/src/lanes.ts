@@ -20,13 +20,13 @@ const STACK_GAP = 2 * STUB + 4;
 const MIN_GUTTER = 64;
 const MAX_GUTTER = 176;
 /** Header band above the lanes, when there are phases. */
-export const PHASE_BAND = 40;
+const PHASE_BAND = 40;
 const PHASE_GAP = 8;
 /** Group frames inside a lane: padding around members and the label band above them. */
-export const GROUP_PAD = 12;
+const GROUP_PAD = 12;
 export const GROUP_LABEL = 28;
 /** Room left of a lifecycle start state for its initial marker. */
-export const START_MARK = 28;
+const START_MARK = 28;
 
 const roundRect = (r: Rect): Rect => ({ x: round(r.x), y: round(r.y), width: round(r.width), height: round(r.height) });
 
@@ -51,7 +51,7 @@ function portChoices(sameLane: boolean, dCol: number, dLane: number, isBack: boo
 export function layoutLanes(draft: DiagramDraft): LaidOutDiagram {
   const lanes = draft.lanes ?? [];
   const laneIndex = new Map(lanes.map((l, i) => [l.id, i]));
-  const nodes = draft.nodes.filter((n) => n.lane !== undefined && laneIndex.has(n.lane));
+  const { nodes } = draft;
   const back = backEdges(draft);
   const col = assignColumns(draft, back);
   const size = new Map(nodes.map((n) => [n.id, cardSize(n.card, 'compact')]));
@@ -120,8 +120,7 @@ export function layoutLanes(draft: DiagramDraft): LaidOutDiagram {
 
   const phaseRects: Record<string, Rect> = {};
   for (const p of draft.phases ?? []) {
-    const cs = (p.nodes ?? []).filter((n) => col.has(n) && laneOf.has(n)).map((n) => col.get(n)!);
-    if (!cs.length) continue;
+    const cs = p.nodes!.map((n) => col.get(n)!);
     const left = colX(Math.min(...cs)) - gutter / 2 + 8;
     const right = colX(Math.max(...cs)) + cardW + gutter / 2 - 8;
     phaseRects[p.id] = roundRect({ x: Math.max(left, bandX + 8), y: PAD, width: Math.min(right, bandX + bandW - 8) - Math.max(left, bandX + 8), height: PHASE_BAND });
@@ -137,25 +136,16 @@ export function layoutLanes(draft: DiagramDraft): LaidOutDiagram {
   // The lines the diagram rules itself. A first-row card's top stub ends on its lane's upper edge (LANE_PAD_TOP is
   // one STUB), so a route bending there would run along it: routes pay to, and nudged tracks never land on one.
   const ruled = [...Object.values(laneRects).flatMap((r) => [r.y, r.y + r.height]), ...(draft.phases?.length ? [PAD + PHASE_BAND] : [])];
+  const frames = (draft.groups ?? []).flatMap((g) => (groupRects[g.id] ? [{ rect: groupRects[g.id]!, band: GROUP_LABEL, title: labelWidth(g.label) + 24 }] : []));
   // Lane rails, group labels and start markers are text and marks that edges must not run over.
-  const obstacles: Rect[] = [];
-  for (const lane of lanes) {
-    const r = laneRects[lane.id]!;
+  const obstacles: Rect[] = [
     // The rail label (the viewer caps it at LANE_HEAD - 32) and no more: column 0's left stubs sit just past it.
-    obstacles.push({ x: r.x, y: r.y, width: LANE_HEAD - 28, height: r.height });
-  }
-  for (const g of draft.groups ?? []) {
-    const r = groupRects[g.id];
-    if (r) obstacles.push({ x: r.x, y: r.y + 4, width: labelWidth(g.label) + 24, height: GROUP_LABEL - 8 });
-  }
-  for (const n of nodes) {
-    if (n.type !== 'start') continue;
-    const r = rects[n.id]!;
-    obstacles.push({ x: r.x - START_MARK, y: r.y + r.height / 2 - 8, width: START_MARK, height: 16 });
-  }
+    ...Object.values(laneRects).map((r) => ({ x: r.x, y: r.y, width: LANE_HEAD - 28, height: r.height })),
+    ...frames.map(({ rect: r, title }) => ({ x: r.x, y: r.y + 4, width: title, height: GROUP_LABEL - 8 })),
+    ...nodes.filter((n) => n.type === 'start').map((n) => rects[n.id]!).map((r) => ({ x: r.x - START_MARK, y: r.y + r.height / 2 - 8, width: START_MARK, height: 16 })),
+  ];
 
   const requests: RouteRequest[] = draft.edges
-    .filter((e) => rects[e.from] && rects[e.to])
     .map((e) => {
       // A self-transition leaves on the right and comes back in underneath (or on top), around the corner.
       if (e.from === e.to)
@@ -180,12 +170,7 @@ export function layoutLanes(draft: DiagramDraft): LaidOutDiagram {
   const ends = Object.fromEntries(draft.edges.map((e) => [e.id, { from: e.from, to: e.to }]));
   const routed = nudge(routeEdges(rects, requests, { xs, ys, ruled }, obstacles), ends, Object.values(rects), ruled);
 
-  const edges: Record<string, Point[]> = {};
-  for (const e of draft.edges) {
-    if (routed[e.id]) edges[e.id] = routed[e.id]!.map((p) => ({ x: round(p.x), y: round(p.y) }));
-  }
-
-  const frames = (draft.groups ?? []).flatMap((g) => (groupRects[g.id] ? [{ rect: groupRects[g.id]!, band: GROUP_LABEL, title: labelWidth(g.label) + 24 }] : []));
+  const edges: Record<string, Point[]> = Object.fromEntries(draft.edges.map((e) => [e.id, routed[e.id]!.map((p) => ({ x: round(p.x), y: round(p.y) }))]));
   const { labels } = placeLabels(draft.edges, edges, Object.values(rects), false, frames);
 
   const height = y - LANE_GAP + PAD;

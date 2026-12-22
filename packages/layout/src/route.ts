@@ -75,7 +75,7 @@ export function portPoint(r: Rect, side: Side, slot: Slot = 0): Point {
       return { x: r.x + r.width / 2 + along, y: r.y + r.height };
   }
 }
-const stubPoint = (r: Rect, side: Side, slot: Slot = 0): Point => {
+const stubPoint = (r: Rect, side: Side, slot: Slot): Point => {
   const p = portPoint(r, side, slot);
   const d = SIDE_DIR[side];
   return { x: p.x + DX[d]! * STUB, y: p.y + DY[d]! * STUB };
@@ -83,7 +83,7 @@ const stubPoint = (r: Rect, side: Side, slot: Slot = 0): Point => {
 
 const inflate = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, width: r.width + 2 * m, height: r.height + 2 * m });
 /** Whether an axis-aligned segment passes through the rectangle's interior. */
-function crosses(a: Point, b: Point, r: Rect): boolean {
+export function crosses(a: Point, b: Point, r: Rect): boolean {
   const x0 = Math.min(a.x, b.x);
   const x1 = Math.max(a.x, b.x);
   const y0 = Math.min(a.y, b.y);
@@ -201,6 +201,12 @@ interface Span {
   lo: number;
   hi: number;
 }
+/** The line an axis-aligned run lies on (`x…` for a vertical one, `y…` for a horizontal one), and its stretch along it. */
+function spanOf(p: Point, q: Point): Span & { line: string } {
+  const vertical = p.x === q.x;
+  const [a, b] = vertical ? [p.y, q.y] : [p.x, q.x];
+  return { line: vertical ? `x${round(p.x)}` : `y${round(p.y)}`, lo: Math.min(a, b), hi: Math.max(a, b) };
+}
 /** Numeric key of an undirected grid step (point indexes stay far below 2^26). */
 const stepKey = (a: number, b: number) => (a < b ? a * 67108864 + b : b * 67108864 + a);
 /** Cost of touching a point another, unrelated edge already runs through (a crossing or a merge). */
@@ -245,18 +251,14 @@ export function routeEdges(
   const usedSteps = new Map<number, Used[]>();
   const usedPoints = new Map<number, Used[]>();
   const out: Record<string, Point[]> = {};
-  // Per line (`x…` for a vertical one, `y…` for a horizontal one): the stretch each claimed port keeps clear, and the
-  // stretches routes run along.
+  // Per line: the stretch each claimed port keeps clear, and the stretches routes run along.
   const portLines = new Map<string, (Span & { node: string; role: 'in' | 'out' })[]>();
   const runLines = new Map<string, (Span & Used)[]>();
-  const lineKey = (vertical: boolean, at: number) => `${vertical ? 'x' : 'y'}${round(at)}`;
   /** A port's run, and PORT_CLEAR past its stub, as a stretch of its line. */
   const portSpan = (r: Rect, side: Side, slot: Slot) => {
     const [p, q] = [portPoint(r, side, slot), stubPoint(r, side, slot)];
     const d = SIDE_DIR[side];
-    const vertical = side === 'top' || side === 'bottom';
-    const [a, b] = vertical ? [p.y, q.y + DY[d]! * PORT_CLEAR] : [p.x, q.x + DX[d]! * PORT_CLEAR];
-    return { key: lineKey(vertical, vertical ? p.x : p.y), lo: Math.min(a, b), hi: Math.max(a, b) };
+    return spanOf(p, { x: q.x + DX[d]! * PORT_CLEAR, y: q.y + DY[d]! * PORT_CLEAR });
   };
 
   // Who uses each port slot: edges may share one only in the same direction and tone (a trunk).
@@ -269,7 +271,7 @@ export function routeEdges(
         const use = slotUse.get(`${node}:${side}:${slot}`);
         const clash = !use ? 0 : use.role !== role ? OPPOSED : use.pairs.has(pair) || !use.tones.has(tone) ? MIXED_TONE : 0;
         const span = portSpan(nodes[node]!, side, slot);
-        const facing = runLines.get(span.key)?.some((u) => (role === 'out' ? u.from : u.to) !== node && span.lo < u.hi && u.lo < span.hi) ? FACING : 0;
+        const facing = runLines.get(span.line)?.some((u) => (role === 'out' ? u.from : u.to) !== node && span.lo < u.hi && u.lo < span.hi) ? FACING : 0;
         return { side, slot, cost: (listed.get(side) ?? ANY_SIDE) + Math.abs(slot) * SLOT_COST + clash + facing };
       }),
     );
@@ -280,7 +282,7 @@ export function routeEdges(
     use.tones.add(tone);
     use.pairs.add(pair);
     slotUse.set(key, use);
-    const { key: line, lo, hi } = portSpan(nodes[node]!, port.side, port.slot);
+    const { line, lo, hi } = portSpan(nodes[node]!, port.side, port.slot);
     portLines.set(line, [...(portLines.get(line) ?? []), { lo, hi, node, role }]);
   };
 
@@ -307,12 +309,8 @@ export function routeEdges(
     const unrelated = (list: Used[] | undefined) => !!list?.some((u) => u.from !== req.from && u.to !== req.to);
     // Edges that may use a port themselves (out of the same card, or into it) run along its line freely.
     const facing = (a: number, b: number) => {
-      const [p, q] = [grid.pts[a]!, grid.pts[b]!];
-      const vertical = p.x === q.x;
-      const spans = portLines.get(lineKey(vertical, vertical ? p.x : p.y));
-      if (!spans) return 0;
-      const [lo, hi] = vertical ? [Math.min(p.y, q.y), Math.max(p.y, q.y)] : [Math.min(p.x, q.x), Math.max(p.x, q.x)];
-      return spans.some((u) => (u.role === 'out' ? req.from : req.to) !== u.node && lo < u.hi && u.lo < hi) ? FACING : 0;
+      const { line, lo, hi } = spanOf(grid.pts[a]!, grid.pts[b]!);
+      return portLines.get(line)?.some((u) => (u.role === 'out' ? req.from : req.to) !== u.node && lo < u.hi && u.lo < hi) ? FACING : 0;
     };
     const onRule = (a: number, b: number) => grid.pts[a]!.y === grid.pts[b]!.y && ruled.has(grid.pts[a]!.y);
     const extra = (a: number, b: number, len: number) =>
@@ -336,10 +334,7 @@ export function routeEdges(
       usedPoints.set(k, [...(usedPoints.get(k) ?? []), me]);
       if (!i) return;
       usedSteps.set(stepKey(gridPath[i - 1]!, k), [...(usedSteps.get(stepKey(gridPath[i - 1]!, k)) ?? []), me]);
-      const [p, q] = [grid.pts[gridPath[i - 1]!]!, grid.pts[k]!];
-      const vertical = p.x === q.x;
-      const line = lineKey(vertical, vertical ? p.x : p.y);
-      const [lo, hi] = vertical ? [Math.min(p.y, q.y), Math.max(p.y, q.y)] : [Math.min(p.x, q.x), Math.max(p.x, q.x)];
+      const { line, lo, hi } = spanOf(grid.pts[gridPath[i - 1]!]!, grid.pts[k]!);
       runLines.set(line, [...(runLines.get(line) ?? []), { lo, hi, ...me }]);
     });
     out[req.id] = [portPoint(src, from.side, from.slot), ...gridPath.map((k) => grid.pts[k]!), portPoint(dst, to.side, to.slot)];
@@ -352,9 +347,8 @@ export function routeEdges(
       const vertical = pts[0]!.x === pts[1]!.x;
       let end = 1;
       while (end + 1 < pts.length && (vertical ? pts[end + 1]!.x === pts[0]!.x : pts[end + 1]!.y === pts[0]!.y)) end++;
-      const [a, b] = vertical ? [pts[0]!.y, pts[end]!.y] : [pts[0]!.x, pts[end]!.x];
-      const line = lineKey(vertical, vertical ? pts[0]!.x : pts[0]!.y);
-      portLines.set(line, [...(portLines.get(line) ?? []), { lo: Math.min(a, b), hi: Math.max(a, b), node, role }]);
+      const { line, lo, hi } = spanOf(pts[0]!, pts[end]!);
+      portLines.set(line, [...(portLines.get(line) ?? []), { lo, hi, node, role }]);
     }
   }
   return out;
