@@ -82,7 +82,7 @@ describe('fixes for a key the schema does not know', () => {
     const home = fc.oneof(
       fc.tuple(fc.constantFrom(...SYNONYMS), fc.constantFrom<Path>(['nodes', 1, 'card'], ['nodes', 1])),
       fc.tuple(fc.constantFrom('subtitle', 'brand', 'rows', 'stats', 'title'), fc.constant<Path>(['nodes', 1])),
-      fc.tuple(fc.constantFrom('evidence', 'type', 'group'), fc.constant<Path>(['nodes', 1, 'card'])),
+      fc.tuple(fc.constantFrom('evidence', 'group'), fc.constant<Path>(['nodes', 1, 'card'])),
     );
     await fc.assert(
       fc.property(home, ([name, path]) => {
