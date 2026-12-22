@@ -9,7 +9,7 @@ import { formatDiagnostic, summary } from './format';
 import { CliError, readText, writeAtomic } from './io';
 import { locateJsonError } from './json-error';
 import { plain, type Style } from './style';
-import { printable } from './view/printable';
+import { printable, printableJson } from './view/printable';
 
 export interface CommandResult {
   code: 0 | 1 | 2;
@@ -64,7 +64,7 @@ export const validationReport = (diagnostics: Diagnostic[]) => `${report(diagnos
 export async function validateCommand(path: string, { json }: { json: boolean }): Promise<CommandResult> {
   try {
     const { ok, diagnostics } = validateFile(path);
-    const stdout = json ? `${JSON.stringify({ ok, diagnostics }, null, 2)}\n` : validationReport(diagnostics);
+    const stdout = json ? `${printableJson({ ok, diagnostics })}\n` : validationReport(diagnostics);
     return { code: ok ? 0 : 1, stdout, stderr: '' };
   } catch (e) {
     return failure(e);

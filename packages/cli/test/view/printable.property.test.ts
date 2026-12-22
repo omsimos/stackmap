@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { printable, urlPath, urlWithoutControls } from '../../src/view/printable';
+import { printable, printableJson, urlPath, urlWithoutControls } from '../../src/view/printable';
 import { text } from '../arbitraries';
 import { CONTROL } from './hostile';
 
@@ -14,6 +14,19 @@ describe('printable', () => {
         expect(shown).not.toMatch(CONTROL);
         expect(shown).toHaveLength(raw.length);
         for (let i = 0; i < raw.length; i++) expect(shown[i]).toBe(CONTROL.test(raw[i]!) ? '\ufffd' : raw[i]);
+      }),
+      { numRuns: 500 },
+    );
+  });
+});
+
+describe('printableJson', () => {
+  it('has no control beyond its line breaks, and reads back as the same value', async () => {
+    await fc.assert(
+      fc.property(fc.dictionary(anyText, anyText), (value) => {
+        const json = printableJson(value);
+        for (const line of json.split('\n')) expect(line).not.toMatch(CONTROL);
+        expect(JSON.parse(json)).toEqual(JSON.parse(JSON.stringify(value)));
       }),
       { numRuns: 500 },
     );

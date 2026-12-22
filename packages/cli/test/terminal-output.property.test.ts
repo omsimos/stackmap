@@ -52,6 +52,7 @@ const PLACES: Record<string, (words: string) => unknown> = {
 };
 const COMMANDS: Record<string, (file: string) => string[]> = {
   validate: (file) => ['validate', file],
+  'validate as JSON': (file) => ['validate', file, '--json'],
   deliver: (file) => ['deliver', file, '--open'],
   serve: (file) => ['serve', file, '--port=0'],
   view: (file) => ['view', file, '--print'],
