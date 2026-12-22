@@ -186,6 +186,7 @@ describe('a video', () => {
     empty: /came out empty/,
     unmade: /no such recorder/,
     unstarted: /cannot start/,
+    undrawn: /cannot draw/,
   };
   type Ending = 'saved' | keyof typeof REASON;
   interface Recording {
@@ -217,7 +218,12 @@ describe('a video', () => {
     });
     const listen = vi.spyOn(document, 'addEventListener');
     const unlisten = vi.spyOn(document, 'removeEventListener');
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => new Proxy({}, { get: () => () => {}, set: () => true })) as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => {
+      const draw = () => {
+        if (frames >= at && ending === 'undrawn') throw new Error('cannot draw');
+      };
+      return new Proxy({}, { get: () => draw, set: () => true });
+    }) as never);
     Object.assign(HTMLCanvasElement.prototype, {
       captureStream(this: HTMLCanvasElement) {
         seen.canvas = this;
@@ -267,7 +273,8 @@ describe('a video', () => {
     fc.assert(
       fc.property(contentRect, playable, fc.constantFrom(...SPEEDS), fc.constantFrom<Ending>('saved', ...(Object.keys(REASON) as (keyof typeof REASON)[])), int(1, 20), async (content, flow, speed, ending, at) => {
         const { done, settled } = record(content, flow, speed, ending, at);
-        const result = await done.catch((e: Error) => e);
+        // Everything a recording waits for is faked with microtasks: one still going when a timer fires never ends.
+        const result = await Promise.race([done.catch((e: Error) => e), new Promise((over) => setTimeout(over, 0, new Error('never ended')))]);
         const end = settled();
         if (ending === 'saved') {
           expect(result).toBeInstanceOf(Blob);

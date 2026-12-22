@@ -267,15 +267,12 @@ export async function exportVideo(content: SceneRect, flow: Flow, colorOf: (tint
     document.addEventListener('visibilitychange', onHidden);
     const began = performance.now();
     try {
-      await new Promise<void>((resolve) => {
-        const tick = () => {
-          const ms = (performance.now() - began) * speed;
-          frame(ms);
-          if (ms < span && !failure) requestAnimationFrame(tick);
-          else resolve();
-        };
-        requestAnimationFrame(tick);
-      });
+      let ms: number;
+      do {
+        await new Promise(requestAnimationFrame);
+        ms = (performance.now() - began) * speed;
+        frame(ms);
+      } while (ms < span && !failure);
     } finally {
       document.removeEventListener('visibilitychange', onHidden);
       if (recorder.state !== 'inactive') recorder.stop();

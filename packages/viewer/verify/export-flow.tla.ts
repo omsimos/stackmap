@@ -82,11 +82,12 @@ export const snapshotTaken = (ok: boolean, starts: boolean) => {
   recording = 'frames';
 };
 /**
- * The `tick` loop. A hidden tab gets no frames; one that keeps coming back gets one in the end.
+ * One turn of the frame loop; `draws`: whether the frame can be drawn. A hidden tab gets no frames; one that keeps coming back gets one in the end.
  * @strongFair
  */
-export const tick = () => {
+export const tick = (draws: boolean) => {
   if (recording !== 'frames' || hidden) return;
+  if (!draws) recordingFailed = true;
   frames += 1;
   if (frames < FRAMES && !recordingFailed) return;
   listening = false;
