@@ -111,6 +111,18 @@ describe('writeAtomic', () => {
     );
   });
 
+  it('writes a name of any length the disk takes', async () => {
+    const dir = join(root, 'long');
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 255 }), (length) => {
+        const path = join(dir, 'x'.repeat(length));
+        writeAtomic(path, `${length}`);
+        expect(readFileSync(path, 'utf8')).toBe(`${length}`);
+      }),
+      { examples: [[255]] },
+    );
+  });
+
   it('says it cannot write, and leaves every file as it was, whatever stands in the way', async () => {
     let n = 0;
     const folders = fc.array(fc.constantFrom('new', 'deep'), { maxLength: 2 });
