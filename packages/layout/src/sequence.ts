@@ -19,6 +19,8 @@ const PHASE_TAIL = 12;
 const PHASE_PAD_X = 16;
 /** Activation bar width, and the sideways step of each nested bar. */
 const ACTIVATION = { width: 10, nest: 5 };
+/** Least room between a message, a label or a deeply nested bar and what comes next to it. */
+const CLEAR = 6;
 /** Shortest bar: an async hit or a call answered on the next row still shows. */
 const MIN_BAR = 24;
 const LABEL = { face: 'sans400', size: 11.5, height: 16, gap: 6 } as const;
@@ -113,24 +115,37 @@ export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
   const cardW = Math.max(176, ...[...size.values()].map((s) => s.width));
   const cardH = Math.max(...[...size.values()].map((s) => s.height));
 
-  // Lifeline spacing: every gap at least a card plus COL_GAP; a label that spans gaps widens them evenly.
+  const bars = activations(edges);
+  // A message leaves and arrives at the face of the bars open on its row: nested bars step right, so the right
+  // face is the innermost bar's and the left face the outermost's. `side` is 1 for the right, -1 for the left.
+  const reach = (participant: string, row: number, side: number) => {
+    const depths = bars.filter((b) => !b.self && b.participant === participant && b.from <= row && b.to >= row).map((b) => b.depth);
+    return depths.length ? (side * ACTIVATION.width) / 2 + (side > 0 ? Math.max(...depths) : Math.min(...depths)) * ACTIVATION.nest : 0;
+  };
+
+  // Lifeline spacing: every gap at least a card plus COL_GAP, more where bars nest deep; a label that spans gaps widens
+  // them evenly.
   const gaps = Array.from({ length: Math.max(0, people.length - 1) }, () => cardW + COL_GAP);
   let rightExtra = 0;
+  /** Keeps what a participant has `width` wide right of its bars, `from` its lifeline, clear of the next one's bars. */
+  const makeRoom = (participant: string, from: number, width: number) => {
+    const i = index.get(participant)!;
+    if (i < gaps.length) gaps[i] = Math.max(gaps[i]!, width + Math.max(26, from + CLEAR + ACTIVATION.width / 2));
+    else rightExtra = Math.max(rightExtra, width + Math.max(16, from + CLEAR - PHASE_PAD_X) - cardW / 2);
+  };
+  for (const b of bars) makeRoom(b.participant, ACTIVATION.width / 2 + b.depth * ACTIVATION.nest, 0);
   const spans = edges
-    .map((e) => ({ e, a: Math.min(index.get(e.from)!, index.get(e.to)!), b: Math.max(index.get(e.from)!, index.get(e.to)!) }))
+    .map((e, row) => ({ e, row, a: Math.min(index.get(e.from)!, index.get(e.to)!), b: Math.max(index.get(e.from)!, index.get(e.to)!) }))
     .sort((x, y) => x.b - x.a - (y.b - y.a));
-  for (const { e, a, b } of spans) {
-    if (!e.label) continue;
-    const w = labelWidth(e.label);
+  for (const { e, row, a, b } of spans) {
+    const w = e.label ? labelWidth(e.label) : 0;
     if (a === b) {
       // A self-message's label sits right of its loop, before the next lifeline.
-      const need = LOOP.width + 8 + w + 16;
-      if (a < gaps.length) gaps[a] = Math.max(gaps[a]!, need + ACTIVATION.width);
-      else rightExtra = Math.max(rightExtra, need - cardW / 2);
+      makeRoom(e.from, reach(e.from, row, 1), LOOP.width + 8 + w);
       continue;
     }
     const have = gaps.slice(a, b).reduce((s, g) => s + g, 0);
-    const need = w + 32;
+    const need = w + Math.max(32, reach(people[a]!.id, row, 1) - reach(people[b]!.id, row, -1) + CLEAR);
     if (need > have) for (let i = a; i < b; i++) gaps[i]! += (need - have) / (b - a);
   }
   const xs: number[] = [PAD + cardW / 2];
@@ -169,7 +184,6 @@ export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
   });
   const bottom = cursor + 12;
 
-  const bars = activations(edges);
   const barRect = (b: Bar): Rect => {
     const x = xOf(b.participant) - ACTIVATION.width / 2 + b.depth * ACTIVATION.nest;
     // A self-call's bar starts where its loop comes back; a lifeline bar brackets its first and last rows, and with
@@ -177,12 +191,6 @@ export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
     const y0 = rowY[b.from]! + (b.self ? LOOP.height - 6 : -6);
     const y1 = Math.max(rowY[b.to]! + (edges[b.to]!.from === edges[b.to]!.to ? LOOP.height + 12 : 6), b.self ? y0 : y0 + MIN_BAR);
     return { x: round(x), y: round(y0), width: ACTIVATION.width, height: round(y1 - y0) };
-  };
-  // A message leaves and arrives at the face of the bars open on its row: nested bars step right, so the right
-  // face is the innermost bar's and the left face the outermost's. `side` is 1 for the right, -1 for the left.
-  const reach = (participant: string, row: number, side: number) => {
-    const depths = bars.filter((b) => !b.self && b.participant === participant && b.from <= row && b.to >= row).map((b) => b.depth);
-    return depths.length ? (side * ACTIVATION.width) / 2 + (side > 0 ? Math.max(...depths) : Math.min(...depths)) * ACTIVATION.nest : 0;
   };
 
   const out: Record<string, Point[]> = {};

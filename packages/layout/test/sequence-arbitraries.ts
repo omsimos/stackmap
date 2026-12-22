@@ -13,6 +13,16 @@ const between = (people: string[], length: number): fc.Arbitrary<Message[]> =>
 /** Messages in any order at all: replies to nothing, callbacks and repeated calls included. */
 export const anyMessages = fc.constantFrom(1, 2, 3, 3, 3, 4, 5).chain((n) => between(names(n), 24));
 
+/** Two or three participants who go on answering each call with a call and never reply: every round nests a bar deeper. */
+export const chatter = fc.tuple(fc.integer({ min: 2, max: 3 }), fc.array(fc.nat(9), { minLength: 1, maxLength: 120, size: 'max' })).map(([people, steps]) => {
+  let speaker = 0;
+  return steps.map((step, i): Message => {
+    const from = speaker;
+    if (step > 0) speaker = (from + 1 + (step % (people - 1))) % people;
+    return { id: `m${i}`, from: `p${from}`, to: `p${speaker}`, kind: 'sync' };
+  });
+});
+
 /** Messages as a program makes them: every call is made by whoever is running and answered before its caller goes on. */
 export const callTree = fc
   .record({ people: fc.integer({ min: 2, max: 5 }), steps: fc.array(fc.tuple(fc.nat(4), fc.constantFrom('call', 'call', 'answer', 'self', 'async')), { minLength: 1, maxLength: 24 }) })
