@@ -74,7 +74,7 @@ describe('emphasis', () => {
 });
 
 describe('search', () => {
-  it('finds a card by any part of its id or its (ASCII) title, title prefixes first, then in document order', () =>
+  it('finds a card by any part of its id or its title, title prefixes first, then in document order', () =>
     fc.assert(
       fc.property(drafts, fc.nat(), fc.nat(), fc.nat(), fc.boolean(), (draft, card, from, length, byTitle) => {
         const node = draft.nodes[card % draft.nodes.length]!;
@@ -89,4 +89,20 @@ describe('search', () => {
       }),
       { numRuns: 500 },
     ));
+
+  it('finds a title by any run of its characters, in any script and in lower case too', () => {
+    // A capital sigma has two lower-case forms: ς where a word ends, σ elsewhere.
+    const character = fc.oneof(fc.constantFrom('Σ', 'σ', 'Α', ' '), fc.string({ unit: 'binary', minLength: 1, maxLength: 1 }));
+    const title = fc.array(character, { minLength: 1, maxLength: 8 });
+    return fc.assert(
+      fc.property(drafts, title, fc.nat(), fc.nat(), fc.boolean(), (draft, characters, from, length, lower) => {
+        const start = from % characters.length;
+        const typed = characters.slice(start, start + 1 + (length % characters.length)).join('');
+        fc.pre(!!typed.trim());
+        const node = { ...draft.nodes[0]!, card: { title: characters.join('') } };
+        expect(searchMatches({ ...draft, nodes: [node] }, lower ? typed.toLowerCase() : typed)).toEqual([node]);
+      }),
+      { numRuns: 500 },
+    );
+  });
 });
