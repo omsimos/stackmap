@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import * as fc from 'fast-check';
@@ -66,6 +66,47 @@ describe('deliver', () => {
         expect(r.code === 1).toBe(typeof content === 'string' || content === broken ? !/^stackmap: refusing/.test(r.stderr) : false);
       }),
       { numRuns: 300 },
+    );
+  });
+
+  it('refuses, before it touches the disk, exactly the outputs that would land on its input', async () => {
+    let n = 0;
+    const plant = (dir: string) => {
+      mkdirSync(join(dir, 'real', 'sub'), { recursive: true });
+      writeFileSync(join(dir, 'real', 'd.json'), JSON.stringify(valid));
+      linkSync(join(dir, 'real', 'd.json'), join(dir, 'real', 'hard.json'));
+      symlinkSync('d.json', join(dir, 'real', 'link.json'));
+      symlinkSync('real', join(dir, 'there'));
+      symlinkSync(join('real', 'sub'), join(dir, 'deep'));
+      symlinkSync('missing', join(dir, 'nowhere'));
+      return dir;
+    };
+    const tree = (dir: string) => readdirSync(dir, { recursive: true }).sort();
+    /** Where a write to `out` lands: the folders are made for real, and the system says where that leads. */
+    const landing = (dir: string, out: string) => {
+      try {
+        mkdirSync(dirname(`${dir}/${out}`), { recursive: true });
+      } catch {
+        return 'nowhere';
+      }
+      return existsSync(`${dir}/${out}`) && realpathSync.native(`${dir}/${out}`) === realpathSync.native(join(dir, 'real', 'd.json')) ? 'input' : 'elsewhere';
+    };
+    const folders = fc.array(fc.constantFrom('real', 'there', 'deep', 'sub', 'new', 'nowhere', '.', '..', '..'), { maxLength: 5, size: 'max' });
+    const inside = (parts: string[]) => parts.reduce((depth, p) => (depth < 0 ? depth : depth + (p === '..' ? -1 : p === '.' ? 0 : 1)), 0) >= 0;
+    const output = fc.tuple(folders.filter(inside), fc.constantFrom('d.json', 'd.json', 'link.json', 'hard.json', 'o.html')).map(([parts, name]) => [...parts, name].join('/'));
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom('real/d.json', 'there/d.json', 'real/link.json', 'deep/../d.json'), output, async (input, out) => {
+        const lands = landing(plant(join(root, `twin${n}`)), out);
+        const dir = plant(join(root, `land${n++}`));
+        const before = tree(dir);
+        const r = await deliverCommand(`${dir}/${input}`, { template: TEMPLATE, out: `${dir}/${out}` });
+        const refused = r.stderr.startsWith('stackmap: refusing to overwrite the input ');
+        if (refused) expect(tree(dir)).toEqual(before);
+        expect([refused, r.code]).toEqual(lands === 'input' ? [true, 2] : lands === 'elsewhere' ? [false, 0] : [refused, 2]);
+        if (r.code === 0) expect(readFileSync(`${dir}/${out}`, 'utf8')).toContain('</script>');
+        expect(readFileSync(join(dir, 'real', 'd.json'), 'utf8')).toBe(JSON.stringify(valid));
+      }),
+      { numRuns: 500, examples: [['there/d.json', 'there/new/../d.json']] },
     );
   });
 
