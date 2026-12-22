@@ -1,0 +1,86 @@
+import { useReducer, type ReactElement } from 'react';
+import * as fc from 'fast-check';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Explore } from '@stackmap/viewer/src/explore/ExploreContext';
+import { explore, INITIAL } from '@stackmap/viewer/src/explore/state';
+import { EmbeddedViewer } from '../components/viewer/EmbeddedViewer';
+import { elements, mount } from './hooks';
+
+vi.mock('react', async (original) => ({ ...(await original<object>()), ...(await import('./hooks')).hooks }));
+const viewer = vi.hoisted(() => ({ explorer: {} as Pick<Explore, 'state' | 'dispatch'> }));
+vi.mock('@stackmap/viewer/src/explore/ExploreContext', async (original) => ({ ...(await original<object>()), useExplore: () => viewer.explorer }));
+
+/** Mounts what `component` returns inside an explorer of its own, with no diagram behind it. */
+const inViewer = <T>(component: () => T, commit?: (out: T) => void) =>
+  mount(() => {
+    const [state, dispatch] = useReducer(explore, INITIAL);
+    viewer.explorer = { state, dispatch };
+    return component();
+  }, commit);
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('the flow of an embedded viewer', () => {
+  const INTRO_MS = 1100;
+  const step = fc.oneof(
+    fc.constant({ do: 'press' as const }),
+    fc.constant({ do: 'scroll' as const, crossings: 1 }),
+    fc.constantFrom(300, 600, 1200).map((ms) => ({ do: 'wait' as const, ms })),
+  );
+
+  it('starts after its intro, does as the reader last left it, and never plays out of sight unless started there', () =>
+    fc.assert(
+      fc.property(fc.array(step, { minLength: 3, maxLength: 12 }), fc.constantFrom(false, false, false, true), (steps, reducedMotion) => {
+        let see: (entries: { isIntersecting: boolean }[]) => void = () => {};
+        vi.stubGlobal('matchMedia', () => ({ matches: reducedMotion }));
+        vi.stubGlobal(
+          'Element',
+          class {
+            animate() {}
+          },
+        );
+        vi.stubGlobal(
+          'IntersectionObserver',
+          class {
+            constructor(run: typeof see) {
+              see = run;
+            }
+            observe() {}
+            disconnect() {}
+          },
+        );
+        const { type: Frame, props } = (EmbeddedViewer({ diagram: { draft: { title: 'x' } }, still: {} } as Parameters<typeof EmbeddedViewer>[0]) as ReactElement<{ children: ReactElement<object, (p: object) => ReactElement> }>).props.children;
+        const frame = inViewer(
+          () => Frame(props),
+          (out) => {
+            for (const e of elements(out)) if (e.props.ref) (e.props.ref as { current: unknown }).current = {};
+          },
+        );
+
+        let [onScreen, startedOutOfSight, waited] = [false, false, 0];
+        let wanted: boolean | undefined;
+        const due = () => (wanted ?? (waited >= INTRO_MS && !reducedMotion)) && (onScreen || startedOutOfSight);
+        for (const s of steps) {
+          if (s.do === 'press') {
+            wanted = !viewer.explorer.state.playing;
+            startedOutOfSight = !onScreen;
+            frame.act(() => viewer.explorer.dispatch({ type: 'togglePlay' }));
+          } else if (s.do === 'wait') {
+            waited += s.ms;
+            frame.act(() => vi.advanceTimersByTime(s.ms));
+          } else {
+            const entries = Array.from({ length: s.crossings }, () => ({ isIntersecting: (onScreen = !onScreen) }));
+            startedOutOfSight = false;
+            frame.act(() => see(entries));
+          }
+          expect(viewer.explorer.state.playing).toBe(due());
+        }
+        frame.unmount();
+      }),
+      { numRuns: 500 },
+    ));
+});

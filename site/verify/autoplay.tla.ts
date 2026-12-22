@@ -2,45 +2,54 @@
 // IntersectionObserver, while the reader scrolls and presses Play. Each scroll past the edge is one observer entry.
 
 let playing = false;
-let paused = false;
+/** A start that only waits for the frame to be on screen. */
+let owed = false;
 let visible: boolean;
 /** The observer's last word; false until its first callback. */
 let onScreen = false;
-let timer: 'running' | 'fired' = 'running';
+let timer: 'running' | 'fired' | 'cancelled' = 'running';
 /** Whether the reader has pressed Play or Stop, and whether the last press was with the frame out of sight. */
 let touched = false;
 let pressedOutOfSight = false;
+/** The reader's last press was Stop. */
+let stopped = false;
 
 export const scroll = () => {
   visible = !visible;
 };
+const startIfOwed = () => {
+  if (!onScreen || !owed) return;
+  owed = false;
+  playing = true;
+};
 export const pressPlay = () => {
   playing = !playing;
+  owed = false;
+  if (timer === 'running') timer = 'cancelled';
   touched = true;
+  stopped = !playing;
   pressedOutOfSight = !onScreen;
 };
 /** The 1.1 s after the viewer mounts. @fair */
 export const fireTimer = () => {
-  if (timer === 'fired') return;
+  if (timer !== 'running') return;
   timer = 'fired';
-  if (playing) return;
-  if (onScreen) playing = true;
-  else paused = true;
+  owed = true;
+  startIfOwed();
 };
 /** @fair */
 export const observe = () => {
   if (visible === onScreen) return;
   onScreen = visible;
   if (!visible && playing) {
-    paused = true;
+    owed = true;
     playing = false;
-  } else if (visible && paused) {
-    paused = false;
-    playing = true;
   }
+  startIfOwed();
   if (visible) pressedOutOfSight = false;
 };
 
+export const whatTheReaderStoppedStaysStopped = () => !stopped || !playing;
 export const nothingPlaysOutOfSightUnlessTheReaderPressedItThere = () => !playing || onScreen || pressedOutOfSight;
 export const leftAloneItPlaysExactlyWhileOnScreen = () => touched || timer === 'running' || playing === onScreen;
 export const leftAloneItWaitsForTheIntro = () => touched || timer === 'fired' || !playing;

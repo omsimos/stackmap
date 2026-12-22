@@ -5,6 +5,8 @@ import type { ReactElement, ReactNode } from 'react';
 
 interface Cell {
   value?: unknown;
+  /** kept from render to render, as React keeps a setter's identity */
+  send?: (a: never) => void;
   deps?: unknown[];
   undo?: void | (() => void);
 }
@@ -17,12 +19,12 @@ let effects: { cell: Cell; run: () => Cell['undo'] }[] = [];
 const cell = (first: () => Cell): Cell => (cells[next++] ??= first());
 const state = <S, A>(first: S | (() => S), step: (s: S, a: A) => S) => {
   const c = cell(() => ({ value: typeof first === 'function' ? (first as () => S)() : first }));
-  const send = (a: A) => {
+  c.send ??= (a: A) => {
     const value = step(c.value as S, a);
     stale ||= !Object.is(value, c.value);
     c.value = value;
   };
-  return [c.value as S, send] as const;
+  return [c.value as S, c.send as (a: A) => void] as const;
 };
 const effect = (run: () => Cell['undo'], deps?: unknown[]) => {
   const c = cell(() => ({}));
