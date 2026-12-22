@@ -1,5 +1,5 @@
 import { EyeOff, Filter, Focus, Moon, Presentation, Route, Search, Sun, Waypoints } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useExplore } from '../explore/ExploreContext';
 import { isRouting } from '../explore/state';
 import { useInScope } from '../explore/scope';
@@ -67,6 +67,12 @@ export function Toolbar({
   useEffect(() => {
     if (searchOpen) setLensOpen(false);
   }, [searchOpen]);
+  const closePopovers = useCallback(() => {
+    setLensOpen(false);
+    dispatch({ type: 'search', query: null });
+  }, [dispatch]);
+  // A search lives in the explorer, so without this it would go on dimming cards after the toolbar has gone.
+  useEffect(() => closePopovers, [closePopovers]);
   const picking = state.mode.kind === 'pickStart' || state.mode.kind === 'pickEnd' ? state.mode : null;
 
   // Escape from the page body clears the selection (cards, the stage and the popovers handle their own and stop it);
@@ -97,13 +103,11 @@ export function Toolbar({
   useEffect(() => {
     if (!searchOpen && !lensShown) return;
     const onDown = (e: PointerEvent) => {
-      if (root.current?.contains(e.target as Node)) return;
-      setLensOpen(false);
-      if (searchOpen) dispatch({ type: 'search', query: null });
+      if (!root.current?.contains(e.target as Node)) closePopovers();
     };
     addEventListener('pointerdown', onDown);
     return () => removeEventListener('pointerdown', onDown);
-  }, [searchOpen, lensShown, dispatch]);
+  }, [searchOpen, lensShown, closePopovers]);
 
   return (
     <div

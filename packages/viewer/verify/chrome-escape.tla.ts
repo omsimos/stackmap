@@ -25,7 +25,10 @@ const lensShown = () => toolbarMounted() && lensOpen && s.query === null;
 /** React unmounts what the new shell state hides; focus inside it falls to the body. */
 const settle = (next: Shell) => {
   v = next;
-  if (!toolbarMounted()) lensOpen = false;
+  if (!toolbarMounted()) {
+    lensOpen = false;
+    s = explore(s, { type: 'search', query: null });
+  }
   if ((focus === 'toolbar' || focus === 'searchBox') && !toolbarMounted()) focus = 'page';
   if (focus === 'inspector' && !inspectorMounted()) focus = 'page';
 };
@@ -143,5 +146,7 @@ const presentationEnded = () => !v.presenting;
 export const escapeEndsAPresentation = () => leaving;
 /** @leadsTo routeEndedOrToolbarFolded */
 export const escapeEndsARouteWhileTheToolbarIsUnfolded = () => leaving;
+
+export const aSearchDimsOnlyWithItsBoxOnScreen = () => s.query === null || toolbarMounted();
 
 export const onePopoverAtATime = () => !(lensShown() && s.query !== null);
