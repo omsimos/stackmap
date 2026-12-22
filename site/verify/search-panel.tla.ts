@@ -15,10 +15,12 @@ let focus: Focus = 'button';
 let back: Focus = 'button';
 let refocus = true;
 let framePending = false;
-/** close()'s timeouts, each with whether to put the focus back. */
-let closing: boolean[] = [];
+/** The panel is on its way out: `closing`, with its timeout. */
+let closing = false;
 /** A result was opened since the panel last did, so focus is the next page's business. */
 let went = false;
+/** The reader has asked for the panel to close since it opened. */
+let asked = false;
 
 const setSearching = (on: boolean) => {
   if (on === searching) return;
@@ -28,26 +30,28 @@ const setSearching = (on: boolean) => {
     refocus = true;
     framePending = true;
     went = false;
+    asked = false;
     return;
   }
   framePending = false;
+  closing = false;
   if (focus === 'field') focus = 'page';
   if (refocus) focus = back;
 };
-const done = (toWhereItWas: boolean) => {
-  refocus = toWhereItWas;
-  setSearching(false);
-};
 const close = (toWhereItWas: boolean) => {
-  if (reduced) done(toWhereItWas);
-  else closing = [...closing, toWhereItWas];
+  if (closing) return;
+  asked = true;
+  refocus = toWhereItWas;
+  if (reduced) setSearching(false);
+  else closing = true;
 };
 
 /** The reader's motion setting, which can change between openings. */
 export const switchMotion = () => {
-  if (!searching && closing.length === 0) reduced = !reduced;
+  if (!searching) reduced = !reduced;
 };
 export const pressShortcut = () => {
+  asked = searching;
   setSearching(!searching);
 };
 export const moveFocus = (to: 'button' | 'other') => {
@@ -64,25 +68,24 @@ export const pressPanel = () => {
   if (searching && !PANEL_KEEPS_FOCUS) focus = 'page';
 };
 export const pressEscape = () => {
-  if (focus === 'field' && closing.length < 2) close(true);
+  if (focus === 'field') close(true);
 };
 export const openResult = () => {
-  if (focus !== 'field' || closing.length >= 2) return;
+  if (focus !== 'field' || closing) return;
   went = true;
   close(false);
 };
 /** @fair */
 export const finishClosing = () => {
-  const [toWhereItWas, ...rest] = closing;
-  if (toWhereItWas === undefined) return;
-  closing = rest;
-  done(toWhereItWas);
+  if (closing) setSearching(false);
 };
 
 export const anOpenPanelKeepsItsKeys = () => !searching || framePending || focus === 'field';
 /** @always */
-export const withReducedMotionClosingPutsTheFocusBack = (before: { searching: boolean; back: Focus }) =>
-  !reduced || !before.searching || searching || went || focus === before.back;
+export const closingPutsTheFocusBackUnlessAResultWasOpened = (before: { searching: boolean; back: Focus }) =>
+  !before.searching || searching || (went ? focus !== before.back || before.back === 'page' : focus === before.back);
+/** @always */
+export const itClosesOnlyWhenAskedSinceItOpened = (before: { searching: boolean }) => !before.searching || searching || asked;
 
 const settled = () => !framePending;
 /** @leadsTo settled */
