@@ -44,6 +44,9 @@ export function blocks(sections: SchemaSection[]): Block[] {
   });
 }
 
+/** The space between two clauses. Backticks come in pairs, so an even number ahead means it is not inside `code`. */
+const BETWEEN_CLAUSES = /(?<=\.) (?=[a-z[`])(?=(?:[^`]*`[^`]*`)*[^`]*$)/;
+
 export type Piece = { text: string } | { code: string } | { link: string; href: string };
 
 /**
@@ -51,7 +54,7 @@ export type Piece = { text: string } | { code: string } | { link: string; href: 
  * nested section points at where the page actually puts it.
  */
 export function notePieces(field: SchemaField): Piece[] {
-  const sentences = field.notes.split(/(?<=\.) (?=[a-z[`])/).map((s) => s.replace(/^[a-z]/, (c) => c.toUpperCase()));
+  const sentences = field.notes.split(BETWEEN_CLAUSES).map((s) => s.replace(/^[a-z]/, (c) => c.toUpperCase()));
   const pieces: Piece[] = [];
   for (const [i, sentence] of sentences.entries()) {
     if (i) pieces.push({ text: ' ' });
