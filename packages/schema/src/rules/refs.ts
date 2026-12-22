@@ -2,7 +2,7 @@ import { BRAND_SLUGS, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
 import { closest } from '../util';
-import { lanesOfGroup } from './fix-limits';
+import { lanesOfGroup, phaseCanTake, phaseLists } from './fix-limits';
 
 /** `fits` says whether a known id can stand here without breaking another rule. */
 function unknownRef(code: string, subject: string, kind: string, id: string, known: ReadonlySet<string>, otherFixes: string[], fits: (known: string) => boolean = () => true): Diagnostic {
@@ -94,12 +94,16 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
 
   const edgeIds = new Set(d.edges.map((e) => e.id));
   d.phases?.forEach((p, i) => {
-    p.nodes?.forEach((id, j) => {
-      if (!nodeIds.has(id)) out.push(unknownRef('refs/unknown-phase-node', `/phases/${i}/nodes/${j}`, 'node', id, nodeIds, [`remove "${id}" from the phase`]));
-    });
-    p.edges?.forEach((id, j) => {
-      if (!edgeIds.has(id)) out.push(unknownRef('refs/unknown-phase-edge', `/phases/${i}/edges/${j}`, 'edge', id, edgeIds, [`remove "${id}" from the phase`]));
-    });
+    for (const [key, kind, known] of [['nodes', 'node', nodeIds], ['edges', 'edge', edgeIds]] as const) {
+      const listed = key === phaseLists(d);
+      const free = phaseCanTake(d, i);
+      const emptied = listed && p[key]?.every((x) => x === p[key]![0]);
+      p[key]?.forEach((id, j) => {
+        if (known.has(id)) return;
+        const drop = emptied ? 'remove the phase' : `remove "${id}" from the phase`;
+        out.push(unknownRef(`refs/unknown-phase-${kind}`, `/phases/${i}/${key}/${j}`, kind, id, known, [drop], (x) => !listed || free.includes(x)));
+      });
+    }
   });
 
   d.edges.forEach((e, i) => {

@@ -10,12 +10,14 @@ import {
   type DiagramDraft,
   type DiagramKind,
   type DiagramNode,
+  type DiagramPhase,
   type NodeType,
 } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
 import { showsAll, takesRow } from './card-fit';
-import { lanesOfGroup, stagedNodes } from './fix-limits';
+import { lanesOfGroup, numbered, phaseCanTake, phaseLists, stagedNodes, timeBands } from './fix-limits';
+import { cycles } from './semantics';
 
 const error = (code: string, subject: string, message: string, evidence: Record<string, unknown>, allowedFixes: string[]): Diagnostic => ({
   code,
@@ -169,67 +171,86 @@ function sequenceDiagnostics(d: DiagramDraft): Diagnostic[] {
       );
   });
 
-  const row = new Map(d.edges.map((e, i) => [e.id, i]));
-  const spans = (d.phases ?? []).flatMap((p, i) => {
-    const rows = (p.edges ?? []).flatMap((id) => (row.has(id) ? [row.get(id)!] : []));
-    return rows.length ? [{ i, id: p.id, first: Math.min(...rows), last: Math.max(...rows) }] : [];
-  });
+  const spans = timeBands(d);
   // A band spans its first to its last message: messages in between it doesn't list are in it anyway.
   for (const sp of spans) {
     const listed = new Set(d.phases![sp.i]!.edges);
     const unlisted = d.edges.slice(sp.first, sp.last + 1).filter((e) => !listed.has(e.id)).map((e) => e.id);
+    const elsewhere = d.phases!.some((p) => p.edges?.some((id) => unlisted.includes(id)));
     if (unlisted.length)
       out.push(
         warning('semantics/phase-gap', `/phases/${sp.i}/edges`, `Phase "${sp.id}" also covers ${unlisted.map((x) => `"${x}"`).join(', ')}, between its first and last message`, { id: sp.id, unlisted }, [
-          `add ${unlisted.map((x) => `"${x}"`).join(', ')} to the phase`,
+          ...(elsewhere ? [] : [`add ${unlisted.map((x) => `"${x}"`).join(', ')} to the phase`]),
           'reorder the messages so the band is contiguous',
         ]),
       );
   }
-  for (let k = 1; k < spans.length; k++) {
-    const prev = spans[k - 1]!;
-    const cur = spans[k]!;
-    if (cur.first <= prev.last)
+  const inOrder = [...spans].sort((a, b) => a.first - b.first).every((sp, k, all) => k === 0 || all[k - 1]!.last < sp.first);
+  let prev = spans[0];
+  for (const cur of spans.slice(1)) {
+    if (cur.first <= prev!.last) {
+      const fixes = [
+        ...(cur.last > prev!.last ? [`list only messages after "${d.edges[prev!.last]!.id}" in "${cur.id}"`] : []),
+        ...(inOrder ? ['reorder the phases to follow the messages'] : []),
+      ];
       out.push(
-        error('semantics/phase-overlap', `/phases/${cur.i}`, `Phase "${cur.id}" starts before phase "${prev.id}" ends; time bands follow each other`, { id: cur.id, previous: prev.id }, [
-          `list only messages after "${d.edges[prev.last]!.id}" in "${cur.id}"`,
-          'reorder the phases to follow the messages',
-        ]),
+        error('semantics/phase-overlap', `/phases/${cur.i}`, `Phase "${cur.id}" starts before phase "${prev!.id}" ends; time bands follow each other`, { id: cur.id, previous: prev!.id }, fixes.length ? fixes : ['remove the phase']),
       );
+    }
+    if (cur.last > prev!.last) prev = cur;
   }
   return out;
 }
 
+/** Whether the phases can be put in an order no edge runs against: none leads to another that leads back to it. */
+function phasesCanFollowEdges(d: DiagramDraft): boolean {
+  // A phase stands for its nodes as a hub linked both ways with each. No node id has a slash.
+  const hub = (i: number) => `/${i}`;
+  const links = d.phases!.flatMap((p, i) => (p.nodes ?? []).flatMap((n): [string, string][] => [[hub(i), n], [n, hub(i)]]));
+  const flow = d.edges.filter((e) => e.kind !== 'return').map((e): [string, string] => [e.from, e.to]);
+  return cycles([...d.nodes.map((n) => n.id), ...d.phases!.map((_, i) => hub(i))], [...flow, ...links]).every((set) => set.filter((x) => x.startsWith('/')).length < 2);
+}
+
 function phaseDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out: Diagnostic[] = [];
-  if (!d.phases) return out;
+  if (!d.phases?.length) return out;
   const lanes = isLaneKind(d.kind);
-  const byNodes = d.kind !== 'sequence';
-  const want = byNodes ? 'nodes' : 'edges';
+  const want = phaseLists(d);
+  const byNodes = want === 'nodes';
   const other = byNodes ? 'edges' : 'nodes';
   const owner = new Map<string, number>();
+  const holding = (m: string) => d.phases!.filter((p) => p[want]?.includes(m));
+  /** Whether a phase still lists something once `m` is out of it. */
+  const keeps = (p: DiagramPhase, m: string) => p[want]!.some((x) => x !== m);
   d.phases.forEach((p, i) => {
-    if (p[other] !== undefined)
-      out.push(error('semantics/phase-members', `/phases/${i}/${other}`, `${d.kind} phases list ${want}, not ${other}`, { kind: d.kind }, [`replace "${other}" with the "${want}" this phase spans`]));
     const members = p[want];
+    const fillable = phaseCanTake(d, i).length > 0;
+    if (p[other] !== undefined)
+      out.push(
+        error('semantics/phase-members', `/phases/${i}/${other}`, `${d.kind} phases list ${want}, not ${other}`, { kind: d.kind }, [members?.length || fillable ? `replace "${other}" with the "${want}" this phase spans` : 'remove the phase']),
+      );
     if (!members?.length) {
-      out.push(error('semantics/phase-members', `/phases/${i}`, `Phase "${p.id}" lists no ${want}`, { id: p.id }, [`list the ${want} this phase spans in "${want}"`, 'remove the phase']));
+      out.push(error('semantics/phase-members', `/phases/${i}`, `Phase "${p.id}" lists no ${want}`, { id: p.id }, [...(fillable ? [`list the ${want} this phase spans in "${want}"`] : []), 'remove the phase']));
       return;
     }
     members.forEach((m, j) => {
       const first = owner.get(m);
-      if (first !== undefined && first !== i)
-        out.push(error('semantics/phase-overlap', `/phases/${i}/${want}/${j}`, `"${m}" is already in phase "${d.phases![first]!.id}"`, { id: m, phase: d.phases![first]!.id }, [`remove "${m}" from one of the two phases`]));
-      else owner.set(m, i);
+      if (first === undefined || first === i) return void owner.set(m, i);
+      const holders = holding(m);
+      const other = holders.length === 2 ? holders.find((x) => x !== p && keeps(x, m)) : undefined;
+      const from = keeps(p, m) ? (other ? 'one of the two phases' : `phase "${p.id}"`) : other && other.id !== p.id && `phase "${other.id}"`;
+      const fix = from ? `remove "${m}" from ${from}` : 'remove the phase';
+      out.push(error('semantics/phase-overlap', `/phases/${i}/${want}/${j}`, `"${m}" is already in phase "${d.phases![first]!.id}"`, { id: m, phase: d.phases![first]!.id }, [fix]));
     });
   });
 
   if (byNodes && !lanes) {
     // Stages are laid out as ELK partitions of the top level: a grouped node can't take part.
+    const free = new Set(phaseCanTake(d, 0));
     d.nodes.forEach((n, i) => {
       if (n.group !== undefined && owner.has(n.id))
-        out.push(error('semantics/phase-member-in-group', `/nodes/${i}/group`, `Node "${n.id}" is in a phase and a group; phases hold ungrouped nodes`, { id: n.id }, ['remove "group"', `remove "${n.id}" from its phase`]));
-      else if (!owner.has(n.id) && n.group === undefined)
+        out.push(error('semantics/phase-member-in-group', `/nodes/${i}/group`, `Node "${n.id}" is in a phase and a group; phases hold ungrouped nodes`, { id: n.id }, ['remove "group"', ...(holding(n.id).every((p) => keeps(p, n.id)) ? [`remove "${n.id}" from its phase`] : [])]));
+      else if (free.has(n.id))
         out.push(warning('semantics/unphased-node', `/nodes/${i}`, `Node "${n.id}" is in no phase; it is placed in its first predecessor's`, { id: n.id }, ['add it to a phase\'s "nodes"']));
     });
     // The layout can't hold a group to a stage, so its frame lands wherever its cards do: across the bands.
@@ -247,16 +268,16 @@ function phaseDiagnostics(d: DiagramDraft): Diagnostic[] {
   if (byNodes) {
     // A later phase flowing back into an earlier one (directly or through unphased steps) is laid out as a back
     // edge; say so, it's usually a mistake.
-    const back = phaseViolations(d);
+    const back = phaseViolations({ ...d, edges: numbered(d.edges) });
+    const reorderable = back.size > 0 && phasesCanFollowEdges(d);
     d.edges.forEach((e, i) => {
-      const phase = back.get(e.id);
+      const phase = back.get(String(i));
       if (phase === undefined) return;
       const into = d.phases![phase]!.id;
       out.push(
         warning('semantics/phase-order', `/edges/${i}`, `Edge "${e.id}" leads back into phase "${into}" from a later phase`, { id: e.id, phase: into }, [
           'mark it "kind": "return" if it loops back on purpose',
-          'reorder the phases',
-          ...(owner.has(e.from) ? [] : [`put "${e.from}" in a phase`]),
+          ...(reorderable ? ['reorder the phases'] : []),
         ]),
       );
     });

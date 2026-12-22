@@ -74,7 +74,7 @@ function expectFixesToWork(value: unknown, family: string) {
 }
 
 describe('taking a suggested fix as written clears its finding and brings no new error', () => {
-  it.each(['schema/', 'card-fit/', 'semantics/hidden-stats-note', 'semantics/duplicate-row-label', 'semantics/tag-for-kind', 'semantics/card-section-for-kind', 'refs/unknown-group', 'refs/group-cycle', 'refs/unknown-lane', 'semantics/missing-lane', 'semantics/lane-for-kind', 'semantics/lanes-for-kind', 'semantics/groups-for-kind', 'semantics/group-', 'semantics/empty-'])('%s', async (family) => {
+  it.each(['schema/', 'card-fit/', 'semantics/hidden-stats-note', 'semantics/duplicate-row-label', 'semantics/tag-for-kind', 'semantics/card-section-for-kind', 'refs/unknown-group', 'refs/group-cycle', 'refs/unknown-lane', 'semantics/missing-lane', 'semantics/lane-for-kind', 'semantics/lanes-for-kind', 'semantics/groups-for-kind', 'semantics/group-', 'semantics/empty-', 'refs/unknown-phase', 'semantics/phase-', 'semantics/unphased-node'])('%s', async (family) => {
     await fc.assert(
       fc.property(family === 'schema/' ? nearlyValid : input, (value) => expectFixesToWork(value, family)),
       { numRuns: 400 },

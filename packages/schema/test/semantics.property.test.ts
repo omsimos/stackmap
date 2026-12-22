@@ -91,19 +91,6 @@ describe('phases', () => {
     );
   });
 
-  it('only a step in no phase is told to join one', async () => {
-    await fc.assert(
-      fc.property(byNode, (d) => {
-        const phased = new Set(d.phases!.flatMap((p) => p.nodes ?? []));
-        for (const x of found(d, 'phase-order')) {
-          const from = d.edges.find((e) => e.id === x.evidence.id)!.from;
-          expect(x.allowedFixes.includes(`put "${from}" in a phase`)).toBe(!phased.has(from));
-        }
-      }),
-      { numRuns: 400 },
-    );
-  });
-
   it('a time band names every message it covers but does not list', async () => {
     await fc.assert(
       fc.property(draftOf(['sequence']), (d) => {

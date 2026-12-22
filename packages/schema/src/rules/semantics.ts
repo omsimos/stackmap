@@ -26,7 +26,7 @@ function duplicates(items: { id: string }[] | undefined, collection: string): Di
 }
 
 /** Sets of nodes that all reach each other, each in `nodes` order, a set before those that lead into it (Kosaraju). */
-function cycles(nodes: string[], edges: [string, string][]): string[][] {
+export function cycles(nodes: string[], edges: [string, string][]): string[][] {
   const linked = (pairs: [string, string][]) => {
     const to = new Map(nodes.map((n) => [n, [] as string[]]));
     for (const [a, b] of pairs) if (to.has(b)) to.get(a)?.push(b);
