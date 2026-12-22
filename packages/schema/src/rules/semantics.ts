@@ -1,6 +1,7 @@
 import { LARGE_DIAGRAM, usesCompactCards, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { unusedId } from '../util';
+import { showsAll, takesRow } from './card-fit';
 
 function duplicates(items: { id: string }[] | undefined, collection: string): Diagnostic[] {
   const first = new Map<string, number>();
@@ -47,6 +48,7 @@ function cycles(nodes: string[], edges: [string, string][]): string[][] {
 export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out = (['nodes', 'edges', 'groups', 'views', 'lanes', 'phases'] as const).flatMap((collection) => duplicates(d[collection], collection));
 
+  const compact = usesCompactCards(d);
   // Two rows under one label read as a typo, or as one fact split in two; the reader can't tell which.
   d.nodes.forEach((n, i) => {
     const first = new Map<string, number>();
@@ -54,13 +56,15 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
       const key = r.label.trim().toLowerCase();
       const at = first.get(key);
       if (at === undefined) return void first.set(key, j);
+      const kept = n.card.rows![at]!;
+      const merged = { ...kept, value: [...new Set([kept.value, r.value])].join(', ') };
       out.push({
         code: 'semantics/duplicate-row-label',
         severity: 'warning',
         subject: `/nodes/${i}/card/rows/${j}/label`,
         message: `Two rows on "${n.id}" are both labelled "${r.label.trim()}"`,
         evidence: { id: n.id, label: r.label, first: `/nodes/${i}/card/rows/${at}/label` },
-        allowedFixes: ['merge the two rows into one (both values in one value)', 'give the second row its own label'],
+        allowedFixes: [...(compact || showsAll({ title: '', rows: [merged] }, 'full') ? ['merge the two rows into one (both values in one value)'] : []), 'give the second row its own label'],
       });
     });
   });
@@ -73,10 +77,12 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
         subject: `/nodes/${i}/card/statsNote`,
         message: `The stats note on "${n.id}" is never shown: the card has no stats`,
         evidence: { id: n.id },
-        allowedFixes: ['add "stats"', 'remove "statsNote"', 'move the note into a card row'],
+        allowedFixes: compact
+          ? ['remove "statsNote"', 'move the detail into an evidence note']
+          : [...(showsAll({ title: '', stats: [{ value: '1', label: 'x' }], statsNote: n.card.statsNote }, 'full') ? ['add "stats"'] : []), 'remove "statsNote"', ...(takesRow(n.card, n.card.statsNote) ? ['move the note into a card row'] : [])],
       });
     // The card reserves the footer band whether or not anything is in it.
-    if (n.card.footer && !n.card.footer.left && !n.card.footer.right && !usesCompactCards(d))
+    if (n.card.footer && !n.card.footer.left && !n.card.footer.right && !compact)
       out.push({
         code: 'semantics/empty-footer',
         severity: 'warning',
@@ -116,16 +122,18 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
 
   // A sequence message to oneself is a self-call, drawn as a loop on the lifeline.
   d.edges.forEach((e, i) => {
-    if (e.from === e.to && d.kind !== 'sequence')
-      out.push({
-        code: 'semantics/self-loop',
-        severity: 'warning',
-        subject: `/edges/${i}`,
-        message: `Edge "${e.id}" connects "${e.from}" to itself`,
-        evidence: { id: e.id, node: e.from },
-        // Compact cards have no rows: that fix would trade this warning for an error.
-        allowedFixes: ['remove the edge', `describe the loop in ${usesCompactCards(d) ? 'an evidence note' : 'a card row'} instead`],
-      });
+    if (e.from !== e.to || d.kind === 'sequence') return;
+    const looped = d.nodes.find((n) => n.id === e.from);
+    const row = !compact && looped && takesRow(looped.card, '');
+    out.push({
+      code: 'semantics/self-loop',
+      severity: 'warning',
+      subject: `/edges/${i}`,
+      message: `Edge "${e.id}" connects "${e.from}" to itself`,
+      evidence: { id: e.id, node: e.from },
+      // Compact cards have no rows, full ones six: past that the fix would trade this warning for an error.
+      allowedFixes: ['remove the edge', `describe the loop in ${row ? 'a card row' : 'an evidence note'} instead`],
+    });
   });
 
   // Two edges a → b of one style share their ports and draw as one line; of different styles they run side by side:

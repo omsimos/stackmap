@@ -9,10 +9,12 @@ import {
   usesCompactCards,
   type DiagramDraft,
   type DiagramKind,
+  type DiagramNode,
   type NodeType,
 } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
+import { showsAll, takesRow } from './card-fit';
 
 const error = (code: string, subject: string, message: string, evidence: Record<string, unknown>, allowedFixes: string[]): Diagnostic => ({
   code,
@@ -39,6 +41,10 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   const compact = usesCompactCards(d);
   const types = nodeTypes(d.kind);
   const laneIds = (d.lanes ?? []).map((l) => l.id);
+  const hasSection = (n: DiagramNode) => COMPACT_ONLY_SECTIONS.some((section) => n.card[section] !== undefined);
+  // The other density has to take every card as it is, or the fix would only trade one error for others.
+  const canBeFull = d.density === 'compact' && !isCompactKind(d.kind) && d.nodes.every((n) => n.card.tag === undefined && showsAll(n.card, 'full'));
+  const canBeCompact = !compact && d.nodes.every((n) => !hasSection(n) && showsAll(n.card, 'compact'));
 
   d.nodes.forEach((n, i) => {
     if (!types.includes(n.type)) {
@@ -61,12 +67,16 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
             error('semantics/card-section-for-kind', `/nodes/${i}/card/${section}`, `${isCompactKind(d.kind) ? d.kind : 'Compact'} cards show no ${section}`, { section, kind: d.kind }, [
               `remove "${section}"`,
               'move the detail into an evidence note',
-              ...(isCompactKind(d.kind) ? [] : ['remove "density" to use full cards']),
+              ...(canBeFull ? ['remove "density" to use full cards'] : []),
             ]),
           );
       }
     } else if (n.card.tag !== undefined) {
-      out.push(error('semantics/tag-for-kind', `/nodes/${i}/card/tag`, 'Only compact cards show a tag', { kind: d.kind }, ['move it into a card row', 'remove "tag"', 'set "density": "compact"']));
+      out.push(error('semantics/tag-for-kind', `/nodes/${i}/card/tag`, 'Only compact cards show a tag', { kind: d.kind }, [
+        ...(takesRow(n.card, n.card.tag) ? ['move it into a card row'] : []),
+        'remove "tag"',
+        ...(canBeCompact ? ['set "density": "compact"'] : []),
+      ]));
     }
   });
 

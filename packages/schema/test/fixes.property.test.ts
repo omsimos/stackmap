@@ -74,7 +74,7 @@ function expectFixesToWork(value: unknown, family: string) {
 }
 
 describe('taking a suggested fix as written clears its finding and brings no new error', () => {
-  it.each(['schema/'])('%s', async (family) => {
+  it.each(['schema/', 'card-fit/', 'semantics/hidden-stats-note', 'semantics/duplicate-row-label', 'semantics/empty-footer', 'semantics/tag-for-kind', 'semantics/card-section-for-kind'])('%s', async (family) => {
     await fc.assert(
       fc.property(family === 'schema/' ? nearlyValid : input, (value) => expectFixesToWork(value, family)),
       { numRuns: 400 },
