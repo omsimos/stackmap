@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildHtml } from '../../../packages/cli/src/commands';
+import { readText } from '../../../packages/cli/src/io';
 import { mistypeOrders, validateLines } from './cli-samples';
 import { DEMO, VIEWER_TEMPLATE } from './paths';
 
@@ -20,7 +21,7 @@ export function readTemplate(template: URL = VIEWER_TEMPLATE): string {
 
 /** The Agent scene's "delivered" line, from the CLI's own validate → layout → embed path. */
 export async function deliverReceipt(template: string): Promise<Receipt> {
-  const { html, diagnostics } = await buildHtml(fileURLToPath(DEMO), template);
+  const { html, diagnostics } = await buildHtml(readText(fileURLToPath(DEMO)), template);
   if (html === undefined) throw new Error(`demo diagram failed to deliver: ${JSON.stringify(diagnostics)}`);
   return {
     file: '.stackmap/commerce-api/diagram.html',
