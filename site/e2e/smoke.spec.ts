@@ -450,3 +450,42 @@ test('pointing at a card or a group’s frame in a linked figure lights its JSON
   await at(frame, 3, 3);
   await expect(fig.locator('.cl.hl').first()).toHaveAttribute('data-o', `group:${await frame.getAttribute('data-frame-id')}`);
 });
+
+test('a flow the visitor stopped while it was out of sight stays stopped on the way back', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const play = page.getByRole('group', { name: 'Try the viewer' }).getByRole('button', { name: /Play/ });
+  const playing = (on: boolean) => expect(play).toHaveAttribute('aria-pressed', String(on));
+  await playing(true);
+  await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+  await playing(false);
+  // Pressed as a keyboard does, without scrolling the button into view.
+  for (const on of [true, false]) {
+    await play.evaluate((b: HTMLElement) => b.click());
+    await playing(on);
+  }
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(800);
+  await playing(false);
+  await page.close();
+});
+
+test('the docs search selects its first result when the index arrives after an arrow key', async ({ page }) => {
+  let arrive = () => {};
+  const slow = new Promise<void>((r) => (arrive = r));
+  await page.route('**/search.json', async (r) => {
+    await slow;
+    await r.continue();
+  });
+  await page.goto('/docs');
+  const box = page.getByRole('combobox', { name: 'Search the docs' });
+  await expect(async () => {
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(box).toBeFocused({ timeout: 500 });
+  }).toPass();
+  await page.keyboard.press('ArrowDown');
+  arrive();
+  const first = page.getByRole('option').first();
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await expect(box).toHaveAttribute('aria-activedescendant', (await first.getAttribute('id'))!);
+});
