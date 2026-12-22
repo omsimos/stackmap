@@ -102,7 +102,7 @@ export default function CliPage() {
       <Synopsis name="view" />
       <P>
         Opens the diagram in the terminal, with Node 24 or later. <Kbd>Tab</Kbd> moves through the cards, <Kbd>/</Kbd> searches them, <Kbd>T</Kbd> traces from the
-        selected one, <Kbd>1</Kbd> to <Kbd>9</Kbd> open the views and <Kbd>0</Kbd> leaves them. The arrow keys and the mouse pan, a click selects, and <Kbd>Q</Kbd> quits.
+        selected one, a view’s number opens it and <Kbd>0</Kbd> leaves it. The arrow keys and the mouse pan, a click selects, and <Kbd>Q</Kbd> quits.
       </P>
       <P>
         With <C>--watch</C> it reloads whenever the file changes; when a save is invalid it keeps the last good version on screen and says why in the footer. With{' '}
