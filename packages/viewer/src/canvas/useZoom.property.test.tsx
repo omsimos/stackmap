@@ -222,7 +222,7 @@ describe('camera moves', () => {
     );
   });
 
-  it('whatever is pressed, whenever, and however the stage resizes or hides at rest, the camera stays finite and in range, and comes to rest', async () => {
+  it('whatever is pressed, whenever, and however the stage resizes or hides, the camera stays finite and in range, and comes to rest', async () => {
     const press = fc.oneof(
       heading.map((h) => (m: Mounted) => m.do(h.run)),
       zoomPress.map((z) => (m: Mounted) => m.do(z.run)),
@@ -232,12 +232,9 @@ describe('camera moves', () => {
         m.do((c) => c.centerOn(p, { instant: true }));
       }),
       stageSize.map((s) => (m: Mounted) => m.resize(s)),
-      stageSize.map((s) => (m: Mounted) => {
-        wait(SETTLE);
+      fc.oneof(heading, zoomPress).map((last) => (m: Mounted) => {
+        m.do(last.run);
         m.resize({ width: 0, height: 0 });
-        m.do((c) => c.panBy(10, 10));
-        wait(SETTLE);
-        m.resize(s);
       }),
     );
     await fc.assert(

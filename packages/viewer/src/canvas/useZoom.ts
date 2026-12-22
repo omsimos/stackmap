@@ -68,6 +68,8 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
     const sel = select(el);
     const z = zoom<HTMLDivElement, unknown>()
       .scaleExtent([MIN_ZOOM, MAX_ZOOM])
+      // d3 divides by this size on the way, and a stage can hide mid-glide: a zero would make the camera NaN.
+      .extent((): [[number, number], [number, number]] => [[0, 0], [Math.max(1, el.clientWidth), Math.max(1, el.clientHeight)]])
       .filter(zoomFilter(wheel))
       // While the camera moves the scene rides its own compositor layer, so a big diagram isn't repainted every
       // frame; dropping it afterwards re-rasters the text sharp at the new zoom.
