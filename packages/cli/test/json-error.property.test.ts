@@ -81,6 +81,20 @@ describe('locateJsonError', () => {
     );
   });
 
+  it('says what is wrong at any depth of nesting', async () => {
+    const inside = fc.array(fc.constantFrom('[', '{"k":'), { minLength: 1, maxLength: 4 });
+    await fc.assert(
+      fc.property(inside, fc.integer({ min: 1, max: 100_000 }), (unit, times) => {
+        const text = unit.join('').repeat(times);
+        expect(locateJsonError(text)).toEqual({ line: 1, column: text.length + 1, expected: 'a value' });
+        const closed = [...text.replaceAll('"k":', '')].reverse().map((c) => (c === '[' ? ']' : '}')).join('');
+        expect(offsetOf(`${text}1${closed}`).clean).toBe(true);
+        expect(locateJsonError(`${text}1${closed}]`)).toMatchObject({ column: text.length + closed.length + 2, expected: 'end of input' });
+      }),
+      { numRuns: 10, examples: [[['['], 100_000]] },
+    );
+  });
+
   it('counts lines from the top of the file and columns from the start of the line', async () => {
     await fc.assert(
       fc.property(damaged, fc.nat(5), fc.nat(5), (text, lines, spaces) => {
