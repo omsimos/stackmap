@@ -57,7 +57,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
   }, [open]);
 
   const results = open ? search(index, q) : [];
-  const active = Math.min(at, Math.max(0, results.length - 1));
+  const active = Math.max(0, Math.min(at, results.length - 1));
 
   useEffect(() => {
     list.current?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: 'nearest' });

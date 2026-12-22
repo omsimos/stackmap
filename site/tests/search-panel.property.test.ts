@@ -187,4 +187,10 @@ describe('the docs search', () => {
       if (to.opened === before.opened) expect(to.focus).toBe(before.focus);
       else if (from.focus === 'field') expect(to.focus).toBe('page');
     }));
+
+  it('has one result selected whenever it lists any, and names it to screen readers', () =>
+    always(({ to }) => {
+      expect(to.selected).toEqual(to.options ? [to.active] : []);
+      if (!to.options) expect(to.active).toBeUndefined();
+    }));
 });
