@@ -93,12 +93,18 @@ describe('browserCommands', () => {
     );
   });
 
-  it('gives each opener the path once, as it is', async () => {
+  it('gives each opener the path once, and never as what it could read for an option', async () => {
+    const relative = fc.tuple(fc.constantFrom('', '-', '--'), path).map(([dashes, p]) => `${dashes}${p.slice('/d/'.length)}`);
     await fc.assert(
-      fc.property(path, fc.constantFrom(['darwin', false], ['linux', false], ['linux', true]), (file, [platform, wsl]) => {
+      fc.property(fc.oneof(path, relative), fc.constantFrom(['darwin', false], ['linux', false], ['linux', true]), (file, [platform, wsl]) => {
         const commands = browserCommands(file, platform as NodeJS.Platform, wsl as boolean) as Opener[];
-        for (const { args, startFile, windowsFile } of commands) expect([...args, startFile, windowsFile].filter((a) => a === file)).toHaveLength(1);
+        for (const { args, startFile, windowsFile } of commands) {
+          const given = [...args, startFile, windowsFile].filter((a) => a !== undefined && resolve(a) === resolve(file));
+          expect(given).toHaveLength(1);
+          if (args.includes(given[0]!)) expect(given[0]).not.toMatch(/^-/);
+        }
       }),
+      { numRuns: 300 },
     );
   });
 
