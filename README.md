@@ -99,7 +99,7 @@ The skill runs the CLI for you, and it works on its own too (Node 22.12 or later
 npx @omsimos/stackmap validate diagram.json [--json]                # diagnostics with fixes; exit 1 on errors
 npx @omsimos/stackmap deliver  diagram.json [-o out.html] [--open]  # validate → layout → one offline HTML file
 npx @omsimos/stackmap serve    diagram.json [--port 4400]           # live viewer that reloads on every save
-npx @omsimos/stackmap view     diagram.json [--watch] [--print]     # explore it in the terminal (Node 24+)
+npx @omsimos/stackmap view     diagram.json [--watch] [--print] [--theme auto|dark|light]  # explore it in the terminal (Node 24+)
 ```
 
 - **validate** lists every problem with a code, its evidence and the allowed fixes, including card text that won't fit. It exits `1` when the diagram has errors and `2` on usage, IO or internal errors.
