@@ -172,9 +172,10 @@ export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
   const bars = activations(edges);
   const barRect = (b: Bar): Rect => {
     const x = xOf(b.participant) - ACTIVATION.width / 2 + b.depth * ACTIVATION.nest;
-    // A self-call's bar starts where its loop comes back; a lifeline bar brackets its first and last rows.
-    const y0 = b.self ? rowY[b.from]! + LOOP.height - 6 : rowY[b.from]! - 6;
-    const y1 = Math.max(b.self ? y0 : rowY[b.to]! + 6, y0 + (b.self ? 18 : MIN_BAR));
+    // A self-call's bar starts where its loop comes back; a lifeline bar brackets its first and last rows, and with
+    // them the bar of a self-call it ends on.
+    const y0 = rowY[b.from]! + (b.self ? LOOP.height - 6 : -6);
+    const y1 = Math.max(rowY[b.to]! + (edges[b.to]!.from === edges[b.to]!.to ? LOOP.height + 12 : 6), b.self ? y0 : y0 + MIN_BAR);
     return { x: round(x), y: round(y0), width: ACTIVATION.width, height: round(y1 - y0) };
   };
   // A message leaves and arrives at the face of the bars open on its row: nested bars step right, so the right

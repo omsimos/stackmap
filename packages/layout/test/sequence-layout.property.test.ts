@@ -64,6 +64,17 @@ describe('messages', () => {
     }));
 });
 
+it('a self-call’s bar lies along the bar it steps out from, never past its end', () =>
+  holds(anyDiagram, (l) => {
+    const bars = l.sequence!.activations;
+    for (const e of l.draft.edges.filter(isSelf)) {
+      const loopEnd = l.edges[e.id]!.at(-1)!;
+      const own = bars.find((b) => b.participant === e.from && right(b.rect) === loopEnd.x && b.rect.y > l.edges[e.id]![0]!.y && b.rect.y <= loopEnd.y)!;
+      const under = bars.filter((b) => b.participant === e.from && b.depth === own.depth - 1 && b.rect.y <= own.rect.y && bottom(b.rect) >= bottom(own.rect));
+      expect(under, e.id).toHaveLength(own.depth ? 1 : 0);
+    }
+  }));
+
 describe('labels', () => {
   it('sit above their own arrow, clear of the one before it and of each other', () =>
     holds(anyDiagram, (l) => {
