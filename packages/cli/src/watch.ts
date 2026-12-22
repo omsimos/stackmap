@@ -4,6 +4,7 @@ import { basename, dirname } from 'node:path';
 import { CliError, reason } from './io';
 
 const DEBOUNCE_MS = 100;
+const POLL_MS = 500;
 
 export interface FileWatch {
   /** settles when the first rebuild has finished */
@@ -49,18 +50,25 @@ export function watchFile(path: string, rebuild: () => Promise<void>, onError: (
   // Editors save by writing a temp file and renaming it over the original, so watch the directory.
   // Watching starts before the first build, so a save during that layout is not lost.
   let timer: NodeJS.Timeout | undefined;
+  const changed = () => {
+    clearTimeout(timer);
+    timer = setTimeout(schedule, DEBOUNCE_MS);
+  };
   let watcher: ReturnType<typeof watch>;
   try {
     watcher = watch(dirname(path), (_event, name) => {
-      if (name !== null && name !== basename(path)) return;
-      clearTimeout(timer);
-      timer = setTimeout(schedule, DEBOUNCE_MS);
+      if (name === null || name === basename(path)) changed();
     });
   } catch (e) {
     throw new CliError(`cannot watch ${dirname(path)}: ${reason(e)}`);
   }
-  // e.g. the directory was deleted (EPERM on Windows): report it instead of crashing.
-  watcher.on('error', (e) => onError(new Error(`stopped watching: ${e.message}`)));
+  // e.g. the directory was deleted (EPERM on Windows): polling goes on.
+  watcher.on('error', () => {});
+  // The directory's watcher misses a save through a link, in a directory that took its place, or, where the disk ignores
+  // case, to a name in another case than `path`.
+  const poll = setInterval(() => {
+    if (fingerprint() !== source) changed();
+  }, POLL_MS);
 
   running = run().catch((e: unknown) => onError(new Error(`rebuild failed: ${(e as Error).message}`)));
   return {
@@ -68,6 +76,7 @@ export function watchFile(path: string, rebuild: () => Promise<void>, onError: (
     close: () => {
       clearTimeout(timer);
       watcher.close();
+      clearInterval(poll);
       return running;
     },
   };

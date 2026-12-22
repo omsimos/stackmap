@@ -23,11 +23,12 @@ const build = () => {
   builds++;
 };
 
-export const save = (content: Content) => {
+/** `heard`: the watched folder tells of it, which it doesn't for a save through a link or in a folder made again */
+export const save = (content: Content, heard: boolean) => {
   if (saves === MAX_SAVES || (content === 'gone' && disk === 'gone')) return;
   saves++;
   disk = content;
-  event = phase !== 'off' && !closed;
+  event ||= heard && phase !== 'off' && !closed;
 };
 /** @fair */
 export const start = () => {
@@ -38,6 +39,10 @@ export const notify = () => {
   if (!event) return;
   event = false;
   debounce = true;
+};
+/** @fair */
+export const poll = () => {
+  if (phase !== 'off' && !closed && disk !== source) debounce = true;
 };
 /** @fair `schedule` */
 export const debounced = () => {
@@ -64,9 +69,9 @@ export const close = () => {
   debounce = false;
 };
 
-export const state = () => ({ disk, shown, building: phase === 'building', queued, builds, closed });
+export const state = () => ({ disk, saves, shown, building: phase === 'building', queued, builds, closed });
 
-const settled = () => phase === 'idle' && !event && !debounce && !queued;
+const settled = () => phase === 'idle' && !event && disk === source && !debounce && !queued;
 export const settlesOnTheLastSave = () => !settled() || closed || shown === disk;
 export const buildsAtMostOncePerSave = () => builds <= saves + 1;
 
