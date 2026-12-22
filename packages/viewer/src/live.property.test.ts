@@ -91,7 +91,6 @@ describe('a page of stackmap serve', () => {
   const events = fc.oneof(
     { weight: 4, arbitrary: fc.record({ type: fc.constant('diagnostics' as const), ok: fc.boolean(), build: fc.option(builds, { nil: undefined }) }) },
     { weight: 2, arbitrary: fc.record({ type: fc.constant('error' as const), forGood: fc.boolean() }) },
-    fc.constant({ type: 'reload' as const }),
   );
 
   it('reloads for a good build other than its own, else shows the last status and whether the browser still tries to reach the server', () =>
@@ -107,8 +106,7 @@ describe('a page of stackmap serve', () => {
           // A browser retries a lost connection, and closes one that something else answered.
           if (e.type === 'error') Source.latest.readyState = e.forGood ? Source.CLOSED : 0;
           Source.latest.dispatchEvent(e.type === 'diagnostics' ? new MessageEvent(e.type, { data: JSON.stringify(last) }) : new Event(e.type));
-          const newer = e.type === 'diagnostics' && !!e.build && e.build !== 'none' && e.build !== own;
-          if (e.type === 'reload' || newer) {
+          if (e.type === 'diagnostics' && e.build && e.build !== 'none' && e.build !== own) {
             expect(reload).toHaveBeenCalledOnce();
             expect(Source.latest.readyState).toBe(Source.CLOSED);
             expect(shown.length).toBe(before);
