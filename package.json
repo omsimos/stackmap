@@ -13,6 +13,7 @@
   "scripts": {
     "test": "bun run --filter './packages/*' test",
     "typecheck": "bun run --filter './packages/*' typecheck",
+    "verify": "node scripts/verify.mjs",
     "build": "bun run --filter @stackmap/viewer build && bun run --filter @omsimos/stackmap build"
   },
   "devDependencies": {

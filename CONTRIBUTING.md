@@ -51,6 +51,8 @@ cd packages/cli && bunx playwright test      # delivered-file and live-serve e2e
   `bun run --filter @stackmap/viewer visual:update` (Playwright's Linux image, in Docker), or run the CI workflow
   by hand with *update-visual* ticked and download the `visual-baselines` artifact. Commit the new images in a
   `test(viewer): update visual baselines for …` commit.
+- **Models and proofs:** `bun run verify` checks the TLA-ts models and proofs in each package's `verify/` folder. CI
+  doesn't run it, so run it when you change code that a model imports.
 - **Font metrics:** after a font change, `bun run --filter @stackmap/viewer metrics:gen`.
 - **Schema changes:** edit `packages/schema/src`, then run `bun run --filter @stackmap/schema schema:emit`. It
   regenerates `stackmap.schema.json`, the copy under `skill/references/` and `skill/references/schema.md`, and
