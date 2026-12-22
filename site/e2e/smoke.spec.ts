@@ -34,6 +34,17 @@ for (const route of ROUTES) {
     await page.close();
   });
 
+  test(`${route} underlines every link inside a sentence`, async ({ page }) => {
+    await page.goto(route);
+    const plain = await page.locator(':is(p, li, dd, td, span) > a[href]').evaluateAll((links) =>
+      links
+        .filter((a) => [...a.parentElement!.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && /[a-z]/i.test(n.textContent!)))
+        .filter((a) => getComputedStyle(a).textDecorationLine !== 'underline')
+        .map((a) => a.parentElement!.textContent),
+    );
+    expect(plain).toEqual([]);
+  });
+
   test(`${route} never skips a heading level`, async ({ page }) => {
     await page.goto(route);
     // Headings the reader can reach: the other composition's copy is display:none on the landing.
