@@ -11,7 +11,7 @@ import { PANEL_CLASS, PANEL_STYLE } from './ui';
 const MAX_RESULTS = 8;
 
 /** `origin`: the trigger's centre, so the panel grows out of it; omitted, the panel just appears (keyboard `/`). */
-export function SearchPanel({ onClose, origin }: { onClose: () => void; origin?: string }) {
+export function SearchPanel({ origin }: { origin?: string }) {
   const { draft, state, dispatch } = useExplore();
   const root = useViewerRoot();
   const input = useRef<HTMLInputElement>(null);
@@ -46,7 +46,6 @@ export function SearchPanel({ onClose, origin }: { onClose: () => void; origin?:
           if (e.key === 'ArrowDown') setActive((i) => Math.min(i + 1, results.length - 1));
           else if (e.key === 'ArrowUp') setActive((i) => Math.max(i - 1, 0));
           else if (e.key === 'Enter' && results[active]) choose(results[active].id);
-          else if (e.key === 'Escape') onClose();
           else return;
           e.preventDefault();
           e.stopPropagation();

@@ -54,14 +54,6 @@ export function Toolbar({
   const [searchByKey, setSearchByKey] = useState(false);
   const [lensByKey, setLensByKey] = useState(false);
   const originOf = (b: HTMLButtonElement | null) => (b ? `${b.offsetLeft + b.offsetWidth / 2}px 0` : '0 0');
-  const closeSearch = () => {
-    dispatch({ type: 'search', query: null });
-    searchButton.current?.focus();
-  };
-  const closeLens = () => {
-    setLensOpen(false);
-    lensButton.current?.focus();
-  };
   const next = theme === 'dark' ? 'light' : 'dark';
   const searchOpen = state.query !== null;
   // One popover at a time. Search lives in the explorer, where a page beside the viewer can open it too, so it wins;
@@ -81,7 +73,7 @@ export function Toolbar({
   useEffect(() => closePopovers, [closePopovers]);
   const picking = state.mode.kind === 'pickStart' || state.mode.kind === 'pickEnd' ? state.mode : null;
 
-  // Escape from the page body clears the selection (cards, the stage and the popovers handle their own and stop it);
+  // Escape from the page body clears the selection (cards, the stage and an open popover handle their own and stop it);
   // while a route is picked or shown it ends the route from any control too.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -111,21 +103,31 @@ export function Toolbar({
     const onDown = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) closePopovers();
     };
+    // Escape closes the popover alone, wherever focus is: captured before the cards and the stage, which clear on it.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !inScope(e) || inMenu(e.target)) return;
+      const inToolbar = !!root.current?.contains(e.target as Node);
+      if (typing(e.target) && !inToolbar) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closePopovers();
+      if (inToolbar) (searchOpen ? searchButton : lensButton).current?.focus();
+    };
     addEventListener('pointerdown', onDown);
-    return () => removeEventListener('pointerdown', onDown);
-  }, [searchOpen, lensShown, closePopovers]);
+    addEventListener('keydown', onKey, { capture: true });
+    return () => {
+      removeEventListener('pointerdown', onDown);
+      removeEventListener('keydown', onKey, { capture: true });
+    };
+  }, [searchOpen, lensShown, closePopovers, inScope]);
 
   return (
     <div
       ref={root}
-      className={`${PANEL_CLASS} relative flex shrink-0 items-center gap-0.5 p-1.5 @max-md:shrink @max-md:flex-wrap`}
+      // A click on a popover's padding leaves focus in here, where an embedded viewer still hears its keys.
+      tabIndex={-1}
+      className={`${PANEL_CLASS} relative flex shrink-0 items-center gap-0.5 p-1.5 outline-none @max-md:shrink @max-md:flex-wrap`}
       style={PANEL_STYLE}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || !lensShown) return;
-        e.preventDefault();
-        e.stopPropagation();
-        closeLens();
-      }}
     >
       {hidden ? (
         <IconButton ref={searchButton} label="Show the toolbar (H)" onClick={onHide}>
@@ -212,7 +214,7 @@ export function Toolbar({
           </>
         )}
       </p>
-      {searchOpen && <SearchPanel onClose={closeSearch} origin={searchByKey ? undefined : originOf(searchButton.current)} />}
+      {searchOpen && <SearchPanel origin={searchByKey ? undefined : originOf(searchButton.current)} />}
       {lensShown && <LensPanel origin={lensByKey ? undefined : originOf(lensButton.current)} />}
     </div>
   );

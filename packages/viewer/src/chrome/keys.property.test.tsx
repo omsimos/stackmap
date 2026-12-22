@@ -1,7 +1,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import * as fc from 'fast-check';
+import { useRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DiagramCanvas } from '../canvas/DiagramCanvas';
+import { ExploreProvider } from '../explore/ExploreContext';
+import { ViewerScope } from '../explore/scope';
 import { commerceApiLayout } from '../samples/commerce-api.layout';
+import { Inspector } from './Inspector';
+import { Toolbar } from './Toolbar';
 import { ViewerShell } from './ViewerShell';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -12,17 +18,41 @@ beforeEach(() => {
   innerWidth = 1440;
 });
 
-function open() {
-  cleanup();
-  history.replaceState(null, '', location.pathname);
-  render(<ViewerShell diagram={commerceApiLayout} theme="light" onToggleTheme={() => {}} />);
+/** The viewer framed in someone else's page, as on the website: its keys act only while focus is inside it. */
+function Embedded() {
+  const root = useRef<HTMLDivElement>(null);
+  return (
+    <ExploreProvider draft={commerceApiLayout.draft} syncHash={false}>
+      <ViewerScope value={root}>
+        <div ref={root}>
+          <DiagramCanvas diagram={commerceApiLayout}>
+            <Toolbar theme="light" onToggleTheme={() => {}} exports={false} />
+          </DiagramCanvas>
+          <Inspector placement="static" />
+        </div>
+      </ViewerScope>
+    </ExploreProvider>
+  );
 }
 
+function open(embedded = false) {
+  cleanup();
+  history.replaceState(null, '', location.pathname);
+  render(embedded ? <Embedded /> : <ViewerShell diagram={commerceApiLayout} theme="light" onToggleTheme={() => {}} />);
+}
+
+const FOCUSABLE = 'button:not(:disabled), a[href], input, [tabindex]';
+/** What a click does to focus: it goes to the nearest thing around that takes it, else to the page. */
+const focusFrom = (el: Element) =>
+  act(() => {
+    const taker = el.closest<HTMLElement>(FOCUSABLE);
+    if (taker) taker.focus();
+    else (document.activeElement as HTMLElement).blur();
+  });
 /** Focuses the nth thing on screen that takes focus and isn't typed in; the page itself is one of them. */
 const focusOn = (n: number) => {
-  const places = [document.body, ...document.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input[type="checkbox"], .sm-card, .sm-stage')];
-  const place = places[n % places.length]!;
-  act(() => (place === document.body ? (document.activeElement as HTMLElement).blur() : place.focus()));
+  const places = [document.body, ...document.querySelectorAll('button:not(:disabled), a[href], input[type="checkbox"], .sm-card, .sm-stage')];
+  focusFrom(places[n % places.length]!);
 };
 const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
 const searchBox = () => screen.queryByRole('combobox', { name: 'Search nodes' });
@@ -45,6 +75,33 @@ describe('R, / and Escape', () => {
         expect(searchBox()).toHaveFocus();
       }),
       runs,
+    ));
+});
+
+describe('Escape', () => {
+  const at = fc.oneof({ weight: 3, arbitrary: fc.nat() }, { weight: 1, arbitrary: fc.constantFrom('its padding' as const, 'its field' as const) });
+
+  it('closes an open popover and nothing else, wherever focus is, and gives focus back only when it was in the toolbar', () =>
+    fc.assert(
+      fc.property(fc.constantFrom('Filter by type', 'Search nodes'), fc.nat(5), at, fc.boolean(), (name, nth, place, embedded) => {
+        open(embedded);
+        const card = document.querySelectorAll('.sm-card')[nth]!;
+        fireEvent.click(card);
+        const button = document.querySelector(`button[aria-label^="${name}"]`)!;
+        fireEvent.click(button);
+        const popover = searchBox()?.parentElement ?? screen.getByRole('group', { name: 'Show node types' });
+        if (place === 'its padding') focusFrom(popover);
+        else if (place === 'its field') focusFrom(popover.querySelector('input')!);
+        else focusOn(place);
+        fc.pre(!embedded || document.activeElement !== document.body || place === 'its padding');
+        const before = document.activeElement;
+        const inToolbar = button.parentElement!.contains(before);
+        press('Escape');
+        expect(popover).not.toBeInTheDocument();
+        expect(card).toHaveAttribute('aria-pressed', 'true');
+        expect(document.activeElement).toBe(inToolbar ? button : before);
+      }),
+      { numRuns: 80 },
     ));
 });
 
