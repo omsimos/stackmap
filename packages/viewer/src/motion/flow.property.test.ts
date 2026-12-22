@@ -130,6 +130,8 @@ describe('a flow', () => {
     fc.assert(
       fc.property(anyFlow, int(0, 30_000), int(1, 5), (flow, ms, loops) => {
         for (const p of flow.pulses) {
+          // Rounding in the loop's sum can fall either side of the instant a pulse appears or goes.
+          if (!pulseFrame(flow, p, ms - 1e-6) !== !pulseFrame(flow, p, ms + 1e-6)) continue;
           const [a, b] = [pulseFrame(flow, p, ms), pulseFrame(flow, p, ms + loops * flow.period)];
           expect(!!a).toBe(!!b);
           if (a?.head != null && b?.head != null) expect(b.head).toBeCloseTo(a.head, 3);
