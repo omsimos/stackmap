@@ -1,26 +1,23 @@
 import { LARGE_DIAGRAM, usesCompactCards, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
+import { unusedId } from '../util';
 
 function duplicates(items: { id: string }[] | undefined, collection: string): Diagnostic[] {
   const first = new Map<string, number>();
   const taken = new Set(items?.map((x) => x.id));
-  const unused = (id: string) => {
-    let n = 2;
-    while (taken.has(`${id}-${n}`)) n++;
-    taken.add(`${id}-${n}`);
-    return `${id}-${n}`;
-  };
   const out: Diagnostic[] = [];
   items?.forEach(({ id }, i) => {
     const at = first.get(id);
     if (at === undefined) return void first.set(id, i);
+    const unused = unusedId(id, taken);
+    taken.add(unused);
     out.push({
       code: 'semantics/duplicate-id',
       severity: 'error',
       subject: `/${collection}/${i}/id`,
       message: `Duplicate ${collection.slice(0, -1)} id "${id}"`,
       evidence: { id, first: `/${collection}/${at}/id` },
-      allowedFixes: [`rename to a unique id, e.g. "${unused(id)}"`, 'remove the duplicate'],
+      allowedFixes: [`rename to a unique id, e.g. "${unused}"`, 'remove the duplicate'],
     });
   });
   return out;

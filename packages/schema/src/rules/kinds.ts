@@ -8,6 +8,7 @@ import {
   STATE_TYPES,
   usesCompactCards,
   type DiagramDraft,
+  type DiagramKind,
   type NodeType,
 } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
@@ -27,6 +28,8 @@ const warning = (...finding: Parameters<typeof error>): Diagnostic => ({ ...erro
 const STATE_FOR: Partial<Record<NodeType, NodeType>> = { client: 'start', external: 'neutral', security: 'decision', queue: 'waiting' };
 const INFRA_FOR: Partial<Record<NodeType, NodeType>> = { start: 'client', active: 'service', waiting: 'queue', decision: 'security', success: 'service', failure: 'external', neutral: 'external' };
 
+export const nodeTypes = (kind: DiagramKind): readonly NodeType[] => (kind === 'lifecycle' ? STATE_TYPES : INFRA_TYPES);
+
 const COMPACT_ONLY_SECTIONS = ['rows', 'stats', 'statsNote', 'footer', 'cta'] as const;
 
 /** Rules that depend on the diagram kind: lanes, phases, compact cards and the node types each kind uses. */
@@ -34,7 +37,7 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out: Diagnostic[] = [];
   const lanes = isLaneKind(d.kind);
   const compact = usesCompactCards(d);
-  const types: readonly NodeType[] = d.kind === 'lifecycle' ? STATE_TYPES : INFRA_TYPES;
+  const types = nodeTypes(d.kind);
   const laneIds = (d.lanes ?? []).map((l) => l.id);
 
   d.nodes.forEach((n, i) => {
