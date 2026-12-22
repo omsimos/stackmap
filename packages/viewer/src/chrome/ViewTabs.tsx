@@ -48,7 +48,7 @@ export function ViewTabs({ controls, className = '' }: { controls: string; class
     <div role="tablist" aria-label="Views" className={`relative -mb-px flex min-w-0 gap-7 overflow-x-auto [scrollbar-width:none] ${className}`}>
       {tabs.map((tab, i) => (
         <button
-          key={tab.id ?? 'overview'}
+          key={tabId(tab.id)}
           id={tabId(tab.id)}
           role="tab"
           aria-controls={controls}

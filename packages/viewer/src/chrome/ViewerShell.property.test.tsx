@@ -36,6 +36,7 @@ const runs = { numRuns: 40 };
 beforeEach(() => {
   innerWidth = 1440;
 });
+afterEach(() => vi.restoreAllMocks());
 
 const withDraft = (change: Partial<DiagramDraft>): LaidOutDiagram => ({ ...commerceApiLayout, draft: { ...sample, ...change } });
 const cutTo = (nodes: number, edges: number) =>
@@ -60,13 +61,16 @@ describe('the header', () => {
     }
   });
 
-  it('moves the selected tab, the shown view and focus together, whatever the author calls a view', () =>
-    fc.assert(
+  it('moves the selected tab, the shown view and focus together, whatever the author calls a view', () => {
+    const warned = vi.spyOn(console, 'error').mockImplementation(() => {});
+    return fc.assert(
       fc.property(
         fc.uniqueArray(fc.oneof(schemaId, fc.constant('overview')), { maxLength: 4 }),
         fc.array(fc.constantFrom('ArrowRight', 'ArrowLeft', 'Home', 'End'), { maxLength: 8 }),
         (names, keys) => {
+          warned.mockClear();
           open(withDraft({ views: names.map((id) => ({ id, label: `View ${id}`, nodes: [ids[0]!] })) }));
+          expect(warned.mock.calls).toEqual([]);
           const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
           expect(new Set(tabs.map((t) => t.id)).size).toBe(names.length + 1);
           let at = 0;
@@ -82,7 +86,8 @@ describe('the header', () => {
         },
       ),
       runs,
-    ));
+    );
+  });
 });
 
 describe('full screen', () => {
