@@ -57,9 +57,8 @@ function useAutoplay(frame: RefObject<HTMLElement | null>, live: boolean) {
         startIfOwed();
       }, INTRO_MS);
     }
-    const io = new IntersectionObserver(([e]) => {
-      if (!e) return;
-      onScreen = e.isIntersecting;
+    const io = new IntersectionObserver((crossings) => {
+      onScreen = crossings.at(-1)!.isIntersecting;
       if (onScreen) return startIfOwed();
       if (!playing.current) return;
       owed.current = true;

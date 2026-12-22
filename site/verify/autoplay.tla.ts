@@ -1,5 +1,5 @@
 // The embedded viewer's flow: useAutoplay in components/viewer/EmbeddedViewer.tsx, its timer and its
-// IntersectionObserver, while the reader scrolls and presses Play. Each scroll past the edge is one observer entry.
+// IntersectionObserver, while the reader scrolls and presses Play. The observer goes by the last crossing it is told of.
 
 let playing = false;
 /** A start that only waits for the frame to be on screen. */

@@ -28,7 +28,8 @@ describe('the flow of an embedded viewer', () => {
   const INTRO_MS = 1100;
   const step = fc.oneof(
     fc.constant({ do: 'press' as const }),
-    fc.constant({ do: 'scroll' as const, crossings: 1 }),
+    // The browser may report several crossings of a fast scroll at once.
+    fc.constantFrom(1, 1, 1, 2, 3).map((crossings) => ({ do: 'scroll' as const, crossings })),
     fc.constantFrom(300, 600, 1200).map((ms) => ({ do: 'wait' as const, ms })),
   );
 
