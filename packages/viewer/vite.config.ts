@@ -39,7 +39,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
-    setupFiles: ['./src/test-setup.ts'],
+    setupFiles: ['./src/test-setup.ts', '../../scripts/fast-check-seed.ts'],
     // Property tests render hundreds of diagrams each, past the 5 s default on a 4-core CI runner.
     testTimeout: 30_000,
   },

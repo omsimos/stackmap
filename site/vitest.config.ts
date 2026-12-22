@@ -11,5 +11,5 @@ export default defineConfig({
       { find: '@', replacement: here('.') },
     ],
   },
-  test: { environment: 'node', include: ['lib/**/*.test.ts', 'content/**/*.test.ts', 'tests/**/*.test.ts'] },
+  test: { environment: 'node', include: ['lib/**/*.test.ts', 'content/**/*.test.ts', 'tests/**/*.test.ts'], setupFiles: ['../scripts/fast-check-seed.ts'] },
 });
