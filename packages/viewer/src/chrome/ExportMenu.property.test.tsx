@@ -38,14 +38,14 @@ function press(el: HTMLElement, safari: boolean) {
 
 const menuKey = fc.record({ do: fc.constant('key' as const), key: fc.constantFrom('ArrowDown' as const, 'ArrowUp' as const, 'Home' as const, 'End' as const, 'Escape' as const) });
 const choose = fc.record({ do: fc.constant('choose' as const), item: fc.nat(6) });
-const plain = fc.record({ do: fc.constantFrom('open' as const, 'openByKey' as const, 'outside' as const, 'tabAway' as const, 'finish' as const, 'fail' as const) });
-type Step = { do: 'open' | 'openByKey' | 'outside' | 'tabAway' | 'finish' | 'fail' } | { do: 'key'; key: 'ArrowDown' | 'ArrowUp' | 'Home' | 'End' | 'Escape' } | { do: 'choose'; item: number };
+const plain = fc.record({ do: fc.constantFrom('button' as const, 'openByKey' as const, 'outside' as const, 'tabAway' as const, 'finish' as const, 'fail' as const) });
+type Step = { do: 'button' | 'openByKey' | 'outside' | 'tabAway' | 'finish' | 'fail' } | { do: 'key'; key: 'ArrowDown' | 'ArrowUp' | 'Home' | 'End' | 'Escape' } | { do: 'choose'; item: number };
 /** Steps on their own seldom get as far as leaving an open menu or ending an export, so most come as a whole visit. */
 const visit = fc
   .tuple(
-    fc.constantFrom<Step>({ do: 'open' }, { do: 'openByKey' }),
+    fc.constantFrom<Step>({ do: 'button' }, { do: 'openByKey' }),
     fc.array(menuKey, { maxLength: 4 }),
-    fc.oneof(fc.constantFrom<Step[]>([], [{ do: 'outside' }], [{ do: 'tabAway' }]), fc.tuple(choose, fc.constantFrom<Step>({ do: 'finish' }, { do: 'fail' }))),
+    fc.oneof(fc.constantFrom<Step[]>([], [{ do: 'outside' }], [{ do: 'tabAway' }], [{ do: 'button' }]), fc.tuple(choose, fc.constantFrom<Step>({ do: 'finish' }, { do: 'fail' }))),
   )
   .map(([open, keys, leave]): Step[] => [open, ...keys, ...leave]);
 const steps = fc.array(fc.oneof({ weight: 3, arbitrary: visit }, { weight: 2, arbitrary: fc.oneof(plain, menuKey, choose).map((s): Step[] => [s]) }), { minLength: 2, maxLength: 7 }).map((list) => list.flat());
@@ -64,8 +64,11 @@ it('the menu, the busy button and a failure’s message are never on screen toge
 
       for (const s of list) {
         const [open, busy] = [!!menu(), button.disabled];
-        if (s.do === 'open' && !open) press(button, safari);
-        else if (s.do === 'openByKey' && !open && !busy) fireEvent.keyDown(button, { key: 'ArrowDown' });
+        if (s.do === 'button') {
+          press(button, safari);
+          expect(!!menu()).toBe(!open && !busy);
+          if (open) expect(document.activeElement).toBe(button);
+        } else if (s.do === 'openByKey' && !open && !busy) fireEvent.keyDown(button, { key: 'ArrowDown' });
         else if (s.do === 'outside') fireEvent.pointerDown(document.body);
         else if (s.do === 'tabAway' && open) act(() => getByTestId('elsewhere').focus());
         else if (s.do === 'key' && open) {

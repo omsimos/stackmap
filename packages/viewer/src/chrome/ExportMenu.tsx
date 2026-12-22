@@ -32,6 +32,7 @@ export function ExportMenu() {
     byKey.current = keyboard;
     // The last export's message makes way for the menu, which would otherwise open on top of an error.
     if (!open) setStatus(IDLE);
+    else button.current?.focus();
     setOpen(!open);
   };
   // The menu is right-aligned under the button: grow it from the button's centre.
@@ -127,7 +128,8 @@ export function ExportMenu() {
     });
 
   return (
-    <div ref={root} className="relative ml-1">
+    // A press here while the menu is open would move focus out of it (Safari: to nothing) and close it before the click lands.
+    <div ref={root} className="relative ml-1" onMouseDown={(e) => open && e.preventDefault()}>
       <button
         ref={button}
         type="button"
@@ -156,8 +158,6 @@ export function ExportMenu() {
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
           }}
-          // Safari doesn't focus a button on click, so a press would blur the focused item to nothing and close the menu.
-          onMouseDown={(e) => e.preventDefault()}
           className={`${PANEL_CLASS} absolute top-full right-0 z-20 mt-2 w-[200px] p-1.5`}
           style={PANEL_STYLE}
           onKeyDown={(e) => {
