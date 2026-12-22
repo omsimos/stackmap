@@ -9,7 +9,7 @@ import { formatJson } from '../lib/data/json-format';
 import { writtenIn, tags } from './built-site';
 
 const render = (node: ReactNode) => renderToStaticMarkup(createElement('div', null, node));
-const jsonish = fc.string({ unit: fc.constantFrom('"', '\\', ':', ' ', '-', '1', '.', 'true', 'null', '{', ',', '<', '&', 'a'), maxLength: 16 });
+const jsonish = fc.string({ unit: fc.constantFrom('"a": ', '"', '\\', ':', ' ', '-', '1', '.', 'true', 'null', '{', ',', '<', '&', 'a'), maxLength: 16 });
 const line = fc.oneof(jsonish, fc.string({ unit: 'grapheme' }).map((s) => s.replace(/[\r\n]/g, ' ')));
 const terminalLine = fc.oneof(
   line,

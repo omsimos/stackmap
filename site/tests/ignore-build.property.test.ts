@@ -14,6 +14,9 @@ const { ignoreCommand } = JSON.parse(readFileSync(join(site, 'vercel.json'), 'ut
 /** What the site is built from, and what it is not. */
 const BUILT_FROM = ['site/app/page.tsx', 'site/lib/deep/x.ts', 'packages/core/src/a.ts', 'packages/viewer/b.ts', 'skill/examples/c.json', 'package.json', 'tsconfig.base.json', 'bun.lock'];
 const OTHER = ['README.md', 'docs/notes.md', 'assets/logo.svg', '.github/workflows/ci.yml', 'packages.md'];
+const FILES = [...BUILT_FROM, ...OTHER];
+/** What random histories seldom hold: each file changed on its own, and a change that counts behind one that doesn't. */
+const histories: [string[][]][] = [...FILES.map((f) => [[f]]), [['bun.lock'], ['README.md']]].map((commits) => [commits]);
 
 let repo: string;
 let version = 0;
@@ -38,20 +41,20 @@ beforeAll(() => {
   repo = mkdtempSync(join(tmpdir(), 'ignore-build-'));
   git('init', '-q');
   cpSync(join(site, 'scripts'), join(repo, 'site/scripts'), { recursive: true });
-  commit([...BUILT_FROM, ...OTHER]);
+  commit(FILES);
 });
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
 describe('Vercel’s build skip', () => {
   it('skips only when no commit since the last deploy touched what the site is built from', async () => {
-    const files = fc.subarray([...BUILT_FROM, ...OTHER], { maxLength: 3 });
+    const files = fc.subarray(FILES, { maxLength: 3 });
     await fc.assert(
       fc.property(fc.array(files, { maxLength: 3 }), (commits) => {
         const deployed = git('rev-parse', 'HEAD');
         commits.forEach(commit);
         expect(skipsBuild(deployed)).toBe(!commits.flat().some((f) => BUILT_FROM.includes(f)));
       }),
-      { numRuns: 25 },
+      { examples: histories, numRuns: histories.length + 25 },
     );
   }, 30_000);
 

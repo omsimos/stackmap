@@ -81,13 +81,17 @@ beforeEach(() => void (hooks.live = false));
 
 const contains = (b: Box, x: number, y: number) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
 
+const across = fc.integer({ min: -5, max: 105 });
+// Left to itself, fast-check aims mostly at the edges, where frames seldom overlap.
+const aim = fc.oneof(across, fc.noBias(across));
+
 /** Frames each inside the one before, some with a card, and a point to aim at. */
 const drawing = fc
   .record({
     insets: fc.array(fc.tuple(fc.integer({ min: 1, max: 9 }), fc.integer({ min: 1, max: 9 }), fc.integer({ min: 1, max: 9 }), fc.integer({ min: 1, max: 9 }), fc.boolean()), { minLength: 1, maxLength: 4 }),
     shuffle: fc.boolean(),
-    x: fc.integer({ min: -5, max: 105 }),
-    y: fc.integer({ min: -5, max: 105 }),
+    x: aim,
+    y: aim,
   })
   .map(({ insets, shuffle, x, y }) => {
     let box: Box = { left: 0, top: 0, right: 100, bottom: 100 };
