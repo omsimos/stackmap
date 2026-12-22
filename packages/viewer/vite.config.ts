@@ -34,8 +34,18 @@ const samplesAsData = (): Plugin => {
   };
 };
 
+// Laying a sample out at import counts as a side effect, which would keep them all in the built template.
+const NO_DEV_PAGES = '\0no-dev-pages';
+const devPagesLeftOut = (): Plugin => ({
+  name: 'stackmap-dev-pages-left-out',
+  apply: 'build',
+  enforce: 'pre',
+  resolveId: (source) => (source === './pages/DevPages' ? NO_DEV_PAGES : undefined),
+  load: (id) => (id === NO_DEV_PAGES ? 'export default null' : undefined),
+});
+
 export default defineConfig({
-  plugins: [brandsAsData(), samplesAsData(), react(), tailwindcss(), viteSingleFile()],
+  plugins: [brandsAsData(), samplesAsData(), devPagesLeftOut(), react(), tailwindcss(), viteSingleFile()],
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],

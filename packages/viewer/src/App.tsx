@@ -1,8 +1,8 @@
-import { lazy, Suspense } from 'react';
 import type { LaidOutDiagram } from '@stackmap/core';
 import { isLive, LiveToast, useLiveStatus } from './chrome/LiveToast';
 import { ViewerShell } from './chrome/ViewerShell';
 import { readEmbeddedDiagram } from './data';
+import DevPages from './pages/DevPages';
 import { useTheme } from './theme/theme';
 
 type Loaded = { diagram: LaidOutDiagram } | { error: string } | null;
@@ -27,14 +27,12 @@ function Notice({ children }: { children: string }) {
   );
 }
 
-const DevPages = import.meta.env.DEV ? lazy(() => import('./pages/DevPages')) : null;
-
 function Page() {
   const { theme, toggle } = useTheme();
   if (loaded && 'error' in loaded) return <Notice>{loaded.error}</Notice>;
   if (loaded) return <ViewerShell diagram={loaded.diagram} theme={theme} onToggleTheme={toggle} />;
   if (isLive()) return <Notice>Waiting for a valid diagram…</Notice>;
-  if (DevPages) return <Suspense><DevPages theme={theme} toggle={toggle} /></Suspense>;
+  if (import.meta.env.DEV) return <DevPages theme={theme} toggle={toggle} />;
   return <Notice>No diagram embedded. Create one with `stackmap deliver`.</Notice>;
 }
 
