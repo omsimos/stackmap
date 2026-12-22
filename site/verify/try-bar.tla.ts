@@ -17,10 +17,12 @@ let view: 'v' | null = null;
 let playing = false;
 let active: Mode | null = null;
 
-/** The mode Play was last pressed over; 'unpressed' once another button is. */
+/** The mode Play was pressed over; 'unpressed' once the flow stops or that mode changes. */
 let playedOver: Mode | null | 'unpressed' = 'unpressed';
 /** The button the last step pressed, if it was one of the bar's. */
 let button: Try | null = null;
+/** Play has been pressed, and since then the flow has not stopped nor the mode changed. */
+let promised = false;
 
 const activeIn = (x: ExploreState): Mode | null =>
   isRouting(x.mode) ? 'route' : x.query !== null ? 'find' : x.selected && x.mode.kind === 'trace' ? 'trace' : x.selected ? 'select' : x.view ? 'views' : null;
@@ -38,6 +40,7 @@ const dispatch = (action: ExploreAction) => {
   to = next.mode.kind === 'route' ? (next.mode.to as Card) : null;
   view = next.view as 'v' | null;
   playing = next.playing;
+  if (!playing || activeIn(next) !== active) promised = false;
   active = activeIn(next);
 };
 
@@ -52,8 +55,12 @@ const reset = () => {
   if (view) dispatch({ type: 'view', id: null });
 };
 const go = (id: Try) => {
-  playedOver = id === 'play' ? active : 'unpressed';
-  if (id === 'play') return dispatch({ type: 'togglePlay' });
+  if (id === 'play') {
+    playedOver = active;
+    dispatch({ type: 'togglePlay' });
+    promised = playing;
+    return;
+  }
   const wasOn = on(id);
   reset();
   if (wasOn) return;
@@ -65,14 +72,21 @@ const go = (id: Try) => {
   if (id === 'route') dispatch({ type: 'select', id: 'b' });
 };
 
+/** What the hook drops when it next renders. */
+const render = () => {
+  if (!playing || playedOver !== active) playedOver = 'unpressed';
+};
+
 export const press = (id: Try) => {
   button = id;
   go(id);
+  render();
 };
 /** Everything the reader does in the viewer itself. */
 const inViewer = (action: ExploreAction) => {
   button = null;
   dispatch(action);
+  render();
 };
 export const clickCard = (id: Card | null) => {
   inViewer({ type: 'select', id });
@@ -107,5 +121,5 @@ export const aModeLeavesPlaybackAlone = (before: { playing: boolean }) => !press
 export const playChangesNothingButPlayback = (before: { active: Mode | null; playing: boolean }) =>
   button !== 'play' || (active === before.active && playing !== before.playing);
 export const theButtonJustPressedOnIsTheOneDescribed = () => button === null || !on(button) || describes(button);
-export const playIsDescribedOnlyWhileItRuns = () => !describes('play') || playing;
+export const playIsDescribedOnlyFromItsPressUntilItStopsOrTheModeChanges = () => describes('play') === promised;
 export const aModeOtherThanThePlayedOneIsDescribedAsItself = () => active === playedOver || describes(active);
