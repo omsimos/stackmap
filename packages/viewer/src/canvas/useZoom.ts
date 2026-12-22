@@ -4,7 +4,7 @@ import { zoom, zoomIdentity, type D3ZoomEvent, type ZoomBehavior } from 'd3-zoom
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Point, Rect } from '@stackmap/core';
 import { clearStoredViewport, readStoredViewport } from '../live';
-import { CHROME_INSET, fitTransform, MAX_ZOOM, MIN_ZOOM, openingTransform, viewportRect, ZOOM_STEP, type Size, type Transform } from './viewport';
+import { CHROME_INSET, clampZoom, fitTransform, MAX_ZOOM, MIN_ZOOM, openingTransform, viewportRect, ZOOM_STEP, type Size, type Transform } from './viewport';
 
 /** `instant` skips the animation: drags and key auto-repeat would otherwise interrupt it every frame. */
 interface MoveOptions {
@@ -53,10 +53,8 @@ const toZoom = (t: Transform) => zoomIdentity.translate(t.x, t.y).scale(t.k);
 
 export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rect, wheel: WheelMode = 'zoom'): ViewportApi {
   const [transform, setTransform] = useState<Transform>({ x: 0, y: 0, k: 1 });
-  const current = useRef(transform);
-  current.current = transform;
-  // Where an animated move is heading, so a move made on the way builds on it, not on the camera mid-flight.
-  const pending = useRef<Transform | null>(null);
+  // Where the camera is, or is gliding to: every move starts from here, never from a frame on the way.
+  const target = useRef(transform);
   const [stage, setStage] = useState<Size>({ width: 0, height: 0 });
   const behavior = useRef<ZoomBehavior<HTMLDivElement, unknown> | null>(null);
   // Read once per mount; `stackmap serve` stores the camera right before it reloads the page.
@@ -76,9 +74,15 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
       .on('start', () => el.setAttribute('data-moving', ''))
       .on('end', () => el.removeAttribute('data-moving'))
       .on('zoom', (event: D3ZoomEvent<HTMLDivElement, unknown>) => {
-        if (event.sourceEvent) pending.current = null; // the user took over
         const { x, y, k } = event.transform;
         setTransform({ x, y, k });
+      })
+      // The user taking over. While a button is held, and for 150ms after a wheel tick, d3 reports a glide's frames
+      // under that old event: only one still being dispatched is the user's.
+      .on('start.user zoom.user', (event: D3ZoomEvent<HTMLDivElement, unknown>) => {
+        if (!event.sourceEvent?.eventPhase) return;
+        sel.interrupt();
+        target.current = event.transform;
       });
     // d3 zooms out for a long glide, below the range too, and a press could stop it there.
     const path = z.interpolate();
@@ -98,7 +102,8 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
 
     const size = sizeOf(el);
     setStage(size);
-    sel.call(z.transform, toZoom(stored ?? openingTransform(content, size, CHROME_INSET)));
+    const open = (t: Transform) => sel.call(z.transform, toZoom((target.current = t)));
+    open(stored ?? openingTransform(content, size, CHROME_INSET));
     if (stored) clearStoredViewport();
     // A stage that mounts hidden or collapsed has no size to fit to; fit on its first real one instead.
     let fitted = stored !== null || (size.width > 0 && size.height > 0);
@@ -111,7 +116,7 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
             setStage(next);
             if (!fitted && next.width > 0 && next.height > 0) {
               fitted = true;
-              sel.call(z.transform, toZoom(openingTransform(content, next, CHROME_INSET)));
+              open(openingTransform(content, next, CHROME_INSET));
             }
           });
     observer?.observe(el);
@@ -123,79 +128,54 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
   }, [stageRef, content, stored, wheel]);
 
   const camera = useMemo<Camera>(() => {
-    const move = (by: (z: ZoomBehavior<HTMLDivElement, unknown>, el: HTMLDivElement, size: Size) => void) => {
+    /** Every move says where it ends, given where the last one does; null leaves the camera be. */
+    const move = (end: (from: Transform, size: Size) => Transform | null, opts?: MoveOptions) => {
       const el = stageRef.current;
       const z = behavior.current;
       if (!el || !z) return;
       const size = sizeOf(el);
-      // A 0×0 stage has nothing to show, and d3's zoom interpolation divides by its size (NaN transform).
-      if (size.width > 0 && size.height > 0) by(z, el, size);
+      // A 0×0 stage has nothing to show, and nothing to work a move out from.
+      const next = size.width > 0 && size.height > 0 && end(target.current, size);
+      if (!next) return;
+      target.current = next;
+      const ms = duration(opts);
+      // A 0ms transition still lands a frame later, so rapid instant moves would cancel each other.
+      if (ms) select(el).transition().duration(ms).call(z.transform, toZoom(next));
+      else select(el).call(z.transform, toZoom(next));
     };
-    const zoomBy = (factor: number) => move((z, el) => select(el).transition().duration(duration()).call(z.scaleBy, factor));
-    const head = (z: ZoomBehavior<HTMLDivElement, unknown>, el: HTMLDivElement, next: Transform) => {
-      pending.current = next;
-      select(el)
-        .transition()
-        .duration(duration())
-        .call(z.transform, toZoom(next))
-        // Cut short by another move (a zoom, a drag) it is no longer where the camera is heading.
-        .on('end interrupt cancel', () => {
-          if (pending.current === next) pending.current = null;
-        });
-    };
+    const zoomBy = (factor: number) =>
+      move(({ x, y, k }, { width, height }) => {
+        const zoomed = clampZoom(k * factor);
+        const about = (centre: number, v: number) => centre - ((centre - v) * zoomed) / k;
+        return { x: about(width / 2, x), y: about(height / 2, y), k: zoomed };
+      });
     return {
       zoomIn: () => zoomBy(ZOOM_STEP),
       zoomOut: () => zoomBy(1 / ZOOM_STEP),
-      fit: () => move((z, el, size) => head(z, el, fitTransform(content, size, { inset: CHROME_INSET }))),
+      fit: () => move((_, size) => fitTransform(content, size, { inset: CHROME_INSET })),
       // Centre between the chrome bands, not on the raw stage, so the node doesn't sit under the toolbar.
       centerOn: (p, opts) =>
-        move((z, el, size) => {
-          const anchor: [number, number] = [size.width / 2, (size.height + CHROME_INSET.top - CHROME_INSET.bottom) / 2];
-          // A 0ms transition still lands a frame later, so rapid instant moves would cancel each other.
-          if (opts?.instant) {
-            pending.current = null;
-            select(el).interrupt().call(z.translateTo, p.x, p.y, anchor);
-            return;
-          }
-          const { k } = pending.current ?? current.current;
-          head(z, el, { x: anchor[0] - p.x * k, y: anchor[1] - p.y * k, k });
-        }),
+        move(({ k }, { width, height }) => ({ x: width / 2 - p.x * k, y: (height + CHROME_INSET.top - CHROME_INSET.bottom) / 2 - p.y * k, k }), opts),
       fitRect: (r) =>
-        move((z, el, size) => {
+        move((_, size) => {
           const t = fitTransform(r, size, { inset: CHROME_INSET });
           // A view of two cards shouldn't blow up to 200%; cap at 100% and centre between the chrome bands.
           const band = size.height - CHROME_INSET.top - CHROME_INSET.bottom;
-          const next =
-            t.k <= 1
-              ? t
-              : { x: (size.width - r.width) / 2 - r.x, y: CHROME_INSET.top + (band - r.height) / 2 - r.y, k: 1 };
-          head(z, el, next);
+          return t.k <= 1 ? t : { x: (size.width - r.width) / 2 - r.x, y: CHROME_INSET.top + (band - r.height) / 2 - r.y, k: 1 };
         }),
-      panBy: (dx, dy, opts) =>
-        move((z, el) => {
-          const base = pending.current ?? current.current;
-          const next = { x: base.x + dx, y: base.y + dy, k: base.k };
-          if (duration(opts) === 0) {
-            pending.current = null;
-            select(el).interrupt().call(z.transform, toZoom(next));
-            return;
-          }
-          head(z, el, next);
-        }),
+      panBy: (dx, dy, opts) => move(({ x, y, k }) => ({ x: x + dx, y: y + dy, k }), opts),
       ensureVisible: (r) =>
-        move((z, el, size) => {
-          // Against where the camera will be: a reveal centring this card may have only just set off.
-          const base = pending.current ?? current.current;
-          const { k } = base;
+        move((from, size) => {
+          const { k } = from;
           const margin = 24 / k;
-          const full = viewportRect(base, size);
+          const full = viewportRect(from, size);
           // Treat the overlay bands as off-screen so a focused card never ends up under the chrome.
           const v = { ...full, y: full.y + CHROME_INSET.top / k, height: full.height - (CHROME_INSET.top + CHROME_INSET.bottom) / k };
           const shift = (lo: number, length: number, vlo: number, vlength: number) =>
             lo - margin < vlo ? lo - margin - vlo : lo + length + margin > vlo + vlength ? lo + length + margin - (vlo + vlength) : 0;
           const dx = shift(r.x, r.width, v.x, v.width);
           const dy = shift(r.y, r.height, v.y, v.height);
-          if (dx || dy) head(z, el, { x: base.x - dx * k, y: base.y - dy * k, k });
+          return dx || dy ? { x: from.x - dx * k, y: from.y - dy * k, k } : null;
         }),
     };
   }, [stageRef, content]);
