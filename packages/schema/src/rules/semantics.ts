@@ -2,6 +2,7 @@ import { LARGE_DIAGRAM, usesCompactCards, type DiagramDraft } from '@stackmap/co
 import type { Diagnostic } from '../diagnostics';
 import { unusedId } from '../util';
 import { showsAll, takesRow } from './card-fit';
+import { stagedNodes } from './fix-limits';
 
 function duplicates(items: { id: string }[] | undefined, collection: string): Diagnostic[] {
   const first = new Map<string, number>();
@@ -186,16 +187,19 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
       });
   });
 
-  const used = new Set([...d.nodes.map((n) => n.group), ...(d.groups ?? []).map((g) => g.parent)]);
+  const used = [...d.nodes.map((n) => n.group), ...(d.groups ?? []).map((g) => g.parent)];
+  const staged = stagedNodes(d);
+  // A node that can move into an empty group without leaving its own empty.
+  const spare = d.nodes.some((n) => !staged.has(n.id) && (n.group === undefined || used.indexOf(n.group) !== used.lastIndexOf(n.group)));
   d.groups?.forEach((g, i) => {
-    if (!used.has(g.id))
+    if (!used.includes(g.id))
       out.push({
         code: 'semantics/empty-group',
         severity: 'warning',
         subject: `/groups/${i}`,
         message: `Group "${g.id}" contains no nodes or groups`,
         evidence: { id: g.id },
-        allowedFixes: [`set "group": "${g.id}" on its nodes`, 'remove the group'],
+        allowedFixes: [...(spare ? [`set "group": "${g.id}" on its nodes`] : []), 'remove the group'],
       });
   });
 

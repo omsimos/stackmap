@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildJsonSchema, LIMITS } from '../src/schema';
 import { validateDiagram, type Diagnostic } from '../src/index';
-import { clone, draftOf, edited, nearlyValid, places } from './arbitraries';
+import { clone, draftOf, edited, mixedUp, nearlyValid, places } from './arbitraries';
 
 const anyInput = fc.oneof(nearlyValid, draftOf(), fc.jsonValue().map(clone));
 const accepts = new Ajv2020({ strict: false }).compile(buildJsonSchema());
@@ -96,6 +96,16 @@ it('validating changes nothing in the input, and validating the typed diagram sa
       if (first.diagram) expect(validateDiagram(first.diagram)).toEqual(first);
     }),
     { numRuns: 300 },
+  );
+});
+
+it('what a diagnostic says survives being written as JSON', async () => {
+  await fc.assert(
+    fc.property(fc.oneof(nearlyValid, mixedUp), (value) => {
+      const { diagnostics } = validateDiagram(value);
+      expect(JSON.parse(JSON.stringify(diagnostics))).toStrictEqual(diagnostics);
+    }),
+    { numRuns: 400 },
   );
 });
 

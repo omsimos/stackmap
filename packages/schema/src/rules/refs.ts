@@ -1,16 +1,19 @@
 import { BRAND_SLUGS, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
+import { LIMITS } from '../schema';
 import { closest } from '../util';
+import { lanesOfGroup } from './fix-limits';
 
-function unknownRef(code: string, subject: string, kind: string, id: string, known: ReadonlySet<string>, extraFix: string): Diagnostic {
-  const near = closest(id, known);
+/** `fits` says whether a known id can stand here without breaking another rule. */
+function unknownRef(code: string, subject: string, kind: string, id: string, known: ReadonlySet<string>, otherFixes: string[], fits: (known: string) => boolean = () => true): Diagnostic {
+  const near = closest(id, known, known.size);
   return {
     code,
     severity: 'error',
     subject,
     message: `Unknown ${kind} "${id}"`,
-    evidence: { id, closest: near },
-    allowedFixes: [...near.map((n) => `use "${n}"`), extraFix],
+    evidence: { id, closest: near.slice(0, 3) },
+    allowedFixes: [...near.filter(fits).slice(0, 3).map((n) => `use "${n}"`), ...otherFixes],
   };
 }
 
@@ -21,23 +24,34 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
   const groups = d.groups ?? [];
   const groupIds = new Set(groups.map((g) => g.id));
 
+  // Of two groups with one id the first counts, as it is the one that keeps the id.
+  const parentOf = new Map(groups.map((g) => [g.id, g.parent] as const).reverse());
+  /** A group and those around it, up to the outermost one or the first that comes round again. */
+  const chain = (id: string) => {
+    const ids: string[] = [];
+    let cur: string | undefined = id;
+    while (cur !== undefined && !ids.includes(cur)) {
+      ids.push(cur);
+      cur = parentOf.get(cur);
+    }
+    return { ids, again: cur };
+  };
+  const removeOrAdd = (key: 'group' | 'parent', id: string) => {
+    const addable = d.kind !== 'sequence' && groups.length < LIMITS.groups && lanesOfGroup(d, id).length < 2;
+    return `remove "${key}"${addable ? ` or add group "${id}"` : ''}`;
+  };
+
   groups.forEach((g, i) => {
     if (g.parent !== undefined && !groupIds.has(g.parent))
-      out.push(unknownRef('refs/unknown-group', `/groups/${i}/parent`, 'group', g.parent, groupIds, `remove "parent" or add group "${g.parent}"`));
+      out.push(unknownRef('refs/unknown-group', `/groups/${i}/parent`, 'group', g.parent, groupIds, [removeOrAdd('parent', g.parent)], (id) => !chain(id).ids.includes(g.id)));
   });
 
   // A parent chain that comes back to the group it started from is a cycle; one that only leads into a cycle is not.
   // Report each cycle once, at its first group in document order.
-  const parentOf = new Map(groups.map((g) => [g.id, g.parent]));
   const reported = new Set<string>();
   groups.forEach((g, i) => {
-    const cycle: string[] = [];
-    let cur: string | undefined = g.id;
-    while (cur !== undefined && !cycle.includes(cur)) {
-      cycle.push(cur);
-      cur = parentOf.get(cur);
-    }
-    if (cur !== g.id || reported.has(g.id)) return;
+    const { ids: cycle, again } = chain(g.id);
+    if (again !== g.id || reported.has(g.id)) return;
     for (const id of cycle) reported.add(id);
     out.push({
       code: 'refs/group-cycle',
@@ -49,9 +63,12 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
   });
 
+  const laneIds = new Set(d.lanes?.map((l) => l.id));
   d.nodes.forEach((n, i) => {
-    if (n.group !== undefined && !groupIds.has(n.group))
-      out.push(unknownRef('refs/unknown-group', `/nodes/${i}/group`, 'group', n.group, groupIds, `remove "group" or add group "${n.group}"`));
+    if (n.group !== undefined && !groupIds.has(n.group)) {
+      const joinable = (id: string) => d.kind !== 'sequence' && (!laneIds.has(n.lane!) || lanesOfGroup(d, id).every((l) => l === n.lane));
+      out.push(unknownRef('refs/unknown-group', `/nodes/${i}/group`, 'group', n.group, groupIds, [removeOrAdd('group', n.group)], joinable));
+    }
     const brand = n.card.brand;
     if (brand !== undefined && !BRAND_SLUGS.includes(brand)) {
       const near = closest(brand, BRAND_SLUGS);
@@ -66,33 +83,36 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
     }
   });
 
-  const laneIds = new Set(d.lanes?.map((l) => l.id));
   d.nodes.forEach((n, i) => {
-    if (n.lane !== undefined && d.lanes && !laneIds.has(n.lane))
-      out.push(unknownRef('refs/unknown-lane', `/nodes/${i}/lane`, 'lane', n.lane, laneIds, `add lane "${n.lane}"`));
+    if (n.lane === undefined || !d.lanes || laneIds.has(n.lane)) return;
+    const tied = lanesOfGroup(d, n.group);
+    // Once there is such a lane every node naming it is in it, and its group with it.
+    const splits = d.nodes.some((m) => m.lane === n.lane && lanesOfGroup(d, m.group).length);
+    const other = splits || d.lanes.length >= LIMITS.lanes ? `use one of: ${[...laneIds].join(', ')}` : `add lane "${n.lane}"`;
+    out.push(unknownRef('refs/unknown-lane', `/nodes/${i}/lane`, 'lane', n.lane, laneIds, tied.length ? tied.map((l) => `use "${l}"`) : [other], () => !tied.length));
   });
 
   const edgeIds = new Set(d.edges.map((e) => e.id));
   d.phases?.forEach((p, i) => {
     p.nodes?.forEach((id, j) => {
-      if (!nodeIds.has(id)) out.push(unknownRef('refs/unknown-phase-node', `/phases/${i}/nodes/${j}`, 'node', id, nodeIds, `remove "${id}" from the phase`));
+      if (!nodeIds.has(id)) out.push(unknownRef('refs/unknown-phase-node', `/phases/${i}/nodes/${j}`, 'node', id, nodeIds, [`remove "${id}" from the phase`]));
     });
     p.edges?.forEach((id, j) => {
-      if (!edgeIds.has(id)) out.push(unknownRef('refs/unknown-phase-edge', `/phases/${i}/edges/${j}`, 'edge', id, edgeIds, `remove "${id}" from the phase`));
+      if (!edgeIds.has(id)) out.push(unknownRef('refs/unknown-phase-edge', `/phases/${i}/edges/${j}`, 'edge', id, edgeIds, [`remove "${id}" from the phase`]));
     });
   });
 
   d.edges.forEach((e, i) => {
     for (const end of ['from', 'to'] as const) {
       if (!nodeIds.has(e[end]))
-        out.push(unknownRef('refs/unknown-node', `/edges/${i}/${end}`, 'node', e[end], nodeIds, `add node "${e[end]}" or remove the edge`));
+        out.push(unknownRef('refs/unknown-node', `/edges/${i}/${end}`, 'node', e[end], nodeIds, [`add node "${e[end]}" or remove the edge`]));
     }
   });
 
   d.views?.forEach((v, i) => {
     v.nodes.forEach((id, j) => {
       if (!nodeIds.has(id))
-        out.push(unknownRef('refs/unknown-view-node', `/views/${i}/nodes/${j}`, 'node', id, nodeIds, `remove "${id}" from the view`));
+        out.push(unknownRef('refs/unknown-view-node', `/views/${i}/nodes/${j}`, 'node', id, nodeIds, [`remove "${id}" from the view`]));
     });
   });
 

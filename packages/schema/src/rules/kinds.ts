@@ -15,6 +15,7 @@ import {
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
 import { showsAll, takesRow } from './card-fit';
+import { lanesOfGroup, stagedNodes } from './fix-limits';
 
 const error = (code: string, subject: string, message: string, evidence: Record<string, unknown>, allowedFixes: string[]): Diagnostic => ({
   code,
@@ -41,6 +42,7 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   const compact = usesCompactCards(d);
   const types = nodeTypes(d.kind);
   const laneIds = (d.lanes ?? []).map((l) => l.id);
+  const staged = stagedNodes(d);
   const hasSection = (n: DiagramNode) => COMPACT_ONLY_SECTIONS.some((section) => n.card[section] !== undefined);
   // The other density has to take every card as it is, or the fix would only trade one error for others.
   const canBeFull = d.density === 'compact' && !isCompactKind(d.kind) && d.nodes.every((n) => n.card.tag === undefined && showsAll(n.card, 'full'));
@@ -56,10 +58,13 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
         ]),
       );
     }
-    if (lanes && n.lane === undefined && d.lanes?.length)
-      out.push(error('semantics/missing-lane', `/nodes/${i}`, `Node "${n.id}" has no lane`, { id: n.id, lanes: laneIds }, laneIds.slice(0, 3).map((l) => `set "lane": "${l}"`)));
+    if (lanes && n.lane === undefined && d.lanes?.length) {
+      const tied = lanesOfGroup(d, n.group);
+      const fits = tied.length ? tied : laneIds.slice(0, 3);
+      out.push(error('semantics/missing-lane', `/nodes/${i}`, `Node "${n.id}" has no lane`, { id: n.id, lanes: laneIds }, fits.map((l) => `set "lane": "${l}"`)));
+    }
     if (!lanes && n.lane !== undefined)
-      out.push(error('semantics/lane-for-kind', `/nodes/${i}/lane`, `Only workflow and lifecycle nodes sit in lanes`, { kind: d.kind }, ['remove "lane"', ...(d.kind === 'sequence' ? [] : ['use "group" instead'])]));
+      out.push(error('semantics/lane-for-kind', `/nodes/${i}/lane`, `Only workflow and lifecycle nodes sit in lanes`, { kind: d.kind }, ['remove "lane"', ...(d.kind === 'sequence' || staged.has(n.id) ? [] : ['use "group" instead'])]));
     if (compact) {
       for (const section of COMPACT_ONLY_SECTIONS) {
         if (n.card[section] !== undefined)
@@ -92,12 +97,22 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   if (lanes && !d.lanes?.length)
     out.push(error('semantics/missing-lanes', '', `A ${d.kind} diagram needs "lanes"`, { kind: d.kind }, ['add "lanes": [{ "id": …, "label": … }] and set each node\'s "lane"']));
   if (!lanes && d.lanes)
-    out.push(error('semantics/lanes-for-kind', '/lanes', 'Only workflow and lifecycle diagrams have lanes', { kind: d.kind }, ['remove "lanes"', ...(d.kind === 'sequence' ? [] : ['use "groups" instead'])]));
+    out.push(error('semantics/lanes-for-kind', '/lanes', 'Only workflow and lifecycle diagrams have lanes', { kind: d.kind }, [
+      'remove "lanes"',
+      ...(d.kind === 'sequence' || d.nodes.some((n) => n.lane !== undefined && staged.has(n.id)) ? [] : ['use "groups" instead']),
+    ]));
   if (lanes) {
     const used = new Set(d.nodes.map((n) => n.lane));
+    // An empty lane can take a node, and the group it is in, only from lanes with something else in them.
+    const crowded = new Set(laneIds.filter((l) => new Set(d.nodes.filter((n) => n.lane === l).map((n) => n.group ?? n)).size > 1));
+    const lanesOf = (n: DiagramNode) => (n.group === undefined ? laneIds.filter((l) => l === n.lane) : lanesOfGroup(d, n.group));
+    const spare = d.nodes.some((n) => lanesOf(n).every((l) => crowded.has(l)));
     d.lanes?.forEach((l, i) => {
       if (!used.has(l.id))
-        out.push(warning('semantics/empty-lane', `/lanes/${i}`, `Lane "${l.id}" has no nodes`, { id: l.id }, [`set "lane": "${l.id}" on its nodes`, 'remove the lane']));
+        out.push(warning('semantics/empty-lane', `/lanes/${i}`, `Lane "${l.id}" has no nodes`, { id: l.id }, [
+          ...(spare ? [`set "lane": "${l.id}" on its nodes`] : []),
+          ...(laneIds.length > 1 ? ['remove the lane'] : []),
+        ]));
     });
   }
 
@@ -106,15 +121,15 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
       warning('semantics/direction-ignored', '/direction', `${d.kind} diagrams always flow left to right${d.kind === 'sequence' ? ' and top to bottom' : ''}`, { kind: d.kind }, ['remove "direction"']),
     );
 
-  if (d.kind === 'sequence' && d.groups)
-    out.push(error('semantics/groups-for-kind', '/groups', 'Sequence diagrams have no groups', { kind: d.kind }, ['remove "groups"', 'use "phases" to band messages']));
+  if (d.kind === 'sequence' && d.groups) {
+    const members = d.nodes.some((n) => n.group !== undefined) ? ' and the "group" of its nodes' : '';
+    out.push(error('semantics/groups-for-kind', '/groups', 'Sequence diagrams have no groups', { kind: d.kind }, [`remove "groups"${members}`, 'use "phases" to band messages']));
+  }
   if (lanes) {
-    const laneOf = new Map(d.nodes.map((n) => [n.id, n.lane]));
     d.groups?.forEach((g, i) => {
       if (g.parent !== undefined)
         out.push(error('semantics/nested-group-for-kind', `/groups/${i}/parent`, `Groups in a ${d.kind} diagram don't nest`, { id: g.id }, ['remove "parent"']));
-      const members = d.nodes.filter((n) => n.group === g.id);
-      const memberLanes = [...new Set(members.map((n) => laneOf.get(n.id)))];
+      const memberLanes = lanesOfGroup(d, g.id);
       if (memberLanes.length > 1)
         out.push(
           error('semantics/group-spans-lanes', `/groups/${i}`, `Group "${g.id}" spans lanes ${memberLanes.join(', ')}; a group sits inside one lane`, { id: g.id, lanes: memberLanes }, [
