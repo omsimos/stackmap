@@ -286,7 +286,7 @@ function againstFlow(draft: DiagramDraft, nodes: Record<string, Rect>, direction
 function collect(draft: DiagramDraft, result: ElkNode, direction: Direction, staged: boolean, reversed: Set<string>): LaidOutDiagram {
   const nodes: Record<string, Rect> = {};
   const groups: Record<string, Rect> = {};
-  const edges: Record<string, Point[]> = {};
+  const drawn: Record<string, Point[]> = {};
   const visit = (container: ElkNode) => {
     for (const c of container.children ?? []) {
       const rect = { x: round(c.x ?? 0), y: round(c.y ?? 0), width: round(c.width ?? 0), height: round(c.height ?? 0) };
@@ -296,13 +296,12 @@ function collect(draft: DiagramDraft, result: ElkNode, direction: Direction, sta
     }
     // ELK may re-home edges into the lowest common ancestor, so collect from every level.
     for (const e of (container.edges ?? []) as ElkExtendedEdge[]) {
-      edges[e.id] = squared(
-        (e.sections ?? []).flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]).map((p) => ({ x: round(p.x), y: round(p.y) })),
-      );
-      if (reversed.has(e.id)) edges[e.id]!.reverse();
+      drawn[e.id] = (e.sections ?? []).flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]).map((p) => ({ x: round(p.x), y: round(p.y) }));
     }
   };
   visit(result);
+  const edges = squared(drawn);
+  for (const id of reversed) edges[id]!.reverse();
   straightenSteps(draft, nodes, edges);
 
   const bounds = { width: round(result.width ?? 0), height: round(result.height ?? 0) };
@@ -313,17 +312,36 @@ function collect(draft: DiagramDraft, result: ElkNode, direction: Direction, sta
 /**
  * ELK spreads ports at thirds of a side, so a run meant to be straight can drift by a third of a pixel and render
  * as a soft, slanted hairline. Snap each such run to one whole coordinate (a run continuing a straight one keeps its
- * line) and drop the bends that no longer turn. Edges sharing a trunk share its points, so they snap alike.
+ * line), with every run that goes on from it, so edges that share a trunk stay on it, and drop the bends that no
+ * longer turn.
  */
-export function squared(pts: Point[]): Point[] {
-  for (let i = 1; i < pts.length; i++) {
-    const [a, b] = [pts[i - 1]!, pts[i]!];
-    const [dx, dy] = [Math.abs(a.x - b.x), Math.abs(a.y - b.y)];
-    if (dx > 0 && dx < 1 && dy >= 1) a.x = b.x = i > 1 && pts[i - 2]!.x === a.x ? a.x : Math.round((a.x + b.x) / 2);
-    else if (dy > 0 && dy < 1 && dx >= 1) a.y = b.y = i > 1 && pts[i - 2]!.y === a.y ? a.y : Math.round((a.y + b.y) / 2);
+export function squared(routes: Record<string, Point[]>): Record<string, Point[]> {
+  const points = new Map<string, Point>();
+  const shared = (p: Point) => {
+    const key = `${p.x},${p.y}`;
+    if (!points.has(key)) points.set(key, { ...p });
+    return points.get(key)!;
+  };
+  const drawn = Object.entries(routes).map(([id, pts]) => [id, simplify(pts).map(shared)] as const);
+  for (const [across, along] of [['x', 'y'], ['y', 'x']] as const) {
+    const runs = drawn.flatMap(([, pts]) => pts.slice(1).map((b, i) => [pts[i]!, b] as const)).filter(([a, b]) => Math.abs(a[across] - b[across]) < 1 && Math.abs(a[along] - b[along]) >= 1);
+    const onward = new Map<Point, Point[]>(runs.flat().map((p) => [p, []]));
+    for (const [a, b] of runs) {
+      onward.get(a)!.push(b);
+      onward.get(b)!.push(a);
+    }
+    for (const [a, b] of runs) {
+      if (!onward.has(a)) continue;
+      const line = a[across] === b[across] ? a[across] : Math.round((a[across] + b[across]) / 2);
+      const queue = [a];
+      for (const p of queue) {
+        queue.push(...(onward.get(p) ?? []));
+        onward.delete(p);
+        p[across] = line;
+      }
+    }
   }
-  // Repeated points first: tested against its twin, a doubled corner would count as straight both ways and vanish.
-  return simplify(pts);
+  return Object.fromEntries(drawn.map(([id, pts]) => [id, simplify(pts).map((p) => ({ ...p }))]));
 }
 
 const STEP_MAX = 16;

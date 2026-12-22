@@ -28,12 +28,20 @@ const turningRoute = (shortest: number) =>
       return { clean, given };
     });
 
+/** How far each point of a route is off, in hundredths of a pixel. */
+const drift = fc.array(fc.integer({ min: 0, max: 49 }), { minLength: 16, maxLength: 16 });
+const drifting = (given: Point[], clean: Point[], off: number[]) =>
+  given.map((p) => {
+    const i = clean.findIndex((c) => c.x === p.x && c.y === p.y);
+    return { x: p.x + off[2 * i]! / 100, y: p.y + off[2 * i + 1]! / 100 };
+  });
+
 describe('a route is drawn with only the points it needs', () => {
   it('keeps every corner, those given twice included', () =>
     fc.assert(
       fc.property(turningRoute(1), ({ clean, given }) => {
         expect(simplify(given)).toEqual(clean);
-        expect(squared(structuredClone(given))).toEqual(clean);
+        expect(squared({ e: given })).toEqual({ e: clean });
       }),
       { numRuns: 1000 },
     ));
@@ -51,12 +59,26 @@ describe('a route is drawn with only the points it needs', () => {
 
   it('squares runs that are off by under half a pixel, keeps the corners and moves no end by a pixel', () =>
     fc.assert(
-      fc.property(turningRoute(3), fc.array(fc.integer({ min: 0, max: 49 }), { minLength: 16, maxLength: 16 }), ({ clean }, off) => {
-        const drifted = clean.map((p, i) => ({ x: p.x + off[2 * i]! / 100, y: p.y + off[2 * i + 1]! / 100 }));
-        const route = squared(structuredClone(drifted));
+      fc.property(turningRoute(3), drift, ({ clean, given }, off) => {
+        const drifted = drifting(given, clean, off);
+        const route = squared({ e: drifted }).e!;
         expect(flaws(route)).toEqual([]);
         expect(corners(route)).toBe(corners(clean));
         for (const [end, was] of [[route[0]!, drifted[0]!], [route.at(-1)!, drifted.at(-1)!]] as const) expect(Math.hypot(end.x - was.x, end.y - was.y)).toBeLessThan(1);
+      }),
+      { numRuns: 1000 },
+    ));
+
+  it('squares edges that leave a card at one point alike, so they still do', () =>
+    fc.assert(
+      fc.property(fc.array(fc.tuple(turningRoute(3), drift), { minLength: 2, maxLength: 4 }), (trunk) => {
+        const shared = trunk[0]![1];
+        const routes = Object.fromEntries(trunk.map(([{ clean, given }, off], i) => [`e${i}`, drifting(given, clean, [...shared.slice(0, 2), ...off.slice(2)])]));
+        const out = Object.values(squared(routes));
+        for (const route of out) {
+          expect(flaws(route)).toEqual([]);
+          expect(route[0]).toEqual(out[0]![0]);
+        }
       }),
       { numRuns: 1000 },
     ));

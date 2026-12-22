@@ -59,7 +59,7 @@ describe('architecture and dataflow layouts', () => {
         if (a.node !== b.node || sideOf(out.nodes[a.node]!, a.p) !== sideOf(out.nodes[b.node]!, b.p)) continue;
         const alike = a.role === b.role && a.e.tone === b.e.tone && (a.e.kind ?? 'sync') === (b.e.kind ?? 'sync');
         const apart = Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y);
-        if (alike) expect(apart, `${a.e.id} with ${b.e.id}`).toBeLessThan(1);
+        if (alike) expect(apart, `${a.e.id} with ${b.e.id}`).toBe(0);
         else expect(apart, `${a.e.id} from ${b.e.id}`).toBeGreaterThan(4);
       }
     }));
