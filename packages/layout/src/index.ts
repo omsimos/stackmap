@@ -22,9 +22,16 @@ const FULL_GAP_MAX = 280;
 const GROUP_LAYER_GAP = 80;
 const LAYER_GAP = 'elk.layered.spacing.nodeNodeBetweenLayers';
 const EDGE_RUN = 'elk.layered.spacing.edgeNodeBetweenLayers';
+const STRAIGHT_RUN = 24;
 const GROUP_PREFIX = 'group:';
+const shieldWidth = (g: DiagramGroup) => (g.tone === 'security' ? 19 : 0);
 /** A group title's width from its frame's left edge, as the viewer draws it: 12.5px medium, 20px in, a shield on a trust boundary. */
-const titleWidth = (g: DiagramGroup) => 20 + (g.tone === 'security' ? 19 : 0) + Math.ceil(measureText(g.label, 'sans500', 12.5)) + 8;
+const titleWidth = (g: DiagramGroup) => 20 + shieldWidth(g) + Math.ceil(measureText(g.label, 'sans500', 12.5)) + 8;
+/** The narrowest frame that keeps its title on one line: the viewer pads it on both sides, less round compact cards. */
+const leastFrameWidth = (g: DiagramGroup, compact: boolean) => {
+  const [side, size] = compact ? [12, 12] : [20, 12.5];
+  return side + shieldWidth(g) + Math.ceil(measureText(g.label, 'sans500', size)) + side;
+};
 
 const rootOptions = (direction: Direction, compact: boolean, large: boolean): Record<string, string> => ({
   'elk.algorithm': 'layered',
@@ -38,7 +45,7 @@ const rootOptions = (direction: Direction, compact: boolean, large: boolean): Re
   // The layer gap must fit an edge label pill, which is far wider than it is tall.
   // Full cards reserve a label pill in every gap; compact layouts start tight and widen for labels (compactLabels).
   'elk.layered.spacing.nodeNodeBetweenLayers': direction === 'RIGHT' ? String(compact ? COMPACT_GAP.right : 120) : '72',
-  'elk.layered.spacing.edgeNodeBetweenLayers': '24',
+  [EDGE_RUN]: String(STRAIGHT_RUN),
   // Network simplex straightens edges best but dominates the run time on large graphs.
   'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
   // Draft order is the author's intended stacking; ELK otherwise reorders ties freely.
@@ -97,6 +104,12 @@ function portKey(e: DiagramDraft['edges'][number], node: string, role: 'out' | '
   return `${node}:${role}:${flipped ? 'flipped' : 'flow'}:${e.tone ?? ''}:${e.kind ?? 'sync'}`;
 }
 
+/** Wider layer gaps, and the straight run into and out of a card. */
+interface Room {
+  gap: number;
+  run: number;
+}
+
 export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram> {
   if (isLaneKind(draft.kind)) return layoutLanes(draft);
   if (draft.kind === 'sequence') return layoutSequence(draft);
@@ -123,8 +136,9 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
       layoutOptions: {
         'elk.padding': `[top=${GROUP_LABEL_BAND},left=24,bottom=24,right=24]`,
         // Spacing doesn't inherit into containers. ELK's 20px layer gap can't fit a label pill plus an
-        // arrowhead, and its 10px edge-node gap routes edges flush under cards.
+        // arrowhead, and its 10px edge-node gaps route edges flush under cards and turn them right at the arrowhead.
         [LAYER_GAP]: String(GROUP_LAYER_GAP),
+        [EDGE_RUN]: String(STRAIGHT_RUN),
         'elk.spacing.edgeNode': '20',
       },
     });
@@ -154,10 +168,13 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
     containerOf(n.group, `Node '${n.id}'`).children!.push(card);
   }
 
-  // ELK sizes a container round its children; with none it is a 0×0 node. Give an empty group room for its title.
+  // ELK sizes a container round its children; with none it is a 0×0 node. Give every group room for its title.
   for (const g of draft.groups ?? []) {
     const frame = groupNodes.get(g.id)!;
+    const least = leastFrameWidth(g, compact);
     if (!frame.children!.length) Object.assign(frame, { width: titleWidth(g) + 12, height: GROUP_LABEL_BAND + 24 });
+    // ELK reads a container's minimum along and across the flow: top-down, its width comes second.
+    else Object.assign(frame.layoutOptions!, { 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': direction === 'RIGHT' ? `(${least}, 0)` : `(0, ${least})` });
   }
 
   for (const e of draft.edges) {
@@ -188,7 +205,7 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
 
   const { elk, dispose } = createElk(large);
   try {
-    const run = async (room?: { gap: number; run: number }) => {
+    const layOut = async (room?: Room) => {
       const graph = structuredClone(root);
       if (room) {
         // The straight run into (and out of) a card becomes long enough to hold a label by the arrowhead.
@@ -221,6 +238,13 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
       const wrap = folded !== null && fit(folded) > FOLD_GAIN * fit(flat);
       // `flat` only when it isn't what was collected: the layout before wrapping.
       return { laid: collect(draft, wrap ? folded : flat, direction, stages !== null, reversed), flat: wrap ? flat : null };
+    };
+    const run = async (room?: Room) => {
+      const first = await layOut(room);
+      const short = direction === 'DOWN' && !large ? shortOfHeadroom(draft, first.laid) : [];
+      if (!short.length) return first;
+      for (const { id, by } of short) giveHeadroom(cards.get(id)!, by);
+      return layOut(room);
     };
     const first = await run();
     let laid = first.laid;
@@ -267,6 +291,33 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
   }
 }
 
+/** The room ELK keeps over a group for the edges that enter it from above. */
+const GROUP_HEADROOM = 5;
+/**
+ * Top-down, the cards that sit higher than others in their row, and by how much less room they have above them: ELK
+ * lowers a row to fit the self-loops over one of its cards, or the edges into a group, but not its tallest cards.
+ */
+function shortOfHeadroom(draft: DiagramDraft, { nodes, groups, edges }: LaidOutDiagram): { id: string; by: number }[] {
+  const loopsOver = (id: string) => Math.max(0, ...draft.edges.filter((e) => e.from === id && e.to === id).map((e) => nodes[id]!.y - Math.min(...edges[e.id]!.map((p) => p.y))));
+  const beside = (a: Rect, b: Rect) => a.y < b.y + b.height && b.y < a.y + a.height;
+  return draft.nodes.flatMap(({ id, group }) => {
+    const card = nodes[id]!;
+    const row = draft.nodes.filter((n) => n.group === group && beside(nodes[n.id]!, card));
+    if (!row.some((n) => nodes[n.id]!.y > card.y)) return [];
+    const besideGroup = draft.groups?.some((g) => g.parent === group && beside(groups[g.id]!, card));
+    const by = Math.max(besideGroup ? GROUP_HEADROOM : 0, ...row.map((n) => loopsOver(n.id))) - loopsOver(id);
+    return by > 0 ? [{ id, by }] : [];
+  });
+}
+
+/** ELK's own gap between a card and a label above it. */
+const LABEL_GAP = 5;
+/** A label over a card has ELK keep room there; it skips one without text. */
+function giveHeadroom(card: ElkNode, by: number): void {
+  const height = (card.labels?.[0]?.height ?? -LABEL_GAP) + by;
+  card.labels = [{ id: `headroom:${card.id}`, text: ' ', width: 1, height, layoutOptions: { 'elk.nodeLabels.placement': 'H_CENTER V_TOP OUTSIDE' } }];
+}
+
 /**
  * Edges whose drawing direction disagrees with where their cards ended up: one that is laid out forward but whose
  * target sits wholly before its source along the flow, or one laid out reversed whose target sits wholly after it.
@@ -286,7 +337,7 @@ function againstFlow(draft: DiagramDraft, nodes: Record<string, Rect>, direction
 function collect(draft: DiagramDraft, result: ElkNode, direction: Direction, staged: boolean, reversed: Set<string>): LaidOutDiagram {
   const nodes: Record<string, Rect> = {};
   const groups: Record<string, Rect> = {};
-  const edges: Record<string, Point[]> = {};
+  const drawn: Record<string, Point[]> = {};
   const visit = (container: ElkNode) => {
     for (const c of container.children ?? []) {
       const rect = { x: round(c.x ?? 0), y: round(c.y ?? 0), width: round(c.width ?? 0), height: round(c.height ?? 0) };
@@ -296,13 +347,12 @@ function collect(draft: DiagramDraft, result: ElkNode, direction: Direction, sta
     }
     // ELK may re-home edges into the lowest common ancestor, so collect from every level.
     for (const e of (container.edges ?? []) as ElkExtendedEdge[]) {
-      edges[e.id] = squared(
-        (e.sections ?? []).flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]).map((p) => ({ x: round(p.x), y: round(p.y) })),
-      );
-      if (reversed.has(e.id)) edges[e.id]!.reverse();
+      drawn[e.id] = (e.sections ?? []).flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]).map((p) => ({ x: round(p.x), y: round(p.y) }));
     }
   };
   visit(result);
+  const edges = squared(drawn);
+  for (const id of reversed) edges[id]!.reverse();
   straightenSteps(draft, nodes, edges);
 
   const bounds = { width: round(result.width ?? 0), height: round(result.height ?? 0) };
@@ -313,17 +363,36 @@ function collect(draft: DiagramDraft, result: ElkNode, direction: Direction, sta
 /**
  * ELK spreads ports at thirds of a side, so a run meant to be straight can drift by a third of a pixel and render
  * as a soft, slanted hairline. Snap each such run to one whole coordinate (a run continuing a straight one keeps its
- * line) and drop the bends that no longer turn. Edges sharing a trunk share its points, so they snap alike.
+ * line), with every run that goes on from it, so edges that share a trunk stay on it, and drop the bends that no
+ * longer turn.
  */
-export function squared(pts: Point[]): Point[] {
-  for (let i = 1; i < pts.length; i++) {
-    const [a, b] = [pts[i - 1]!, pts[i]!];
-    const [dx, dy] = [Math.abs(a.x - b.x), Math.abs(a.y - b.y)];
-    if (dx > 0 && dx < 1 && dy >= 1) a.x = b.x = i > 1 && pts[i - 2]!.x === a.x ? a.x : Math.round((a.x + b.x) / 2);
-    else if (dy > 0 && dy < 1 && dx >= 1) a.y = b.y = i > 1 && pts[i - 2]!.y === a.y ? a.y : Math.round((a.y + b.y) / 2);
+export function squared(routes: Record<string, Point[]>): Record<string, Point[]> {
+  const points = new Map<string, Point>();
+  const shared = (p: Point) => {
+    const key = `${p.x},${p.y}`;
+    if (!points.has(key)) points.set(key, { ...p });
+    return points.get(key)!;
+  };
+  const drawn = Object.entries(routes).map(([id, pts]) => [id, simplify(pts).map(shared)] as const);
+  for (const [across, along] of [['x', 'y'], ['y', 'x']] as const) {
+    const runs = drawn.flatMap(([, pts]) => pts.slice(1).map((b, i) => [pts[i]!, b] as const)).filter(([a, b]) => Math.abs(a[across] - b[across]) < 1 && Math.abs(a[along] - b[along]) >= 1);
+    const onward = new Map<Point, Point[]>(runs.flat().map((p) => [p, []]));
+    for (const [a, b] of runs) {
+      onward.get(a)!.push(b);
+      onward.get(b)!.push(a);
+    }
+    for (const [a, b] of runs) {
+      if (!onward.has(a)) continue;
+      const line = a[across] === b[across] ? a[across] : Math.round((a[across] + b[across]) / 2);
+      const queue = [a];
+      for (const p of queue) {
+        queue.push(...(onward.get(p) ?? []));
+        onward.delete(p);
+        p[across] = line;
+      }
+    }
   }
-  // Repeated points first: tested against its twin, a doubled corner would count as straight both ways and vanish.
-  return simplify(pts);
+  return Object.fromEntries(drawn.map(([id, pts]) => [id, simplify(pts).map((p) => ({ ...p }))]));
 }
 
 const STEP_MAX = 16;
@@ -340,6 +409,7 @@ const PORT_GAP = 8;
 function straightenSteps(draft: DiagramDraft, nodes: Record<string, Rect>, edges: Record<string, Point[]>): void {
   const near = (p: Point, q: Point, d: number) => Math.abs(p.x - q.x) < d && Math.abs(p.y - q.y) < d;
   const ends = () => Object.entries(edges).flatMap(([id, pts]) => [pts[0]!, pts.at(-1)!].map((p) => ({ id, p })));
+  let straightened = false;
   for (const e of draft.edges) {
     const pts = edges[e.id];
     if (e.from === e.to || pts?.length !== 4) continue;
@@ -370,9 +440,12 @@ function straightenSteps(draft: DiagramDraft, nodes: Record<string, Rect>, edges
       );
       if (meetsCard || runsAlong) continue;
       edges[e.id] = end === a ? [moved, d] : [a, moved];
+      straightened = true;
       break;
     }
   }
+  // The end that moved may have been in the way of an edge already looked at.
+  if (straightened) straightenSteps(draft, nodes, edges);
 }
 
 /** Each group's cards, those of the groups nested in it included. */

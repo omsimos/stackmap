@@ -1,115 +1,159 @@
-import { isLaneKind, type DiagramDraft } from '@stackmap/core';
+import { isLaneKind, type DiagramDraft, type DiagramNode } from '@stackmap/core';
+import { buildJsonSchema } from '../src/schema';
 import type { Diagnostic } from '../src/index';
 import { clone, edited } from './arbitraries';
 
 type Obj = Record<string, unknown>;
 type Path = (string | number)[];
+type Listed = 'nodes' | 'edges';
 
-const pathOf = (pointer: string): Path =>
+export const pathOf = (pointer: string): Path =>
   pointer
     .split('/')
     .slice(1)
     .map((s) => s.replaceAll('~1', '/').replaceAll('~0', '~'))
     .map((s) => (/^\d+$/.test(s) ? Number(s) : s));
 export const valueAt = (v: unknown, path: Path): unknown => path.reduce<unknown>((o, k) => (o as Obj | undefined)?.[k], v);
-
-const SAMPLES: Record<string, unknown> = { string: 'x', number: 1, int: 1, boolean: true, array: [], object: {} };
-/** What an author writes where a `type` is asked for; an enum's own values are only told in the next round. */
-const sample = (type: string) => SAMPLES[type] ?? 'x';
-
-/** A removed node or edge goes from the phases and views that list it too. */
-function withoutEdge(d: DiagramDraft, index: number): DiagramDraft {
-  const { id } = d.edges[index]!;
-  const phases = d.phases?.map((p) => (p.edges ? { ...p, edges: p.edges.filter((e) => e !== id) } : p));
-  return { ...d, edges: d.edges.toSpliced(index, 1), ...(phases ? { phases } : {}) };
-}
-function withoutNode(d: DiagramDraft, index: number): DiagramDraft {
-  const { id } = d.nodes[index]!;
-  const kept = (ids: string[]) => ids.filter((n) => n !== id);
-  const phases = d.phases?.map((p) => (p.nodes ? { ...p, nodes: kept(p.nodes) } : p));
-  const views = d.views?.map((v) => ({ ...v, nodes: kept(v.nodes) }));
-  return { ...d, nodes: d.nodes.toSpliced(index, 1), ...(phases ? { phases } : {}), ...(views ? { views } : {}) };
-}
 const cut = (s: string, n: number) => [...s].slice(0, n).join('');
+const quoted = (s: string) => [...s.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+const without = <T>(items: T[], out: T) => items.filter((x) => x !== out);
 
-/** Fixes that leave the choice of words or structure to the author. */
-const PROSE = [
-  /^split /,
-  /^move the detail into an evidence note$/,
-  /^merge nodes/,
-  /^describe the loop/,
-  /^use "(groups?|phases)" (instead|to band messages)$/,
-  /^add "lanes"/,
-  /^reorder the (phases|messages)/,
+type JsonSchema = { type?: string; enum?: unknown[]; pattern?: string; minItems?: number; required?: string[]; properties?: Record<string, JsonSchema>; items?: JsonSchema };
+const schemaAt = (path: Path) => path.reduce<JsonSchema | undefined>((s, k) => (typeof k === 'number' ? s?.items : s?.properties?.[k]), buildJsonSchema() as JsonSchema);
+/** The least an author can write where a value of this schema is asked for. */
+function least(schema: JsonSchema | undefined): unknown {
+  if (schema?.enum) return schema.enum[0];
+  if (schema?.type === 'object') return Object.fromEntries((schema.required ?? []).map((k) => [k, least(schema.properties![k])]));
+  if (schema?.type === 'array') return Array.from({ length: schema.minItems ?? 0 }, () => least(schema.items));
+  if (schema?.type === 'integer') return 1;
+  if (schema?.type === 'boolean') return true;
+  return ['x', 'https://acme.dev'].find((s) => new RegExp(schema?.pattern ?? '', 'u').test(s));
+}
+
+/** Advice on what the diagram should show, which takes its author to follow. */
+const EDITORIAL = [/^split it into an overview/, /^split it into one diagram per/, /^merge nodes/];
+
+/** Fixes that leave a choice to the author, who only needs one of the ways to work. */
+const CHOICES = [
+  /^set "(group|lane)": ".+" on its nodes$/,
+  /^list the /,
   /^replace "/,
-  /^remove or reverse the edge/,
-  /^ungroup its nodes/,
-  /^remove "phases" and show/,
+  /^reorder the /,
+  /^remove or reverse the edges? that feeds? back$/,
+  /^mark the feedback edges? /,
+  /^add an edge to or from/,
   /^add it to a phase's "nodes"$/,
+  /^ungroup its nodes and add them to a phase$/,
   /^move its nodes into one lane$/,
 ];
+export const leavesChoice = (fix: string) => CHOICES.some((c) => c.test(fix));
 
-type Rule = [RegExp, (m: RegExpMatchArray, at: { input: unknown; path: Path; diagnostic: Diagnostic }) => unknown[]];
+const node = (d: DiagramDraft, id: string, change: (n: DiagramNode) => DiagramNode): DiagramDraft => {
+  const at = d.nodes.findIndex((n) => n.id === id);
+  return { ...d, nodes: d.nodes.map((n, i) => (i === at ? change(n) : n)) };
+};
+const withNote = (n: DiagramNode): DiagramNode => ({ ...n, evidence: n.evidence?.length ? n.evidence.with(0, { ...n.evidence[0]!, note: 'x' }) : [{ file: 'src/api.ts', note: 'x' }] });
+const withRow = (n: DiagramNode, label: string, value: string): DiagramNode => ({ ...n, card: { ...n.card, rows: [...(n.card.rows ?? []), { label, value }] } });
+const ungrouped = ({ group: _, ...n }: DiagramNode): DiagramNode => n;
+const unlaned = ({ lane: _, ...n }: DiagramNode): DiagramNode => n;
+const inPhase = (d: DiagramDraft, i: number, ids: string[]): DiagramDraft => ({ ...d, phases: d.phases!.map((p, j) => (i === j ? { ...p, nodes: [...(p.nodes ?? []), ...ids] } : p)) });
+const orders = <T>(items: T[]): T[][] => (items.length < 2 ? [items] : items.flatMap((x, i) => orders(items.toSpliced(i, 1)).map((rest) => [x, ...rest])));
+
+/** Carries out what a removal says has to go along: `and "n" from phase "p"`, `and view "v", which lists nothing else`. */
+function alongWith(d: DiagramDraft, tail: string): DiagramDraft {
+  for (const [, id, list, name] of tail.matchAll(/ and (?:"([^"]+)" from )?(phase|view) "([^"]+)"/g)) {
+    if (list === 'view') d = { ...d, views: id ? d.views!.map((v) => (v.id === name ? { ...v, nodes: without(v.nodes, id) } : v)) : d.views!.filter((v) => v.id !== name) };
+    else if (!id) d = { ...d, phases: d.phases!.filter((p) => p.id !== name) };
+    else d = { ...d, phases: d.phases!.map((p) => (p.id === name ? { ...p, ...(p.nodes ? { nodes: without(p.nodes, id) } : {}), ...(p.edges ? { edges: without(p.edges, id) } : {}) } : p)) };
+  }
+  return d;
+}
+const withoutEdge = (d: DiagramDraft, index: number, tail = '') => alongWith({ ...d, edges: d.edges.toSpliced(index, 1) }, tail);
+
+/** Edges that lead back to a node still being followed, taken in document order: without them nothing goes round. */
+function feedback(d: DiagramDraft, members: string[]): number[] {
+  const inside = d.edges.flatMap((e, i) => (e.kind !== 'async' && e.kind !== 'return' && e.from !== e.to && members.includes(e.from) && members.includes(e.to) ? [{ ...e, i }] : []));
+  const [open, done, back] = [new Set<string>(), new Set<string>(), [] as number[]];
+  const follow = (id: string) => {
+    open.add(id);
+    for (const e of inside.filter((x) => x.from === id)) {
+      if (open.has(e.to)) back.push(e.i);
+      else if (!done.has(e.to)) follow(e.to);
+    }
+    open.delete(id);
+    done.add(id);
+  };
+  for (const id of members) if (!done.has(id)) follow(id);
+  return back;
+}
+
+interface At {
+  input: unknown;
+  path: Path;
+  diagnostic: Diagnostic;
+  d: DiagramDraft;
+}
+type Rule = [RegExp, (m: string[], at: At) => unknown[]];
+
+/** A key that moves takes its value along, or one of the type the fix asks for. */
+function moved({ input, path }: At, key: string, home: Path, as: string, tail: string): unknown {
+  const type = / and make it an? (\w+)/.exec(tail)?.[1];
+  const value = type ? least(schemaAt([...home, as])) : valueAt(input, [...path, key]);
+  const gone = edited(input, [...path, key], undefined);
+  const holder = (valueAt(gone, home) ?? {}) as Obj;
+  const given = Object.fromEntries([...tail.matchAll(/ and give "\w+" a "(\w+)"/g)].map(([, f]) => [f!, least(schemaAt([...home, f!]))]));
+  return edited(gone, home, { ...holder, ...given, [as]: value });
+}
+
 const RULES: Rule[] = [
-  [/^add the required "(.+)" field \((\w+)\)$/, ([, , type], { input, path }) => [edited(input, path, sample(type!))]],
-  [/^make (?:the diagram|item \d+ of ".*"|".*") an? (\w+)$/, ([, type], { input, path }) => [edited(input, path, sample(type!))]],
+  [/^add the required "(.+)" field \((\w+)\)$/, (_, { input, path }) => [edited(input, path, least(schemaAt(path)))]],
+  [/^make (?:the diagram|item \d+ of ".*"|".*") an? (\w+)$/, (_, { input, path }) => [edited(input, path, least(schemaAt(path)))]],
   [/^use one of: (.+)$/, ([, values], { input, path }) => values!.split(', ').map((v) => edited(input, path, v))],
   [/^keep at most (\d+) items$/, ([, n], { input, path }) => [edited(input, path, (valueAt(input, path) as unknown[]).slice(0, Number(n)))]],
-  [/^add at least (\d+) item\(s\)$/, ([, n], { input, path }) => [edited(input, path, Array.from({ length: Number(n) }, () => 'x'))]],
+  [/^add at least (\d+) item\(s\)$/, (_, { input, path }) => [edited(input, path, least(schemaAt(path)))]],
   [/^make ".+" (?:at most|at least) (-?[\d.e+]+)$/, ([, n], { input, path }) => [edited(input, path, Number(n))]],
   [/^make ".+" greater than (-?[\d.e+]+)$/, ([, n], { input, path }) => [edited(input, path, Number(n) + 1)]],
   [/^make ".+" less than (-?[\d.e+]+)$/, ([, n], { input, path }) => [edited(input, path, Number(n) - 1)]],
   [/^shorten ".+" to at most (\d+) characters$/, ([, n], { input, path }) => [edited(input, path, cut(valueAt(input, path) as string, Number(n)))]],
   [/^shorten to at most (\d+) characters$/, ([, n], { input, path, diagnostic }) => [edited(input, path, cut(diagnostic.evidence.text as string, Number(n)))]],
-  [/^shorten the value at (\S+) to give the label room$/, ([, value], { input }) => [edited(input, pathOf(value!), 'x')]],
+  [/^shorten the value at (\S+) to give the label room$/, ([, value], { input }) => [edited(input, pathOf(value!), cut((valueAt(input, pathOf(value!)) as string).trim(), 1))]],
   [/^give ".+" (?:a non-empty value|visible text)$/, (_, { input, path }) => [edited(input, path, 'x')]],
   [/^use a lowercase id such as "(.+)"$/, ([, id], { input, path }) => [edited(input, path, id)]],
   [/^use an http\(s\) URL$/, (_, { input, path }) => [edited(input, path, 'https://acme.dev')]],
   [/^use a repo-relative path like "(\S+)"/, ([, file], { input, path }) => [edited(input, path, file)]],
+  [/^rename "(.*)" to "(\w+)"((?: and .*)?)$/s, ([, from, to, tail], at) => [moved(at, from!, at.path, to!, tail!)]],
+  [/^move "(\w+)" into "(\w+)"(?: as "(\w+)")?((?: and .*)?)$/, ([, key, home, as, tail], at) => [moved(at, key!, [...at.path, home!], as ?? key!, tail!)]],
   [
-    /^rename "(.*)" to "(\w+)"$/s,
-    ([, from, to], { input, path }) => {
-      const value = valueAt(input, [...path, from!]);
-      return [edited(edited(input, [...path, from!], undefined), [...path, to!], value)];
-    },
-  ],
-  [
-    /^move "(\w+)" into "(\w+)"(?: as "(\w+)")?$/,
-    ([, key, home, as], { input, path }) => {
-      const value = valueAt(input, [...path, key!]);
-      const holder = (valueAt(input, [...path, home!]) ?? {}) as Obj;
-      return [edited(edited(input, [...path, key!], undefined), [...path, home!], { ...holder, [as ?? key!]: value })];
-    },
-  ],
-  [
-    /^move "(\w+)" up to the enclosing object$/,
-    ([, key], { input, path }) => {
-      const up = typeof path.at(-1) === 'number' ? path.slice(0, -2) : path.slice(0, -1);
-      return [edited(edited(input, [...path, key!], undefined), [...up, key!], valueAt(input, [...path, key!]))];
+    /^move "(\w+)" up to the enclosing object((?: and .*)?)$/,
+    ([, key, tail], at) => {
+      const up = typeof at.path.at(-1) === 'number' ? at.path.slice(0, -2) : at.path.slice(0, -1);
+      if (Object.hasOwn(valueAt(at.input, up) as Obj, key!)) throw new Error(`"${key}" is taken there, by a value of its own`);
+      return [moved(at, key!, up, key!, tail!)];
     },
   ],
   [/^remove "(.*)" \(not valid here; allowed: .*\)$/s, ([, key], { input, path }) => [edited(input, [...path, key!], undefined)]],
   [/^use "(\w[\w-]*)"$/, ([, id], { input, path }) => [edited(input, path, id)]],
   [/^rename to a unique id, e\.g\. "(.+)"$/, ([, id], { input, path }) => [edited(input, path, id)]],
   [/^remove the (?:duplicate|group|lane|phase|view)$/, (_, { input, path }) => [edited(input, path.slice(0, 2), undefined)]],
-  [/^remove the node$/, (_, { input, path }) => [withoutNode(input as DiagramDraft, path[1] as number)]],
-  [/^remove the edge$/, (_, { input, path }) => [withoutEdge(input as DiagramDraft, path[1] as number)]],
+  [/^remove the node((?: and .*)?)$/, ([, tail], { d, path }) => [alongWith({ ...d, nodes: d.nodes.toSpliced(path[1] as number, 1) }, tail!)]],
+  [/^remove the edge((?: and .*)?)$/, ([, tail], { d, path }) => [withoutEdge(d, path[1] as number, tail)]],
+  [/^merge "(.+)" into ".+" \(one label for both\)((?: and .*)?)$/, ([, , tail], { d, path }) => [withoutEdge(d, path[1] as number, tail)]],
   [
-    /^remove "(parent|group)" or add group "(.+)"$/,
-    ([, , id], { input, path }) => [edited(input, path, undefined), { ...(input as Obj), groups: [...((input as DiagramDraft).groups ?? []), { id, label: 'x' }] }],
+    /^describe the loop in (a card row|an evidence note) instead((?: and .*)?)$/,
+    ([, where, tail], { d, path }) => [node(withoutEdge(d, path[1] as number, tail), d.edges[path[1] as number]!.from, (n) => (where === 'a card row' ? withRow(n, 'Loop', 'x') : withNote(n)))],
   ],
-  [/^add lane "(.+)"$/, ([, id], { input }) => [{ ...(input as Obj), lanes: [...(input as DiagramDraft).lanes!, { id, label: 'x' }] }]],
+  [/^remove "(?:parent|group)" or add group "(.+)"$/, ([, id], { input, path, d }) => [edited(input, path, undefined), { ...d, groups: [...(d.groups ?? []), { id, label: 'x' }] }]],
+  [/^add lane "(.+)"$/, ([, id], { d }) => [{ ...d, lanes: [...d.lanes!, { id, label: 'x' }] }]],
   [
-    /^add node "(.+)" or remove the edge$/,
-    ([, id], { input, path }) => {
-      const d = input as DiagramDraft;
+    /^add node "(.+?)" or remove the edge((?: and .*)?)$/,
+    ([, id, tail], { d, path }) => {
       const lane = isLaneKind(d.kind) ? d.lanes?.[0]?.id : undefined;
       const type = d.kind === 'lifecycle' ? 'active' : 'service';
-      return [{ ...d, nodes: [...d.nodes, { id, type, ...(lane ? { lane } : {}), card: { title: 'x' } }] }, withoutEdge(d, path[1] as number)];
+      return [{ ...d, nodes: [...d.nodes, { id, type, ...(lane ? { lane } : {}), card: { title: 'x' } }] }, withoutEdge(d, path[1] as number, tail)];
     },
   ],
-  [/^remove "(.+)" from the (?:phase|view)$/, (_, { input, path }) => [edited(input, path, undefined)]],
-  [/^remove "parent" from one of: (.+)$/, ([, ids], { input }) => ids!.split(', ').map((id) => edited(input, ['groups', (input as DiagramDraft).groups!.findIndex((g) => g.id === id), 'parent'], undefined))],
+  [/^remove "(.+)" from the (?:phase|view)$/, ([, id], { input, path }) => [edited(input, path.slice(0, -1), without(valueAt(input, path.slice(0, -1)) as string[], id!))]],
+  [/^remove "parent" from one of: (.+)$/, ([, ids], { input, d }) => ids!.split(', ').map((id) => edited(input, ['groups', d.groups!.findIndex((g) => g.id === id), 'parent'], undefined))],
   [
     /^merge the two rows into one/,
     (_, { input, path, diagnostic }) => {
@@ -118,80 +162,146 @@ const RULES: Rule[] = [
       return [edited(edited(input, [...first, 'value'], [...new Set(values)].join(', ')), path.slice(0, -1), undefined)];
     },
   ],
-  [/^give the second row its own label$/, (_, { input, path }) => [edited(input, path, 'own')]],
+  [/^give the second row its own label$/, (_, { input, path }) => [edited(input, path, `own ${path.at(-2)}`)]],
   [/^add "stats"$/, (_, { input, path }) => [edited(input, [...path.slice(0, -1), 'stats'], [{ value: '1', label: 'x' }])]],
+  [/^move (?:the note|it) into a card row$/, (_, { input, path }) => [edited(edited(input, path, undefined), path.slice(0, 2), withRow(valueAt(edited(input, path, undefined), path.slice(0, 2)) as DiagramNode, 'Note', valueAt(input, path) as string))]],
   [
-    /^move (?:the note|it) into a card row$/,
-    (_, { input, path }) => {
-      const card = path.slice(0, -1);
-      const rows = (valueAt(input, [...card, 'rows']) ?? []) as unknown[];
-      return [edited(edited(input, path, undefined), [...card, 'rows'], [...rows, { label: 'own', value: 'x' }])];
+    /^move the detail into (a card row|an evidence note)$/,
+    ([, where], { input, path, diagnostic }) => {
+      const rest = edited(input, path, diagnostic.evidence.maxChars ? cut(diagnostic.evidence.text as string, diagnostic.evidence.maxChars as number) : undefined);
+      const n = valueAt(rest, path.slice(0, 2)) as DiagramNode;
+      return [edited(rest, path.slice(0, 2), where === 'a card row' ? withRow(n, 'Detail', 'x') : withNote(n))];
     },
   ],
-  [/^move the detail into a card row$/, (_, { input, path }) => [edited(input, path, 'x')]],
   [/^add "left" or "right"$/, (_, { input, path }) => ['left', 'right'].map((side) => edited(input, [...path, side], { text: 'x' }))],
   [
     /^add an edge to or from "(.+)"$/,
-    ([, id], { input }) => {
-      const d = input as DiagramDraft;
-      const other = d.nodes.find((n) => n.id !== id)?.id ?? 'elsewhere';
-      return [[id, other], [other, id]].map(([from, to]) => ({ ...d, edges: [...d.edges, { id: 'added', from, to }] }));
-    },
+    ([, id], { d }) => d.nodes.filter((n) => n.id !== id).flatMap((n) => [[id!, n.id], [n.id, id!]]).map(([from, to]) => ({ ...d, edges: [...d.edges, { id: 'added', from, to }] })),
   ],
-  [/^merge "(.+)" into ".+" \(one label for both\)$/, (_, { input, path }) => [withoutEdge(input as DiagramDraft, path[1] as number)]],
   [
-    /^mark the feedback edge "kind": "async"$/,
-    (_, { input, diagnostic }) => {
-      const d = input as DiagramDraft;
-      const members = diagnostic.evidence.nodes as string[];
-      return [{ ...d, edges: d.edges.map((e) => (members.includes(e.from) && members.includes(e.to) ? { ...e, kind: 'async' } : e)) }];
+    /^remove or reverse the edge(s?) that feeds? back$/,
+    ([, all], { d, diagnostic }) => {
+      const back = feedback(d, diagnostic.evidence.nodes as string[]);
+      const sets = all ? [back] : back.map((i) => [i]);
+      return sets.flatMap((set) => [
+        { ...d, edges: d.edges.filter((_, i) => !set.includes(i)) },
+        { ...d, edges: d.edges.map((e, i) => (set.includes(i) ? { ...e, from: e.to, to: e.from } : e)) },
+      ]);
     },
   ],
-  [/^list the node ids this view focuses$/, (_, { input, path }) => [edited(input, path, [(input as DiagramDraft).nodes[0]!.id])]],
-  [/^set "(group|lane)": "(.+)"(?: on its nodes)?$/, ([, key, id], { input, path }) => [edited(input, [...(path[0] === 'nodes' ? path : ['nodes', 0]), key!], id)]],
+  [
+    /^mark the feedback edge(s?) "kind": "async"$/,
+    ([, all], { d, diagnostic }) => {
+      const back = feedback(d, diagnostic.evidence.nodes as string[]);
+      return (all ? [back] : back.map((i) => [i])).map((set) => ({ ...d, edges: d.edges.map((e, i) => (set.includes(i) ? { ...e, kind: 'async' } : e)) }));
+    },
+  ],
+  [/^list the node ids this view focuses$/, (_, { input, path, d }) => d.nodes.map((n) => edited(input, path, [n.id]))],
+  [/^set "lane": "([^"]+)"$/, ([, lane], { input, path }) => [edited(input, [...path, 'lane'], lane)]],
+  [/^set "group": "(.+)" on its nodes$/, ([, group], { d }) => d.nodes.map((n) => ({ ...d, nodes: d.nodes.map((m) => (m === n ? { ...m, group } : m)) }))],
+  [/^set "lane": "(.+)" on its nodes$/, ([, lane], { d }) => d.nodes.map((n) => ({ ...d, nodes: d.nodes.map((m) => (m === n || (n.group !== undefined && m.group === n.group) ? { ...m, lane } : m)) }))],
   [/^remove "density" to use full cards$/, (_, { input }) => [edited(input, ['density'], undefined)]],
   [/^set "density": "compact"$/, (_, { input }) => [edited(input, ['density'], 'compact')]],
+  [/^list the (nodes|edges) this phase spans in/, ([, key], { input, path, d }) => d[key as Listed].map((x) => edited(input, [...path, key!], [x.id]))],
   [
-    /^list the (nodes|edges) this phase spans in/,
-    ([, key], { input, path }) => {
-      const d = input as DiagramDraft;
-      const taken = new Set(d.phases!.flatMap((p) => p[key as 'nodes' | 'edges'] ?? []));
-      const free = d[key as 'nodes' | 'edges'].find((x) => !taken.has(x.id));
-      return free ? [edited(input, [...path, key!], [free.id])] : [];
+    /^replace "(nodes|edges)" with the "(nodes|edges)" this phase spans$/,
+    ([, out, key], { input, path, d }) => {
+      const phase = d.phases![path[1] as number]!;
+      const lists = phase[key as Listed]?.length ? [phase[key as Listed]] : d[key as Listed].map((x) => [x.id]);
+      return lists.map((ids) => edited(edited(input, ['phases', path[1]!, out!], undefined), ['phases', path[1]!, key!], ids));
     },
   ],
   [
-    /^remove "(.+)" from one of the two phases$|^remove "(.+)" from its phase$/,
-    ([, one, its], { input }) => {
-      const d = input as DiagramDraft;
-      const id = one ?? its!;
-      const key = d.kind === 'sequence' ? 'edges' : 'nodes';
-      const holders = d.phases!.flatMap((p, i) => (p[key]?.includes(id) ? [i] : []));
-      return (one ? holders : [holders]).map((out) => ({ ...d, phases: d.phases!.map((p, i) => ([out].flat().includes(i) ? { ...p, [key]: p[key]!.filter((x) => x !== id) } : p)) }));
+    /^remove "([^"]+)" from (one of the two phases|its phase|phase "([^"]+)")$/,
+    ([, id, where, name], { d, path }) => {
+      const key: Listed = d.kind === 'sequence' ? 'edges' : 'nodes';
+      const holders = d.phases!.flatMap((p, i) => (p[key]?.includes(id!) && (!name || p.id === name) ? [i] : []));
+      const named = holders.includes(path[1] as number) ? [path[1] as number] : holders.slice(0, 1);
+      const sets = where === 'one of the two phases' ? holders.map((i) => [i]) : [name ? named : holders];
+      return sets.map((set) => ({ ...d, phases: d.phases!.map((p, i) => (set.includes(i) ? { ...p, [key]: without(p[key]!, id!) } : p)) }));
     },
   ],
-  [/^list only messages after "(.+)" in ".+"$/, ([, last], { input, path }) => {
-    const d = input as DiagramDraft;
-    const row = new Map(d.edges.map((e, i) => [e.id, i]));
-    return [edited(input, [...path, 'edges'], (valueAt(input, [...path, 'edges']) as string[]).filter((e) => row.get(e)! > row.get(last!)!))];
+  [
+    /^list only messages after "(.+)" in ".+"$/,
+    ([, last], { input, path, d }) => {
+      const row = (id: string) => d.edges.findIndex((e) => e.id === id);
+      return [edited(input, [...path, 'edges'], d.phases![path[1] as number]!.edges!.filter((e) => row(e) > row(last!)))];
+    },
+  ],
+  [/^reorder the phases(?: to follow the messages)?$/, (_, { d }) => orders(d.phases!).map((phases) => ({ ...d, phases }))],
+  [
+    /^reorder the messages so the band is contiguous$/,
+    (_, { d, path, diagnostic }) => {
+      const out = new Set(diagnostic.evidence.unlisted as string[]);
+      const [first, last] = [d.edges.findIndex((e) => out.has(e.id)), d.edges.findLastIndex((e) => out.has(e.id))];
+      const listed = new Set(d.phases![path[1] as number]!.edges);
+      const rows = d.edges.flatMap((e, i) => (listed.has(e.id) ? [i] : []));
+      const [from, to] = [Math.min(first, ...rows), Math.max(last, ...rows) + 1];
+      const span = d.edges.slice(from, to);
+      const [others, own] = [span.filter((e) => out.has(e.id)), span.filter((e) => !out.has(e.id))];
+      return Array.from({ length: 2 ** others.length }, (_, bits) => {
+        const [before, after] = [others.filter((_e, i) => bits & (1 << i)), others.filter((_e, i) => !(bits & (1 << i)))];
+        return { ...d, edges: [...d.edges.slice(0, from), ...before, ...own, ...after, ...d.edges.slice(to)] };
+      });
+    },
+  ],
+  [/^add (".+") to the phase$/, ([, ids], { input, path }) => [edited(input, path, [...(valueAt(input, path) as string[]), ...quoted(ids!)])]],
+  [/^add (".+") to the group$/, ([, ids], { d, diagnostic }) => {
+    const { id: group } = diagnostic.evidence;
+    const lane = d.nodes.find((n) => n.group === group && n.lane !== undefined)?.lane;
+    return [{ ...d, nodes: d.nodes.map((n) => (quoted(ids!).includes(n.id) && n.lane === lane ? { ...n, group } : n)) }];
   }],
-  [
-    /^add (".+") to the (phase|group)$/,
-    ([, ids, home], { input, path, diagnostic }) => {
-      const list = [...ids!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
-      if (home === 'phase') return [edited(input, path, [...(valueAt(input, path) as string[]), ...list])];
-      const d = input as DiagramDraft;
-      return [{ ...d, nodes: d.nodes.map((n) => (list.includes(n.id) ? { ...n, group: diagnostic.evidence.id } : n)) }];
-    },
-  ],
-  [/^add the call from "(.+)" to "(.+)" before it$/, ([, from, to], { input, path }) => {
-    const d = clone(input) as DiagramDraft;
-    d.edges.splice(path[1] as number, 0, { id: 'added', from: from!, to: to! });
-    return [d];
+  [/^split the group into neighbouring steps$/, (_, { d, diagnostic }) => {
+    const inGroup = d.nodes.filter((n) => n.group === diagnostic.evidence.id);
+    const own = new Map(inGroup.slice(1).map((n, i) => [n, `part-${i}`]));
+    return [{ ...d, groups: [...d.groups!, ...[...own.values()].map((id) => ({ id, label: 'x' }))], nodes: d.nodes.map((n) => (own.has(n) ? { ...n, group: own.get(n) } : n)) }];
   }],
+  [/^split it into one group per lane$/, (_, { d, diagnostic }) => {
+    const [, ...rest] = diagnostic.evidence.lanes as string[];
+    const part = (n: DiagramNode) => (n.group === diagnostic.evidence.id && rest.includes(n.lane!) ? { ...n, group: `part-${n.lane}` } : n);
+    return [{ ...d, groups: [...d.groups!, ...rest.map((l) => ({ id: `part-${l}`, label: 'x' }))], nodes: d.nodes.map(part) }];
+  }],
+  [/^move its nodes into one lane$/, (_, { d, diagnostic }) => (diagnostic.evidence.lanes as string[]).map((lane) => ({ ...d, nodes: d.nodes.map((n) => (n.group === diagnostic.evidence.id ? { ...n, lane } : n)) }))],
+  [/^add the call from "(.+)" to "(.+)" before it$/, ([, from, to], { d, path }) => [{ ...d, edges: d.edges.toSpliced(path[1] as number, 0, { id: 'added', from: from!, to: to! }) }]],
   [/^remove "kind": "return" if it is a call of its own$/, (_, { input, path }) => [edited(input, [...path, 'kind'], undefined)]],
   [/^mark it "kind": "return" if it loops back on purpose$/, (_, { input, path }) => [edited(input, [...path, 'kind'], 'return')]],
-  [/^put "(.+)" in a phase$/, ([, id], { input }) => (input as DiagramDraft).phases!.map((_p, i) => edited(input, ['phases', i, 'nodes'], [...((input as DiagramDraft).phases![i]!.nodes ?? []), id]))],
+  [/^put "(.+)" in a phase$/, ([, id], { d }) => d.phases!.map((_, i) => inPhase(d, i, [id!]))],
+  [/^add it to a phase's "nodes"$/, (_, { d, diagnostic }) => d.phases!.map((_, i) => inPhase(d, i, [diagnostic.evidence.id as string]))],
+  [/^ungroup its nodes and add them to a phase$/, (_, { d, diagnostic }) => {
+    const members = d.nodes.filter((n) => n.group === diagnostic.evidence.id);
+    const nodes = d.nodes.map((n) => (members.includes(n) ? ungrouped(n) : n));
+    const placed = new Set([...nodes.filter((n) => n.group !== undefined).map((n) => n.id), ...d.phases!.flatMap((p) => p.nodes ?? [])]);
+    return d.phases!.map((_, i) => inPhase({ ...d, nodes }, i, members.map((n) => n.id).filter((id) => !placed.has(id))));
+  }],
+  [/^remove "phases" and show the stages as groups$/, (_, { d }) => {
+    const { phases, ...rest } = d;
+    const nodes = d.nodes.map((n) => {
+      const stage = phases!.findIndex((p) => p.nodes?.includes(n.id));
+      return n.group === undefined && stage >= 0 ? { ...n, group: `stage-${stage}` } : n;
+    });
+    const stages = phases!.map((p, i) => ({ id: `stage-${i}`, label: p.label })).filter((g) => nodes.some((n) => n.group === g.id));
+    return [{ ...rest, groups: [...(d.groups ?? []), ...stages], nodes }];
+  }],
+  [/^use "group" instead$/, (_, { d, path }) => {
+    const n = d.nodes[path[1] as number]!;
+    const groups = d.groups?.some((g) => g.id === n.lane) ? d.groups : [...(d.groups ?? []), { id: n.lane!, label: 'x' }];
+    return [{ ...d, groups, nodes: d.nodes.with(path[1] as number, { ...unlaned(n), group: n.lane! }) }];
+  }],
+  [/^use "groups" instead$/, (_, { d }) => {
+    const { lanes, ...rest } = d;
+    const own = lanes!.filter((l, i) => !d.groups?.some((g) => g.id === l.id) && lanes!.findIndex((x) => x.id === l.id) === i).map((l) => ({ id: l.id, label: l.label }));
+    return [{ ...rest, groups: [...(d.groups ?? []), ...own], nodes: d.nodes.map((n) => (lanes!.some((l) => l.id === n.lane) ? { ...unlaned(n), group: n.lane! } : n)) }];
+  }],
+  [/^use "phases" to band messages$/, (_, { d }) => {
+    const { groups: _groups, ...rest } = d;
+    const band = d.phases || !d.edges.length ? {} : { phases: [{ id: 'band', label: 'x', edges: [d.edges[0]!.id] }] };
+    return [{ ...rest, ...band, nodes: d.nodes.map(ungrouped) }];
+  }],
+  [/^remove "groups" and the "group" of its nodes$/, (_, { d }) => {
+    const { groups: _groups, ...rest } = d;
+    return [{ ...rest, nodes: d.nodes.map(ungrouped) }];
+  }],
+  [/^add "lanes": \[.*\] and set each node's "lane"$/, (_, { d }) => [{ ...d, lanes: [{ id: 'added', label: 'x' }], nodes: d.nodes.map((n) => ({ ...n, lane: 'added' })) }]],
   [
     /^remove "([^"]*)"$/s,
     ([, key], { input, path }) => {
@@ -203,13 +313,13 @@ const RULES: Rule[] = [
   ],
 ];
 
-/** `input` after each way of taking `fix`, or null for advice only an author can turn into an edit. */
+/** `input` after each way of doing exactly what `fix` says, or null for advice only an author can turn into an edit. */
 export function applyFix(input: unknown, diagnostic: Diagnostic, fix: string): unknown[] | null {
   const path = pathOf(diagnostic.subject);
   for (const [pattern, apply] of RULES) {
-    const m = fix.match(pattern);
-    if (m) return apply(m, { input, path, diagnostic });
+    const m = pattern.exec(fix);
+    if (m) return apply([...m] as string[], { input, path, diagnostic, d: input as DiagramDraft });
   }
-  if (PROSE.some((p) => p.test(fix))) return null;
+  if (EDITORIAL.some((p) => p.test(fix))) return null;
   throw new Error(`no way to apply ${JSON.stringify(fix)} (${diagnostic.code})`);
 }

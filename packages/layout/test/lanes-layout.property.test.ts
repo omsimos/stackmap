@@ -9,6 +9,9 @@ import { box, crosses, flaws, holds, overlaps, pill, portRuns, runLength, runsOf
 const PHASE_HEADER_BOTTOM = 80;
 const TWO_STUBS = 40;
 const WIDEST_GUTTER = 176;
+const START_MARKER = 28;
+/** Five to a side, less the one a start marker covers. */
+const PORTS_LEFT_AND_RIGHT = 9;
 
 const holdsFor = (rule: (d: DiagramDraft, out: LaidOutDiagram) => void, size = { nodes: 9, edges: 14 }, numRuns = 300) =>
   fc.assert(
@@ -19,7 +22,7 @@ const pairs = <T>(list: T[]) => list.flatMap((a, i) => list.slice(i + 1).map((b)
 const shortText = fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz '), minLength: 1, maxLength: 12 }).filter((t) => t.trim() === t);
 type Ends = { from: string; to: string };
 const betweenTwoCards = (e: Ends) => e.from !== e.to;
-const shareNoEnd = (a: Ends, b: Ends) => betweenTwoCards(a) && betweenTwoCards(b) && a.from !== b.from && a.to !== b.to;
+const shareNoEnd = (a: Ends, b: Ends) => a.from !== b.from && a.to !== b.to;
 
 describe('lanes', () => {
   it('hold their cards beside the rail and their groups whole, one lane under the other', () =>
@@ -74,25 +77,53 @@ describe('lane routes', () => {
       }
     }));
 
+  it('stay inside the diagram, however many leave one card', () =>
+    fc.assert(
+      fc.property(laneDraft({ nodes: 2, edges: 40 }, { nodes: 1, edges: 20 }), (d) => {
+        const out = layoutLanes(d);
+        for (const e of d.edges) expect(holds(box(out.bounds), spanOf(out.edges[e.id]!)), e.id).toBe(true);
+      }),
+      { numRuns: 100, endOnFailure: true },
+    ));
+
   it('never cross a card', () =>
     holdsFor((d, out) => {
       for (const e of d.edges) for (const run of runsOf(out.edges[e.id]!)) for (const card of Object.values(out.nodes)) expect(crosses(run, card), e.id).toBe(false);
     }));
 
-  it('never run along the bottom edge of a lane or of the phase headers', () =>
+  it('never cross the label of a lane, the title of a group or the marker of a start state', () =>
+    fc.assert(
+      fc.property(laneDraft({ nodes: 12, edges: 12 }, { nodes: 5, edges: 4 }), (d) => {
+        const out = layoutLanes(d);
+        const marks: Rect[] = [
+          ...Object.values(out.lanes!).map((l) => ({ ...l, width: LANE_HEAD - 28 })),
+          ...(d.groups ?? []).map((g) => ({ x: out.groups[g.id]!.x, y: out.groups[g.id]!.y + 4, width: labelWidth(g.label) + 24, height: GROUP_LABEL - 8 })),
+          ...d.nodes.filter((n) => n.type === 'start').map(({ id }) => ({ x: out.nodes[id]!.x - START_MARKER, y: out.nodes[id]!.y + out.nodes[id]!.height / 2 - 8, width: START_MARKER, height: 16 })),
+        ];
+        for (const e of d.edges) for (const run of runsOf(out.edges[e.id]!)) for (const mark of marks) expect(crosses(run, mark), e.id).toBe(false);
+      }),
+      { numRuns: 500 },
+    ));
+
+  it('never run along one line with an edge that shares neither end with them', () =>
+    fc.assert(
+      fc.property(laneDraft({ nodes: 12, edges: 12 }, { nodes: 5, edges: 4 }), (d) => {
+        const out = layoutLanes(d);
+        for (const [a, b] of pairs(d.edges)) {
+          if (a.from === b.from || a.to === b.to) continue;
+          for (const p of runsOf(out.edges[a.id]!)) for (const q of runsOf(out.edges[b.id]!)) expect(sharedLength(p, q), `${a.id} on ${b.id}`).toBeLessThanOrEqual(0.5);
+        }
+      }),
+      { numRuns: 500, endOnFailure: true },
+    ));
+
+  it('never leave a card where another edge enters it', () =>
     holdsFor((d, out) => {
-      const ruled = [...Object.values(out.lanes!).map((l) => l.y + l.height), ...(d.phases ? [PHASE_HEADER_BOTTOM] : [])];
-      for (const e of d.edges) for (const [a, b] of runsOf(out.edges[e.id]!)) expect(a.y === b.y && ruled.includes(a.y), e.id).toBe(false);
+      const leaving = new Set(d.edges.map((e) => JSON.stringify(out.edges[e.id]![0])));
+      for (const e of d.edges) expect(leaving.has(JSON.stringify(out.edges[e.id]!.at(-1))), e.id).toBe(false);
     }));
 
-  it('from one card to another never leave a card where such an edge enters it', () =>
-    holdsFor((d, out) => {
-      const between = d.edges.filter((e) => e.from !== e.to);
-      const leaving = new Set(between.map((e) => JSON.stringify(out.edges[e.id]![0])));
-      for (const e of between) expect(leaving.has(JSON.stringify(out.edges[e.id]!.at(-1))), e.id).toBe(false);
-    }));
-
-  it('from one card to another never share the straight run at a card, unless they leave or enter the same one', () =>
+  it('never share the straight run at a card, unless they leave or enter the same one', () =>
     holdsFor((d, out) => {
       for (const [a, b] of pairs(d.edges)) {
         if (!shareNoEnd(a, b)) continue;
@@ -101,16 +132,38 @@ describe('lane routes', () => {
     }));
 });
 
-it('routes keep off the cards, and those from one card to another off each other there, in a crowded diagram too', () =>
+it('routes keep off the cards, the edges of the lanes and those of the phase headers, and off each other at a card, in a crowded diagram too', () =>
   fc.assert(
     fc.property(laneDraft({ nodes: 6, edges: 30 }, { nodes: 5, edges: 20 }), (d) => {
       const out = layoutLanes(d);
+      const ruled = [...Object.values(out.lanes!).flatMap((l) => [l.y, l.y + l.height]), ...(d.phases ? [PHASE_HEADER_BOTTOM] : [])];
+      for (const e of d.edges) for (const [a, b] of runsOf(out.edges[e.id]!)) expect(a.y === b.y && ruled.includes(a.y), e.id).toBe(false);
       for (const e of d.edges) for (const run of runsOf(out.edges[e.id]!)) for (const card of Object.values(out.nodes)) expect(crosses(run, card), e.id).toBe(false);
       for (const [a, b] of pairs(d.edges)) if (shareNoEnd(a, b)) for (const p of portRuns(out.edges[a.id]!)) for (const q of portRuns(out.edges[b.id]!)) expect(sharedLength(p, q), `${a.id} on ${b.id}`).toBeLessThanOrEqual(0.5);
     }),
     // Shrinking a crowd outlasts the test's timeout; the seed it reports replays it.
     { numRuns: 400, endOnFailure: true },
   ));
+
+describe('two edges between the same cards, or of different tones, never leave or enter a card at one point while its sides have a port for each', () => {
+  const portsApart = (edges: DiagramDraft['edges'], d: DiagramDraft, out: LaidOutDiagram) => {
+    const tone = (e: DiagramDraft['edges'][number]) => `${e.tone} ${e.kind === 'return'}`;
+    const isRoomy = (card: string) => d.edges.flatMap((e) => [e.from, e.to]).filter((end) => end === card).length <= PORTS_LEFT_AND_RIGHT;
+    for (const [a, b] of pairs(edges)) {
+      if (tone(a) === tone(b) && (a.from !== b.from || a.to !== b.to)) continue;
+      if (a.from === b.from && isRoomy(a.from)) expect(out.edges[a.id]![0], `${a.id} and ${b.id} leave ${a.from}`).not.toEqual(out.edges[b.id]![0]);
+      if (a.to === b.to && isRoomy(a.to)) expect(out.edges[a.id]!.at(-1), `${a.id} and ${b.id} enter ${a.to}`).not.toEqual(out.edges[b.id]!.at(-1));
+    }
+  };
+
+  it('self-loops included', () => holdsFor((d, out) => portsApart(d.edges, d, out), { nodes: 4, edges: 14 }));
+
+  it('in a crowded diagram too', () =>
+    fc.assert(
+      fc.property(laneDraft({ nodes: 6, edges: 30 }, { nodes: 5, edges: 20 }), (d) => portsApart(d.edges.filter(betweenTwoCards), d, layoutLanes(d))),
+      { numRuns: 400, endOnFailure: true },
+    ));
+});
 
 it('routes back over the top lane never run along the phase headers', () =>
   fc.assert(

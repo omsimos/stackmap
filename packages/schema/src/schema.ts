@@ -7,10 +7,15 @@ import { DIAGRAM_KINDS, NODE_TYPES } from '@stackmap/core';
 export const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 // Size caps keep validation and layout fast and the diagram readable; beyond them, split into views.
 export const LIMITS = { rows: 6, stats: 3, evidence: 8, edgeLabel: 24, nodes: 500, edges: 2000, groups: 200, views: 50, laneNodes: 200, lanes: 20, phases: 20, notes: 6, noteItems: 6 } as const;
-export const VISIBLE_TEXT = /\S/;
+/**
+ * A character that shows: not white space, nor one drawn as nothing (joiners, fillers, selectors). A plain list up to
+ * U+FFFF, because every regex engine that reads the published schema has to take it.
+ */
+export const VISIBLE_TEXT =
+  /[^\s\u007f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufffb]/;
 
 const id = z.string().regex(ID_PATTERN);
-const text = z.string().regex(VISIBLE_TEXT);
+const text = z.string().regex(VISIBLE_TEXT, 'Invalid string: no visible text');
 // A regex rather than z.url(): it carries into the JSON Schema, and only http(s) may become a link.
 export const HTTP_URL = /^https?:\/\/\S+$/;
 /** Repo-relative: no leading "/", no ".." segment, no backslash, no scheme; evidence links join it onto source.url. */

@@ -1,5 +1,5 @@
 import { assignColumns, backEdges, cardSize, COMPACT, round, type DiagramDraft, type DiagramEdge, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
-import { boundsWithLabels, labelWidth, placeLabels } from './labels';
+import { boundsWithLabels, EDGE_ROOM, labelWidth, placeLabels } from './labels';
 
 export { assignColumns, backEdges } from '@stackmap/core';
 import { nudge, routeEdges, STUB, type PortChoice, type RouteRequest } from './route';
@@ -168,12 +168,15 @@ export function layoutLanes(draft: DiagramDraft): LaidOutDiagram {
     })
     .sort((a, b) => a.order - b.order);
   const ends = Object.fromEntries(draft.edges.map((e) => [e.id, { from: e.from, to: e.to }]));
-  const routed = nudge(routeEdges(rects, requests, { xs, ys, ruled }, obstacles), ends, Object.values(rects), ruled);
+  const routed = nudge(routeEdges(rects, requests, { xs, ys, ruled }, obstacles), ends, Object.values(rects), ruled, obstacles);
 
   const edges: Record<string, Point[]> = Object.fromEntries(draft.edges.map((e) => [e.id, routed[e.id]!.map((p) => ({ x: round(p.x), y: round(p.y) }))]));
   const { labels } = placeLabels(draft.edges, edges, Object.values(rects), false, frames);
 
-  const height = y - LANE_GAP + PAD;
+  // Many edges side by side can run past the lanes.
+  const drawn = Object.values(edges).flat();
+  const width = Math.max(bandX + bandW + PAD, ...drawn.map((p) => p.x + EDGE_ROOM));
+  const height = Math.max(y - LANE_GAP + PAD, ...drawn.map((p) => p.y + EDGE_ROOM));
   return {
     draft,
     nodes: rects,
@@ -182,6 +185,6 @@ export function layoutLanes(draft: DiagramDraft): LaidOutDiagram {
     lanes: laneRects,
     phases: phaseRects,
     labels,
-    bounds: boundsWithLabels({ width: round(bandX + bandW + PAD), height: round(height) }, draft.edges, labels),
+    bounds: boundsWithLabels({ width: round(width), height: round(height) }, draft.edges, labels),
   };
 }

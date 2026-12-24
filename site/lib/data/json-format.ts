@@ -14,7 +14,7 @@ function inline(v: Json): string {
 // `lead` is what precedes the value on its line (indent and key), so the width check counts the whole line.
 function format(v: Json, indent: string, lead: number, trail: number): string {
   const one = inline(v);
-  if (!v || typeof v !== 'object' || lead + one.length + trail <= WIDTH) return one;
+  if (!v || typeof v !== 'object' || !Object.keys(v).length || lead + one.length + trail <= WIDTH) return one;
   const inner = `${indent}  `;
   if (Array.isArray(v)) {
     return `[\n${v.map((x, i) => inner + format(x, inner, inner.length, i < v.length - 1 ? 1 : 0)).join(',\n')}\n${indent}]`;

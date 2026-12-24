@@ -32,6 +32,7 @@ export function ExportMenu() {
     byKey.current = keyboard;
     // The last export's message makes way for the menu, which would otherwise open on top of an error.
     if (!open) setStatus(IDLE);
+    else button.current?.focus();
     setOpen(!open);
   };
   // The menu is right-aligned under the button: grow it from the button's centre.
@@ -58,8 +59,11 @@ export function ExportMenu() {
     } catch (e) {
       setStatus({ kind: 'error', text: `Export failed: ${(e as Error).message}` });
     }
-    button.current?.focus();
   };
+  // The chosen item is gone and the button was disabled meanwhile, so focus is nowhere, unless the user has moved on.
+  useEffect(() => {
+    if ((status.kind === 'done' || status.kind === 'error') && document.activeElement === document.body) button.current?.focus();
+  }, [status]);
   // A diagram past the canvas limit is exported smaller; say so rather than pretend it's 2×.
   const scaled = (asked: number, got: number) => (got < asked ? ` at ${got.toFixed(2)}× (browser canvas limit)` : '');
   const png = (scale: 1 | 2) => async () => {
@@ -127,7 +131,8 @@ export function ExportMenu() {
     });
 
   return (
-    <div ref={root} className="relative ml-1">
+    // A press here while the menu is open would move focus out of it (Safari: to nothing) and close it before the click lands.
+    <div ref={root} className="relative ml-1" onMouseDown={(e) => open && e.preventDefault()}>
       <button
         ref={button}
         type="button"
@@ -156,8 +161,6 @@ export function ExportMenu() {
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
           }}
-          // Safari doesn't focus a button on click, so a press would blur the focused item to nothing and close the menu.
-          onMouseDown={(e) => e.preventDefault()}
           className={`${PANEL_CLASS} absolute top-full right-0 z-20 mt-2 w-[200px] p-1.5`}
           style={PANEL_STYLE}
           onKeyDown={(e) => {

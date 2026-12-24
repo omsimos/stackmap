@@ -9,6 +9,7 @@ type Notify = (event: string, name: string | null) => void;
 const host = vi.hoisted(() => ({
   content: 'a',
   notify: null as Notify | null,
+  poll: null as (() => void) | null,
   fail: null as ((e: Error) => void) | null,
   refuse: null as Error | null,
   open: 0,
@@ -35,31 +36,42 @@ vi.mock('node:fs', async (original) => ({
 }));
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal('setInterval', (poll: () => void) => (host.poll = poll));
+  vi.stubGlobal('clearInterval', () => (host.poll = null));
 });
 afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 /** A run that failed leaves its watcher open, which must not reach the next one. */
 const freshHost = () => {
   vi.clearAllTimers();
-  Object.assign(host, { content: 'a', notify: null, fail: null, refuse: null, open: 0 });
+  Object.assign(host, { content: 'a', notify: null, poll: null, fail: null, refuse: null, open: 0 });
 };
 
 const DEBOUNCE = 100;
 const PATH = '/d/d.json';
 
-type Step = { save: Content } | 'notify' | 'debounced' | 'finish' | 'fail' | 'close' | 'neighbour saves';
-const save = fc.record({ save: fc.constantFrom<Content>('a', 'b', 'gone') });
+const contentOf = (read: () => string) => {
+  try {
+    return read();
+  } catch {
+    return 'gone';
+  }
+};
+
+type Step = { save: Content; heard: boolean } | 'notify' | 'poll' | 'debounced' | 'finish' | 'fail' | 'close' | 'neighbour saves';
+const save = fc.record({ save: fc.constantFrom<Content>('a', 'b', 'gone'), heard: fc.boolean() });
 const step: fc.Arbitrary<Step> = fc.oneof(
   { weight: 3, arbitrary: save },
-  { weight: 9, arbitrary: fc.constantFrom<Step>('notify', 'notify', 'debounced', 'debounced', 'finish', 'finish', 'fail', 'neighbour saves') },
+  { weight: 9, arbitrary: fc.constantFrom<Step>('notify', 'notify', 'poll', 'debounced', 'debounced', 'finish', 'finish', 'fail', 'neighbour saves') },
   { weight: 1, arbitrary: fc.constant<Step>('close') },
 );
 /** A save seen through to the end of a build: single steps alone seldom get as far as a second one. */
-const round = fc.tuple(save, fc.constantFrom<Step>('finish', 'fail')).map(([s, end]): Step[] => [s, 'notify', 'debounced', end]);
+const round = fc.tuple(save, fc.constantFrom<Step>('finish', 'fail')).map(([s, end]): Step[] => [s, s.heard ? 'notify' : 'poll', 'debounced', end]);
 const steps = fc.array(fc.oneof(step.map((s) => [s]), round), { maxLength: 20, size: 'max' }).map((parts) => parts.flat());
 
 async function begin() {
@@ -68,8 +80,8 @@ async function begin() {
   freshHost();
   let settle: { resolve: () => void; reject: (e: Error) => void } | null = null;
   const real = { shown: null as string | null, builds: 0, concurrent: 0, errors: [] as string[] };
-  const rebuild = () => {
-    const read = host.content;
+  const rebuild = (given: () => string) => {
+    const read = contentOf(given);
     real.builds++;
     expect(++real.concurrent).toBe(1);
     return new Promise<void>((resolve, reject) => {
@@ -95,14 +107,18 @@ it('does what its model does, in every order of saves, events, debounces, builds
       let failures = 0;
       for (const s of steps) {
         if (typeof s === 'object') {
-          const before = model.state().disk;
-          model.save(s.save);
+          const before = model.state().saves;
+          model.save(s.save, s.heard);
           host.content = model.state().disk;
-          pending ||= !model.state().closed && (s.save !== 'gone' || before !== 'gone');
+          const saved = !model.state().closed && model.state().saves > before;
+          pending ||= saved && s.heard;
         } else if (s === 'notify') {
           if (pending) host.notify?.('rename', failures % 2 ? null : 'd.json');
           pending = false;
           model.notify();
+        } else if (s === 'poll') {
+          host.poll?.();
+          model.poll();
         } else if (s === 'debounced') {
           await vi.advanceTimersByTimeAsync(DEBOUNCE);
           model.debounced();
@@ -124,7 +140,7 @@ it('does what its model does, in every order of saves, events, debounces, builds
       }
       expect(real.errors).toEqual(Array.from({ length: failures }, () => 'rebuild failed: boom'));
       if (!model.state().closed) void watch.close();
-      expect(host.open).toBe(0);
+      expect([host.open, host.poll]).toEqual([0, null]);
     }),
     { numRuns: 400 },
   );
@@ -139,8 +155,8 @@ it('ends on the last save; close settles only once nothing is building, and noth
       let next = 0;
       const watch = watchFile(
         PATH,
-        async () => {
-          const read = host.content;
+        async (given) => {
+          const read = contentOf(given);
           building++;
           await new Promise((r) => setTimeout(r, saves[next++ % saves.length]?.build ?? 0));
           building--;
@@ -167,10 +183,42 @@ it('ends on the last save; close settles only once nothing is building, and noth
       });
       await vi.runAllTimersAsync();
       expect(buildsWhenClosed).toBe(next);
-      expect(host.open).toBe(0);
+      expect([host.open, host.poll]).toEqual([0, null]);
       expect(vi.getTimerCount()).toBe(0);
     }),
     { numRuns: 200 },
+  );
+});
+
+it('gives each build what it compared, so the last one shows what is on disk whenever another program writes', async () => {
+  const contents = fc.constantFrom('a', 'b', '', 'gone');
+  await fc.assert(
+    fc.asyncProperty(fc.array(fc.record({ save: contents, during: fc.option(contents), after: contents }), { minLength: 1, maxLength: 5 }), async (saves) => {
+      freshHost();
+      let shown = '';
+      let next: { during: string | null; after: string } | undefined;
+      const watch = watchFile(
+        PATH,
+        async (read) => {
+          if (next && next.during !== null) host.content = next.during;
+          shown = contentOf(read);
+          if (next) host.content = next.after;
+          next = undefined;
+        },
+        () => {},
+      );
+      await watch.ready;
+      for (const s of saves) {
+        host.content = s.save;
+        next = s;
+        host.notify?.('change', 'd.json');
+        await vi.runAllTimersAsync();
+        host.notify?.('change', 'd.json');
+        await vi.runAllTimersAsync();
+        expect(shown).toBe(host.content);
+      }
+      await watch.close();
+    }),
   );
 });
 
@@ -193,7 +241,7 @@ it('rebuilds once for a burst of saves less than 100 ms apart', async () => {
   );
 });
 
-it('says plainly why a folder cannot be watched, at the start or later, and never throws from an event', async () => {
+it('says plainly at the start why a folder cannot be watched, and goes on noticing saves when it stops being watched later', async () => {
   await fc.assert(
     fc.asyncProperty(fc.constantFrom('ENOENT', 'EACCES', 'ENOSPC', 'EMFILE', 'EPERM'), async (code) => {
       freshHost();
@@ -206,9 +254,13 @@ it('says plainly why a folder cannot be watched, at the start or later, and neve
       expect(builds).toBe(0);
       host.refuse = null;
       const errors: string[] = [];
-      const watch = watchFile(PATH, async () => {}, (e) => errors.push(e.message));
+      const watch = watchFile(PATH, async () => void builds++, (e) => errors.push(e.message));
+      await watch.ready;
       host.fail!(error);
-      expect(errors).toEqual([`stopped watching: ${error.message}`]);
+      host.content = 'b';
+      host.poll!();
+      await vi.advanceTimersByTimeAsync(DEBOUNCE);
+      expect([builds, errors]).toEqual([2, []]);
       await watch.close();
     }),
   );

@@ -15,10 +15,12 @@ const SHOW = { select: 'api', route: ['storefront', 'orders'], query: 'orders', 
  */
 export function useTry() {
   const { state, dispatch } = useExplore();
-  // The mode that was on when Play was last pressed; undefined once another button is.
+  // The mode Play was pressed over, until the flow stops or that mode changes.
   const [playedOver, setPlayedOver] = useState<Try | null>();
   const tracing = state.mode.kind === 'trace';
   const active: Try | null = isRouting(state.mode) ? 'route' : state.query !== null ? 'find' : state.selected && tracing ? 'trace' : state.selected ? 'select' : state.view ? 'views' : null;
+  const played = state.playing && playedOver === active;
+  if (playedOver !== undefined && !played) setPlayedOver(undefined);
   const on = (id: Try) => (id === 'play' ? state.playing : active === id);
   const reset = () => {
     dispatch({ type: 'clear' });
@@ -26,8 +28,10 @@ export function useTry() {
     if (state.view) dispatch({ type: 'view', id: null });
   };
   const go = (id: Try) => {
-    setPlayedOver(id === 'play' ? active : undefined);
-    if (id === 'play') return dispatch({ type: 'togglePlay' });
+    if (id === 'play') {
+      setPlayedOver(active);
+      return dispatch({ type: 'togglePlay' });
+    }
     const wasOn = on(id);
     reset();
     if (wasOn) return;
@@ -41,6 +45,6 @@ export function useTry() {
     } else if (id === 'find') dispatch({ type: 'search', query: SHOW.query });
     else dispatch({ type: 'view', id: SHOW.view });
   };
-  const shown = state.playing && playedOver === active ? 'play' : active;
+  const shown = played ? 'play' : active;
   return { on, go, shown };
 }

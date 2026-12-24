@@ -17,8 +17,8 @@ const lineOf = (l: CellLayout, id: string) => l.lifelines![id]!;
 describe('a sequence in cells', () => {
   it('stands its cards in a row in draft order, each over its own lifeline, two cells apart or more', () =>
     holds((l) => {
-      const cards = l.draft.nodes.map((n) => ({ card: l.nodes[n.id]!, x: lineOf(l, n.id).x }));
-      for (const { card, x } of cards) expect(x - (card.x + Math.floor(card.w / 2))).toBe(0);
+      const cards = l.draft.nodes.map((n) => ({ card: l.nodes[n.id]!, ...lineOf(l, n.id) }));
+      for (const { card, x, top } of cards) expect([x, top]).toEqual([card.x + Math.floor(card.w / 2), bottom(card) + 1]);
       cards.slice(1).forEach(({ card }, i) => {
         expect(card.x).toBeGreaterThan(right(cards[i]!.card) + 2);
       });

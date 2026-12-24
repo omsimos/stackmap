@@ -161,7 +161,7 @@ describe('the camera', () => {
         const view = viewIndex === undefined ? undefined : views[viewIndex];
         const node = nodeIndex === undefined ? undefined : d.draft.nodes[nodeIndex % d.draft.nodes.length];
         location.hash = formatHash({ ...INITIAL, view: view?.id ?? null, selected: node?.id ?? null });
-        const m = mount(d, size, { hash: true, strict: strict && !view });
+        const m = mount(d, size, { hash: true, strict });
         const framed = (r: Rect): Transform => {
           const t = fitTransform(r, size, { inset: CHROME_INSET });
           const band = size.height - CHROME_INSET.top - CHROME_INSET.bottom;
@@ -169,11 +169,12 @@ describe('the camera', () => {
         };
         const camera = m.camera();
         const shown = node && !view?.nodes.includes(node.id) ? d.nodes[node.id]! : null;
-        if (view) expect(camera.k).toBeCloseTo(framed(union(view.nodes.map((n) => d.nodes[n]!))).k, 5);
+        const opens = view ? framed(union(view.nodes.map((n) => d.nodes[n]!))) : openingTransform(toScene(d).content, size, CHROME_INSET);
+        expect(camera.k).toBeCloseTo(opens.k, 5);
         if (shown) {
           expect((shown.x + shown.width / 2) * camera.k + camera.x).toBeCloseTo(size.width / 2, 2);
           expect((shown.y + shown.height / 2) * camera.k + camera.y).toBeCloseTo((size.height + CHROME_INSET.top - CHROME_INSET.bottom) / 2, 2);
-        } else near(camera, view ? framed(union(view.nodes.map((n) => d.nodes[n]!))) : openingTransform(toScene(d).content, size, CHROME_INSET));
+        } else near(camera, opens);
         m.unmount();
       }),
       { numRuns: 60 },

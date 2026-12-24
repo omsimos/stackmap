@@ -16,8 +16,8 @@ export interface LiveStatus {
   diagnostics: LiveDiagnostic[];
   /** the server's current good build ('none' before the first valid diagram) */
   build?: string;
-  /** set while the EventSource can't reach the server (it keeps retrying) */
-  disconnected?: boolean;
+  /** set while the EventSource can't reach the server: it retries, unless something else answered there */
+  disconnected?: 'retrying' | 'for good';
 }
 
 export interface LiveConfig {
@@ -100,20 +100,18 @@ export function connectLive(doc: Document, onStatus: (s: LiveStatus) => void): (
   const cfg = readLiveConfig(doc);
   if (!cfg) return () => {};
   const source = new EventSource(cfg.events);
-  const reload = () => {
+  let last: LiveStatus | null = null;
+  source.addEventListener('diagnostics', (e) => {
+    last = JSON.parse((e as MessageEvent<string>).data) as LiveStatus;
+    if (!isStale(cfg, last)) return onStatus(last);
     const t = currentViewport(doc);
     if (t) storeViewport(t);
     source.close();
     location.reload();
-  };
-  let last: LiveStatus | null = null;
-  source.addEventListener('diagnostics', (e) => {
-    last = JSON.parse((e as MessageEvent<string>).data) as LiveStatus;
-    // Covers a serve restart (and any save that landed between page load and connect).
-    if (isStale(cfg, last)) return reload();
-    onStatus(last);
   });
-  source.addEventListener('reload', reload);
-  source.addEventListener('error', () => onStatus({ ...(last ?? { ok: true, diagnostics: [] }), disconnected: true }));
+  source.addEventListener('error', () => {
+    const disconnected = source.readyState === EventSource.CLOSED ? 'for good' : 'retrying';
+    onStatus({ ...(last ?? { ok: true, diagnostics: [] }), disconnected });
+  });
   return () => source.close();
 }

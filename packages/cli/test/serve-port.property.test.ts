@@ -15,6 +15,7 @@ vi.mock('node:http', () => ({
     const server = Object.assign(new EventEmitter(), {
       address: () => ({ port: bound }),
       close: (done: () => void) => done(),
+      closeAllConnections: () => {},
       listen: (port: number, host: string) => {
         if (host !== '127.0.0.1') throw new Error(`listens on ${host}`);
         net.tried.push(port);

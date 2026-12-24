@@ -28,6 +28,8 @@ export function Kinds({ checkout }: { checkout: Record<string, LaidOutDiagram> }
   const tabs = useRef<HTMLDivElement>(null);
   const marker = useMarker('[aria-selected="true"]', at);
   const seen = useRef(false);
+  const shown = useRef(at);
+  shown.current = at;
 
   const show = (i: number, intro: boolean) => {
     setAt(i);
@@ -38,12 +40,12 @@ export function Kinds({ checkout }: { checkout: Record<string, LaidOutDiagram> }
     const el = stage.current;
     if (!el) return;
     const io = new IntersectionObserver(
-      ([e]) => {
-        if (!e) return;
-        setVisible(e.isIntersecting);
-        if (e.isIntersecting && !seen.current) {
+      (crossings) => {
+        const onScreen = crossings.at(-1)!.isIntersecting;
+        setVisible(onScreen);
+        if (onScreen && !seen.current) {
           seen.current = true;
-          setPlays((p) => p.map((n, j) => (j === 0 ? n + 1 : n)));
+          show(shown.current, true);
         }
       },
       { threshold: 0.25 },

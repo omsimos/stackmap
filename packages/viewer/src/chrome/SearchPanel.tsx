@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { TYPE_LABELS } from '@stackmap/core';
 import { searchMatches } from '../explore/emphasis';
 import { focusCard } from '../canvas/SceneLayers';
@@ -11,16 +11,15 @@ import { PANEL_CLASS, PANEL_STYLE } from './ui';
 const MAX_RESULTS = 8;
 
 /** `origin`: the trigger's centre, so the panel grows out of it; omitted, the panel just appears (keyboard `/`). */
-export function SearchPanel({ onClose, origin }: { onClose: () => void; origin?: string }) {
+export function SearchPanel({ box, origin }: { box: RefObject<HTMLInputElement | null>; origin?: string }) {
   const { draft, state, dispatch } = useExplore();
   const root = useViewerRoot();
-  const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useEnter(panel, (el) => popIn(el, origin!), !!origin);
   const [active, setActive] = useState(0);
   const query = state.query ?? '';
   const results = searchMatches(draft, query).slice(0, MAX_RESULTS);
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => box.current?.focus(), [box]);
   useEffect(() => setActive(0), [query]);
 
   // Focus follows the choice, so the keyboard user lands on the card (Enter, arrows, Esc all work there).
@@ -32,7 +31,7 @@ export function SearchPanel({ onClose, origin }: { onClose: () => void; origin?:
   return (
     <div ref={panel} className={`${PANEL_CLASS} absolute top-full left-0 z-20 mt-2 w-[320px] p-2`} style={PANEL_STYLE}>
       <input
-        ref={input}
+        ref={box}
         role="combobox"
         aria-label="Search nodes"
         aria-expanded={results.length > 0}
@@ -46,7 +45,6 @@ export function SearchPanel({ onClose, origin }: { onClose: () => void; origin?:
           if (e.key === 'ArrowDown') setActive((i) => Math.min(i + 1, results.length - 1));
           else if (e.key === 'ArrowUp') setActive((i) => Math.max(i - 1, 0));
           else if (e.key === 'Enter' && results[active]) choose(results[active].id);
-          else if (e.key === 'Escape') onClose();
           else return;
           e.preventDefault();
           e.stopPropagation();

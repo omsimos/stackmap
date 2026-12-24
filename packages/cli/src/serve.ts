@@ -75,8 +75,8 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
   let lastInput = '';
   const clients = new Set<ServerResponse>();
 
-  const send = (res: ServerResponse, event: string, data: string) => res.write(`event: ${event}\ndata: ${data}\n\n`);
-  const broadcast = (event: string, data: string) => clients.forEach((res) => send(res, event, data));
+  /** A tab reloads when the build in here isn't the one it shows. */
+  const sendState = (res: ServerResponse) => res.write(`event: diagnostics\ndata: ${JSON.stringify(state)}\n\n`);
 
   const publish = (next: { ok: boolean; diagnostics: Diagnostic[] }, html?: string) => {
     const key = createHash('sha256').update(JSON.stringify(next)).update(html ?? '').digest('hex');
@@ -88,9 +88,8 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
       page = withLive(html, build);
     }
     state = { ...next, build };
-    broadcast('diagnostics', JSON.stringify(state));
+    clients.forEach(sendState);
     if (html !== undefined) {
-      broadcast('reload', '');
       log(`✓ ${basename(path)} ${first ? 'ready' : 'reloaded'}`);
     } else {
       const errors = state.diagnostics.filter((d) => d.severity === 'error').length;
@@ -98,9 +97,9 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
     }
   };
 
-  const rebuild = async () => {
+  const rebuild = async (read: () => string) => {
     try {
-      const result = await buildHtml(path, template, log);
+      const result = await buildHtml(read(), template, log);
       publish({ ok: result.ok, diagnostics: result.diagnostics }, result.html);
     } catch (e) {
       const unreadable = e instanceof CliError;
@@ -135,7 +134,7 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
     } else if (req.method === 'GET' && pathname === '/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write('retry: 1000\n\n');
-      send(res, 'diagnostics', JSON.stringify(state));
+      sendState(res);
       clients.add(res);
       req.on('close', () => clients.delete(res));
     } else {
@@ -155,10 +154,12 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
     url: `http://127.0.0.1:${bound}`,
     close: async () => {
       clearInterval(keepAlive);
-      const stopped = watcher.close();
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       clients.forEach((res) => res.end());
-      await stopped;
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await watcher.close();
+      // A tab whose stream ended asks for a new one, over a connection the server would wait for.
+      server.closeAllConnections();
+      await closed;
     },
   };
 }

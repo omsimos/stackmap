@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { activations } from '../src/sequence';
+import { activations, type Bar } from '../src/sequence';
 import { anyMessages, callTree, everyList } from './sequence-arbitraries';
 import { BAR_RULES, brokenRules } from './sequence-rules';
 
@@ -23,12 +23,18 @@ describe('activation bars', () => {
     );
   });
 
-  it('never move or go away as messages follow', async () => {
+  it('never move, shrink or go away as messages follow', async () => {
     await fc.assert(
       fc.property(anyMessages, (messages) => {
-        const starts = (n: number) => activations(messages.slice(0, n)).map(({ participant, depth, from }) => ({ participant, depth, from }));
-        for (let n = 1; n < messages.length; n++) expect(starts(n + 1).slice(0, starts(n).length)).toEqual(starts(n));
+        const starts = (bars: Bar[]) => bars.map(({ participant, depth, from }) => ({ participant, depth, from }));
+        for (let n = 1; n < messages.length; n++) {
+          const before = activations(messages.slice(0, n));
+          const after = activations(messages.slice(0, n + 1)).slice(0, before.length);
+          expect(starts(after)).toEqual(starts(before));
+          for (const [i, bar] of after.entries()) expect(bar.to).toBeGreaterThanOrEqual(before[i]!.to);
+        }
       }),
+      { numRuns: 4000 },
     );
   });
 

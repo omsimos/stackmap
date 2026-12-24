@@ -7,12 +7,7 @@ const written = (pieces: Piece[]) => pieces.map((p) => ('code' in p ? `\`${p.cod
 const withoutTargets = (notes: string) => notes.replace(/\]\(#[^)]+\)/g, ']');
 
 const plain = fc.string({ unit: fc.constantFrom('a', 'e', 'Z', '1', ' ', '.', ',', '≥', '('), minLength: 1, maxLength: 12 });
-const breaksOff = (span: string) => span.includes('. ');
-/** Names, values and commands: the schema writes no span with a sentence break in it. */
-const code = fc
-  .string({ unit: fc.constantFrom('a', '.', ' ', '[', '\\', '#'), minLength: 1, maxLength: 5 })
-  .filter((c) => !breaksOff(`${c} `))
-  .map((c) => `\`${c}\``);
+const code = fc.string({ unit: fc.constantFrom('a', '.', ' ', '[', '\\', '#'), minLength: 1, maxLength: 5 }).map((c) => `\`${c}\``);
 const section = fc.constantFrom(...Object.keys(PLACEMENTS));
 const link = section.map((s) => `[${s}](#${s.replace(/[^a-z0-9]+/gi, '').toLowerCase()})`);
 const notes = fc.array(fc.oneof(plain, code, link), { minLength: 1, maxLength: 6 }).map((parts) => parts.join(''));
@@ -28,14 +23,12 @@ describe('notePieces', () => {
     const keeps = (f: SchemaField) => {
       expect(written(notePieces(f)).toLowerCase()).toBe(withoutTargets(f.notes).toLowerCase());
     };
-    for (const f of real) {
-      expect([...f.notes.matchAll(/`([^`]*)`/g)].filter((m) => breaksOff(m[1]!)), f.key).toEqual([]);
-      keeps(f);
-    }
+    real.forEach(keeps);
     await fc.assert(
       fc.property(notes, (n) => {
         keeps({ key: 'x', type: 'string', required: false, notes: n });
       }),
+      { numRuns: 500 },
     );
   });
 

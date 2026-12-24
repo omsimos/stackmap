@@ -75,6 +75,20 @@ export const draftOf = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
         .map((d) => dropUndefined(d) as DiagramDraft);
     });
 
+const COLLECTIONS = ['nodes', 'edges', 'groups', 'lanes', 'phases', 'views'] as const;
+
+/** A diagram drawn as another kind or density than it was written for, or with an id used twice. */
+export const mixedUp: fc.Arbitrary<DiagramDraft> = fc
+  .tuple(draftOf(), maybe(fc.constantFrom(...DIAGRAM_KINDS)), maybe(fc.constantFrom('compact' as const, null), 2), maybe(fc.tuple(fc.constantFrom(...COLLECTIONS), fc.nat(), fc.nat())))
+  .map(([d, kind = d.kind, density = d.density, twice]) => {
+    const out = dropUndefined({ ...clone(d), kind, density: density ?? undefined }) as DiagramDraft;
+    if (!twice) return out;
+    const [collection, one, other] = twice;
+    const items = out[collection];
+    if (items?.length) items[one % items.length]!.id = items[other % items.length]!.id;
+    return out;
+  });
+
 /** Every object and array inside `value`, with its path. */
 export function places(value: unknown, path: (string | number)[] = []): { path: (string | number)[]; value: unknown }[] {
   if (value === null || typeof value !== 'object') return [{ path, value }];

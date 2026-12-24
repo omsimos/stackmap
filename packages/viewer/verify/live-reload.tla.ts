@@ -1,11 +1,11 @@
 import { isStale, type LiveConfig, type LiveStatus } from '../src/live.ts';
 
 // One page of `stackmap serve` and the server behind it, across saves, invalid files and restarts.
-// Hand-modelled: connectLive's three listeners (`receive`), serve's `publish` (`rebuild`), its start and /events.
+// Hand-modelled: connectLive's two listeners (`receive`), serve's `publish` (`rebuild`), its start and /events.
 
 type Content = 'one' | 'two' | 'broken';
 type Build = 'none' | 'one' | 'two';
-type Event = { type: 'diagnostics'; build: Build; ok: boolean } | { type: 'reload' } | { type: 'error' };
+type Event = { type: 'diagnostics'; build: Build; ok: boolean } | { type: 'error' };
 
 let file: Content = 'one';
 let savesLeft: 0 | 1 | 2 | 3 = 3;
@@ -38,7 +38,7 @@ export const rebuild = () => {
   published = file;
   ok = file !== 'broken';
   if (ok) build = goodBuild(file);
-  if (connected) inbox = ok ? [...inbox, status(), { type: 'reload' }] : [...inbox, status()];
+  if (connected) inbox = [...inbox, status()];
 };
 export const stopServer = () => {
   if (!up || stopsLeft === 0) return;
@@ -68,24 +68,23 @@ export const failToConnect = () => {
   inbox = [{ type: 'error' }];
 };
 
-const reload = () => {
-  loaded = false;
-  connected = false;
-  inbox = [];
-};
 /** @fair */
 export const receive = () => {
   const [event, ...rest] = inbox;
   if (event === undefined) return;
   inbox = rest;
-  if (event.type === 'reload') return reload();
   if (event.type === 'error') {
     shown = { ok: last?.ok ?? true, disconnected: true };
     return;
   }
   last = { ok: event.ok, diagnostics: [], build: event.build };
-  if (isStale(config, last)) return reload();
-  shown = { ok: event.ok, disconnected: false };
+  if (!isStale(config, last)) {
+    shown = { ok: event.ok, disconnected: false };
+    return;
+  }
+  loaded = false;
+  connected = false;
+  inbox = [];
 };
 /** The GET a reload makes, answered once a server listens. @fair */
 export const load = () => {
@@ -96,6 +95,7 @@ export const load = () => {
   shown = null;
 };
 
+export const onlyAnotherBuildReloadsThePage = () => loaded || (last !== null && last.build !== 'none' && last.build !== config.build);
 /** @eventuallyAlways */
 export const thePageEndsOnTheLastGoodBuild = () => loaded && (build === 'none' || config.build === build);
 /** @eventuallyAlways */

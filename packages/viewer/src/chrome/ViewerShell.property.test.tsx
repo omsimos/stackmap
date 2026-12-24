@@ -36,6 +36,7 @@ const runs = { numRuns: 40 };
 beforeEach(() => {
   innerWidth = 1440;
 });
+afterEach(() => vi.restoreAllMocks());
 
 const withDraft = (change: Partial<DiagramDraft>): LaidOutDiagram => ({ ...commerceApiLayout, draft: { ...sample, ...change } });
 const cutTo = (nodes: number, edges: number) =>
@@ -60,13 +61,16 @@ describe('the header', () => {
     }
   });
 
-  it('moves the selected tab, the shown view and focus together, whatever the author calls a view', () =>
-    fc.assert(
+  it('moves the selected tab, the shown view and focus together, whatever the author calls a view', () => {
+    const warned = vi.spyOn(console, 'error').mockImplementation(() => {});
+    return fc.assert(
       fc.property(
         fc.uniqueArray(fc.oneof(schemaId, fc.constant('overview')), { maxLength: 4 }),
         fc.array(fc.constantFrom('ArrowRight', 'ArrowLeft', 'Home', 'End'), { maxLength: 8 }),
         (names, keys) => {
+          warned.mockClear();
           open(withDraft({ views: names.map((id) => ({ id, label: `View ${id}`, nodes: [ids[0]!] })) }));
+          expect(warned.mock.calls).toEqual([]);
           const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
           expect(new Set(tabs.map((t) => t.id)).size).toBe(names.length + 1);
           let at = 0;
@@ -82,25 +86,29 @@ describe('the header', () => {
         },
       ),
       runs,
-    ));
+    );
+  });
 });
 
 describe('full screen', () => {
   let current: Element | null = null;
-  let inFlight: (() => void)[] = [];
+  /** What the browser has been asked to show and has not got to yet; null asks it to leave full screen. */
+  let inFlight: (Element | null)[] = [];
   const change = (to: Element | null) => {
+    // Full screen ends once, whoever asked: Chromium answers every request to leave with it.
+    if (!to) inFlight = inFlight.filter(Boolean);
     if (current === to) return;
     current = to;
     document.dispatchEvent(new Event('fullscreenchange'));
   };
-  const land = () => act(() => inFlight.shift()?.());
+  const land = () => act(() => void (inFlight.length && change(inFlight.shift()!)));
   const presenting = () => !!document.querySelector('[role="group"][aria-label="Presentation"]');
 
   beforeEach(() => {
     current = null;
     inFlight = [];
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => current });
-    document.exitFullscreen = () => Promise.resolve(void inFlight.push(() => change(null)));
+    document.exitFullscreen = () => (current ? Promise.resolve(void inFlight.push(null)) : Promise.reject(new TypeError('Document not active')));
   });
   afterEach(() => {
     Reflect.deleteProperty(document, 'fullscreenElement');
@@ -112,19 +120,23 @@ describe('full screen', () => {
   const step = fc.constantFrom('f' as const, 'f' as const, 'f' as const, 'land' as const, 'land' as const, 'z' as const, 'z' as const, 'h' as const, 'leave' as const);
   const script = fc.array(step, { minLength: 3, maxLength: 10 });
   const mostlyGranted = fc.constantFrom(true, true, true, false);
-  const play = (steps: ('f' | 'z' | 'h' | 'land' | 'leave')[], granted: boolean, after: () => void) => {
+  const play = (steps: ('f' | 'z' | 'h' | 'land' | 'leave')[], granted: boolean, after: (step: (typeof steps)[number]) => void, before: typeof after = () => {}) => {
     current = null;
     inFlight = [];
     Element.prototype.requestFullscreen = function () {
-      return granted ? Promise.resolve(void inFlight.push(() => change(this))) : Promise.reject(new TypeError('not allowed'));
+      if (!granted) return Promise.reject(new TypeError('not allowed'));
+      // Like Chromium: asking again while still full screen does nothing, even with a request to leave on its way.
+      if (current !== this) inFlight.push(this);
+      return Promise.resolve();
     };
     open();
     seen.stages.length = 0;
     for (const step of steps) {
+      before(step);
       if (step === 'land') land();
       else if (step === 'leave') act(() => change(null));
       else press(step);
-      after();
+      after(step);
     }
   };
 
@@ -139,6 +151,22 @@ describe('full screen', () => {
         holds();
       }),
       runs,
+    ));
+
+  it('presents exactly when the last F, or leaving full screen since, says so', () =>
+    fc.assert(
+      fc.property(script, mostlyGranted, (steps, granted) => {
+        let asked = false;
+        const holds = () => inFlight.length || expect(presenting()).toBe(asked);
+        play(steps, granted, holds, (step) => {
+          if (step === 'f') asked = !presenting();
+          // Leaving while the viewer's own request to leave is on its way can only look like that request landing.
+          if (step === 'leave' && current && !inFlight.includes(null)) asked = false;
+        });
+        while (inFlight.length) land();
+        holds();
+      }),
+      { numRuns: 100 },
     ));
 
   it('refits the diagram each time the stage gets another size: focus on or off, full screen landed or left', () =>
@@ -167,11 +195,11 @@ describe('F, Z and H', () => {
   it.each(['f', 'F', 'z', 'Z', 'h', 'H'])('%s acts once per press, and leaves a chord, a held key, a text field and an open menu alone', (key) => {
     const { baseElement } = open();
     const page = document.createElement('div');
-    page.innerHTML = '<button data-at="button"></button><input data-at="input"><textarea data-at="textarea"></textarea><div role="menu"><button data-at="menu"></button></div>';
+    page.innerHTML = '<button data-at="button"></button><input data-at="input"><input type="checkbox" data-at="checkbox"><textarea data-at="textarea"></textarea><div role="menu"><button data-at="menu"></button></div>';
     baseElement.firstElementChild!.append(page);
     const toggled = ({ f: 'presenting', z: 'focused', h: 'folded' } as const)[key.toLowerCase() as 'f' | 'z' | 'h'];
     for (const held of HELD) {
-      for (const place of ['page', 'button', 'input', 'textarea', 'menu']) {
+      for (const place of ['page', 'button', 'checkbox', 'input', 'textarea', 'menu']) {
         const before = shown();
         const untouched = fireEvent.keyDown(page.querySelector(`[data-at="${place}"]`) ?? document.body, { key, ...held });
         const ignored = isHeld(held) || ['input', 'textarea', 'menu'].includes(place);

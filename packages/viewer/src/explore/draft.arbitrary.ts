@@ -1,9 +1,10 @@
 import * as fc from 'fast-check';
 import { INFRA_TYPES, type DiagramDraft, type DiagramEdge, type NodeType } from '@stackmap/core';
+import schema from '../../../schema/stackmap.schema.json';
 import type { ExploreAction } from './state';
 
 /** Ids as the schema allows them. */
-export const schemaId = fc.stringMatching(/^[a-z0-9][a-z0-9_-]{0,6}$/);
+export const schemaId = fc.stringMatching(new RegExp(schema.properties.nodes.items.properties.id.pattern), { maxLength: 7 });
 
 const MOST_NODES = 6;
 const names = Array.from({ length: MOST_NODES }, (_, i) => `n${i}`);

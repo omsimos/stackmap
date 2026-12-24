@@ -5,7 +5,6 @@ import { popIn } from '../motion/motion';
 import { useEnter } from '../motion/useEnter';
 import { PANEL_CLASS, PANEL_STYLE } from './ui';
 
-// Escape is handled by the toolbar, so it closes the lens wherever focus is inside it.
 /** `origin`: the trigger's centre to grow from; omitted (opened from the keyboard), the panel just appears. */
 export function LensPanel({ origin }: { origin?: string }) {
   const { draft, state, dispatch } = useExplore();

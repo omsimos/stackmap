@@ -7,28 +7,34 @@ interface ThreadLike extends Pick<EventEmitter, 'on'> {
   terminate(): unknown;
 }
 
-/** elkjs's worker port over a thread; a thread that dies or exits fails what it was asked instead of hanging. */
+/** elkjs's worker port over a thread; one that dies or exits fails what it is asked, before and after, instead of hanging. */
 export function threadPort(thread: ThreadLike) {
   const pending = new Set<number>();
+  let registration: number | undefined;
+  let stopped: Error | undefined;
   const port = {
     onmessage: null as ((answer: { data: unknown }) => void) | null,
-    postMessage(msg: { id: number }) {
+    postMessage(msg: { id: number; cmd?: string }) {
+      if (msg.cmd === 'register') registration = msg.id;
       pending.add(msg.id);
-      thread.postMessage(msg);
+      if (stopped) stop(stopped);
+      else thread.postMessage(msg);
     },
     terminate: () => void thread.terminate(),
   };
-  thread.on('message', (data: { id: number; error?: { message: string } }) => {
+  const answer = (data: { id: number; error?: Error }) => {
     pending.delete(data.id);
-    port.onmessage?.({ data: data.error ? { ...data, error: new Error(data.error.message) } : data });
-  });
-  const fail = (error: Error) => {
-    for (const id of pending) port.onmessage?.({ data: { id, error } });
-    pending.clear();
+    // elkjs leaves a failed registration unhandled, which ends the process. The layouts asked for next fail by themselves.
+    port.onmessage?.({ data: data.id === registration ? { id: data.id } : data });
   };
-  thread.on('error', fail);
+  const stop = (error: Error) => {
+    stopped ??= error;
+    for (const id of pending) answer({ id, error: stopped });
+  };
+  thread.on('message', (data: { id: number; error?: { message: string } }) => answer({ ...data, error: data.error && new Error(data.error.message) }));
+  thread.on('error', stop);
   // An exit (terminate, process.exit, some resource limits) can come without an 'error'.
-  thread.on('exit', (code: number) => fail(new Error(`ELK thread stopped (exit code ${code})`)));
+  thread.on('exit', (code: number) => stop(new Error(`ELK thread stopped (exit code ${code})`)));
   return port;
 }
 
@@ -37,8 +43,8 @@ export function runChild<T>(child: ChildProcessWithoutNullStreams, input: string
   return new Promise<T>((resolve, reject) => {
     let out = '';
     let err = '';
-    child.stdout.on('data', (c: Buffer) => (out += c));
-    child.stderr.on('data', (c: Buffer) => (err += c));
+    child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text));
+    child.stderr.setEncoding('utf8').on('data', (text: string) => (err += text));
     child.on('error', reject);
     // EPIPE when the child dies before reading its input: 'close' reports why.
     child.stdin.on('error', () => {});

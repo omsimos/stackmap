@@ -522,10 +522,13 @@ body {
 .f-base a,
 .df-c a {
   color: var(--sm-text);
-  text-decoration: none;
-}
-.f-base a:hover {
   text-decoration: underline;
+  text-decoration-color: var(--sm-text-muted);
+  text-underline-offset: 2px;
+}
+.f-base a:hover,
+.df-c a:hover {
+  text-decoration-color: var(--sm-text);
 }
 
 @media (max-width: 1023px) {

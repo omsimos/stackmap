@@ -28,12 +28,20 @@ const turningRoute = (shortest: number) =>
       return { clean, given };
     });
 
+/** How far each point of a route is off, in hundredths of a pixel. */
+const drift = fc.array(fc.integer({ min: 0, max: 49 }), { minLength: 16, maxLength: 16 });
+const drifting = (given: Point[], clean: Point[], off: number[]) =>
+  given.map((p) => {
+    const i = clean.findIndex((c) => c.x === p.x && c.y === p.y);
+    return { x: p.x + off[2 * i]! / 100, y: p.y + off[2 * i + 1]! / 100 };
+  });
+
 describe('a route is drawn with only the points it needs', () => {
   it('keeps every corner, those given twice included', () =>
     fc.assert(
       fc.property(turningRoute(1), ({ clean, given }) => {
         expect(simplify(given)).toEqual(clean);
-        expect(squared(structuredClone(given))).toEqual(clean);
+        expect(squared({ e: given })).toEqual({ e: clean });
       }),
       { numRuns: 1000 },
     ));
@@ -51,12 +59,26 @@ describe('a route is drawn with only the points it needs', () => {
 
   it('squares runs that are off by under half a pixel, keeps the corners and moves no end by a pixel', () =>
     fc.assert(
-      fc.property(turningRoute(3), fc.array(fc.integer({ min: 0, max: 49 }), { minLength: 16, maxLength: 16 }), ({ clean }, off) => {
-        const drifted = clean.map((p, i) => ({ x: p.x + off[2 * i]! / 100, y: p.y + off[2 * i + 1]! / 100 }));
-        const route = squared(structuredClone(drifted));
+      fc.property(turningRoute(3), drift, ({ clean, given }, off) => {
+        const drifted = drifting(given, clean, off);
+        const route = squared({ e: drifted }).e!;
         expect(flaws(route)).toEqual([]);
         expect(corners(route)).toBe(corners(clean));
         for (const [end, was] of [[route[0]!, drifted[0]!], [route.at(-1)!, drifted.at(-1)!]] as const) expect(Math.hypot(end.x - was.x, end.y - was.y)).toBeLessThan(1);
+      }),
+      { numRuns: 1000 },
+    ));
+
+  it('squares edges that leave a card at one point alike, so they still do', () =>
+    fc.assert(
+      fc.property(fc.array(fc.tuple(turningRoute(3), drift), { minLength: 2, maxLength: 4 }), (trunk) => {
+        const shared = trunk[0]![1];
+        const routes = Object.fromEntries(trunk.map(([{ clean, given }, off], i) => [`e${i}`, drifting(given, clean, [...shared.slice(0, 2), ...off.slice(2)])]));
+        const out = Object.values(squared(routes));
+        for (const route of out) {
+          expect(flaws(route)).toEqual([]);
+          expect(route[0]).toEqual(out[0]![0]);
+        }
       }),
       { numRuns: 1000 },
     ));
@@ -93,17 +115,20 @@ interface Turns {
   stops: number[];
   from: number[];
   to: number[];
+  /** how far beside the channel each turns */
+  beside?: number[];
 }
-const turning = ({ upright, left, right, starts, stops, from, to }: Turns): Corridor => {
+const turning = ({ upright, left, right, starts, stops, from, to, beside = [] }: Turns): Corridor => {
   const routes: Corridor['routes'] = {};
   const ends: Corridor['ends'] = {};
   starts.forEach((start, i) => {
     const stop = stops[i]!;
     if (start === stop) return;
+    const x = CHANNEL + (beside[i] ?? 0);
     const route = [
       { x: CHANNEL - left, y: start },
-      { x: CHANNEL, y: start },
-      { x: CHANNEL, y: stop },
+      { x, y: start },
+      { x, y: stop },
       { x: CHANNEL + right, y: stop },
     ];
     routes[`e${i}`] = upright ? route : route.map(transposed);
@@ -115,7 +140,7 @@ const turning = ({ upright, left, right, starts, stops, from, to }: Turns): Corr
  * Edges from ports on the left to ports on the right that all turn on one line, and the same scene on its side. Ports
  * that `face` share their lines with those across, so two edges can block each other's way to a track.
  */
-const corridor = (gap: { min: number; max: number }, face = false): fc.Arbitrary<Corridor> =>
+const corridor = (gap: { min: number; max: number }, { face = false, beside = [0] } = {}): fc.Arbitrary<Corridor> =>
   fc
     .record({
       upright: fc.boolean(),
@@ -125,6 +150,7 @@ const corridor = (gap: { min: number; max: number }, face = false): fc.Arbitrary
       stops: fc.shuffledSubarray([...Array(9).keys()], { minLength: 9, maxLength: 9 }),
       from: fc.array(fc.nat(3), { minLength: 8, maxLength: 8 }),
       to: fc.array(fc.nat(3), { minLength: 8, maxLength: 8 }),
+      beside: fc.array(fc.constantFrom(...beside), { minLength: 8, maxLength: 8 }),
     })
     .map((r) => turning({ ...r, starts: r.starts.map((s) => s * 40), stops: r.stops.map((s) => s * 40 + (face ? 0 : 20)) }));
 /** Edges between cards of their own that all overlap on the line, so the last of them have to go past their ports. */
@@ -137,10 +163,10 @@ const isTrunk = (a: { from: string; to: string }, b: { from: string; to: string 
 const pairs = <T>(list: T[]) => list.flatMap((a, i) => list.slice(i + 1).map((b) => [a, b] as const));
 const middle = (route: Point[]) => [route[1]!, route[2]!] as const;
 
-describe('edges that turn on one line', () => {
+describe('edges that turn on one line, or beside it', () => {
   it('each get a line of their own where there is room, unless they are one trunk', () =>
     fc.assert(
-      fc.property(corridor({ min: 100, max: 200 }), ({ routes, ends }) => {
+      fc.property(corridor({ min: 100, max: 200 }, { beside: [0, 0, 8, -8, 16] }), ({ routes, ends }) => {
         const out = nudge(routes, ends);
         for (const [a, b] of pairs(Object.keys(routes))) if (!isTrunk(ends[a]!, ends[b]!)) expect(sharedLength(middle(out[a]!), middle(out[b]!)), `${a} on ${b}`).toBeLessThanOrEqual(0.5);
       }),
@@ -149,7 +175,7 @@ describe('edges that turn on one line', () => {
 
   it('keep their ports, and an arrowhead of straight run that leaves the card the way it did', () =>
     fc.assert(
-      fc.property(fc.oneof(corridor({ min: 12, max: 60 }, true), crowdedCorridor), ({ routes, ends }) => {
+      fc.property(fc.oneof(corridor({ min: 12, max: 60 }, { face: true }), crowdedCorridor), ({ routes, ends }) => {
         const out = nudge(routes, ends);
         for (const [id, route] of Object.entries(routes)) {
           expect([out[id]![0], out[id]!.at(-1)]).toEqual([route[0], route.at(-1)]);
@@ -163,11 +189,12 @@ describe('edges that turn on one line', () => {
       { numRuns: 1000 },
     ));
 
-  it('never move onto a card', () =>
+  it('never move onto a card, nor onto a title or a mark', () =>
     fc.assert(
-      fc.property(corridor({ min: 100, max: 200 }), fc.array(fc.record({ x: fc.integer({ min: 300, max: 480 }), y: fc.integer({ min: -20, max: 340 }), width: fc.integer({ min: 4, max: 60 }), height: fc.integer({ min: 4, max: 60 }) }), { minLength: 1, maxLength: 6 }), ({ routes, ends, upright }, blocks) => {
-        const cards = blocks.map((r) => (upright ? r : { x: r.y, y: r.x, width: r.height, height: r.width })).filter((r) => !Object.values(routes).some((route) => runsOf(route).some((run) => crosses(run, r))));
-        for (const [id, route] of Object.entries(nudge(routes, ends, cards))) for (const card of cards) expect(runsOf(route).some((run) => crosses(run, card)), `${id} over a card`).toBe(false);
+      fc.property(fc.boolean(), corridor({ min: 100, max: 200 }), fc.array(fc.record({ x: fc.integer({ min: 300, max: 480 }), y: fc.integer({ min: -20, max: 340 }), width: fc.integer({ min: 4, max: 60 }), height: fc.integer({ min: 4, max: 60 }) }), { minLength: 1, maxLength: 6 }), (marks, { routes, ends, upright }, blocks) => {
+        const taken = blocks.map((r) => (upright ? r : { x: r.y, y: r.x, width: r.height, height: r.width })).filter((r) => !Object.values(routes).some((route) => runsOf(route).some((run) => crosses(run, r))));
+        const out = marks ? nudge(routes, ends, [], [], taken) : nudge(routes, ends, taken);
+        for (const [id, route] of Object.entries(out)) for (const r of taken) expect(runsOf(route).some((run) => crosses(run, r)), id).toBe(false);
       }),
       { numRuns: 1000 },
     ));
@@ -183,7 +210,7 @@ describe('edges that turn on one line', () => {
 
   it('never stretch a port run over the port run of an edge between other cards', () =>
     fc.assert(
-      fc.property(corridor({ min: 30, max: 200 }, true), ({ routes, ends }) => {
+      fc.property(corridor({ min: 30, max: 200 }, { face: true }), ({ routes, ends }) => {
         const out = nudge(routes, ends);
         for (const [a, b] of pairs(Object.keys(routes))) {
           if (ends[a]!.from === ends[b]!.from || ends[a]!.to === ends[b]!.to) continue;
@@ -197,6 +224,7 @@ describe('edges that turn on one line', () => {
 const COLUMN = 300;
 const ROW = 150;
 const CARD = { width: 176, height: 60 };
+const sideOf = (card: Rect, p: Point) => (p.x === card.x ? 'left' : p.x === card.x + card.width ? 'right' : p.y === card.y ? 'top' : 'bottom');
 const allSides = SIDES.map((side) => ({ side, cost: 0 }));
 /** Cards on some cells of a 4 × 3 board, with a channel down every gutter and along every aisle. */
 const board = fc
@@ -267,6 +295,27 @@ describe('the lane router', () => {
         for (const { id } of requests) expect(leaving.has(JSON.stringify(out[id]!.at(-1))), `${id} enters where another leaves`).toBe(false);
       }),
       { numRuns: 400 },
+    ));
+
+  it('takes a self-loop round a corner of its card, by another side once the one it asks for has no port left', () =>
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: PORTS_PER_SIDE }), fc.array(fc.constantFrom(...SIDES), { maxLength: PORTS_PER_SIDE }), (loops, others) => {
+        const nodes = { a: { x: COLUMN + 60, y: ROW + 45, ...CARD }, b: { x: 3 * COLUMN + 60, y: ROW + 45, ...CARD } };
+        const requests: RouteRequest[] = [
+          ...others.map((side, i) => ({ id: `into${i}`, from: 'b', to: 'a', sources: [{ side: 'left' as const, cost: 0 }], targets: [{ side, cost: 0 }] })),
+          ...Array.from({ length: loops }, (_, i) => ({ id: `loop${i}`, from: 'a', to: 'a', tone: 'self', sources: [{ side: 'right' as const, cost: 0 }], targets: [{ side: 'bottom' as const, cost: 0 }] })),
+        ];
+        const out = routeEdges(nodes, requests, { xs: [0, COLUMN, 2 * COLUMN], ys: [0, ROW, 2 * ROW] });
+        const entered = new Set(others.map((_, i) => JSON.stringify(out[`into${i}`]!.at(-1))));
+        const ports = requests.slice(others.length).flatMap(({ id }) => {
+          const [start, end] = [out[id]![0]!, out[id]!.at(-1)!];
+          expect(sideOf(nodes.a, start), id).not.toBe(sideOf(nodes.a, end));
+          return [start, end].map((p) => JSON.stringify(p));
+        });
+        expect(new Set(ports).size).toBe(ports.length);
+        expect(ports.filter((p) => entered.has(p))).toEqual([]);
+      }),
+      { numRuns: 300 },
     ));
 
   it('leaves a boxed-in card by the right and enters the left of the other, still square', () =>

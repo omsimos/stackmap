@@ -60,9 +60,11 @@ describe('the inspector', () => {
     ));
 
   it('links evidence to that very file and line, whatever characters its path has', () => {
-    const awkward = fc.constantFrom('a b.ts', '#1.md', '100%.ts', 'what?.ts', '%2F', 'é.ts', '[id]', '&=+;,.ts');
+    const awkward = fc.constantFrom('a b.ts', '#1.md', '100%.ts', 'what?.ts', '%2F', 'é.ts', '[id]', '&=+;,.ts', '\ud800.ts');
     // Whole characters, no "\" and no "." or ".." segment: the schema's repo paths, less the "." a URL drops.
     const segment = fc.oneof(awkward, fc.string({ unit: 'grapheme', minLength: 1, maxLength: 6 }).filter((s) => !/[/\\]|^\.{1,2}$/.test(s)));
+    // Half a surrogate pair has no place in a URL: like the browser, the link shows U+FFFD for it.
+    const inUrl = (s: string) => new TextDecoder().decode(new TextEncoder().encode(s));
     const file = fc.array(segment, { minLength: 1, maxLength: 4 }).map((s) => s.join('/')).filter((f) => !f.includes('://'));
     return fc.assert(
       fc.property(fc.webUrl(), file, fc.option(fc.integer({ min: 1 }), { nil: undefined }), (url, path, line) => {
@@ -71,7 +73,7 @@ describe('the inspector', () => {
         const folder = new URL(url.replace(/\/*$/, '/'));
         expect(origin).toBe(folder.origin);
         expect(pathname.startsWith(folder.pathname)).toBe(true);
-        expect(pathname.slice(folder.pathname.length).split('/').map(decodeURIComponent)).toEqual(path.split('/'));
+        expect(pathname.slice(folder.pathname.length).split('/').map(decodeURIComponent)).toEqual(inUrl(path).split('/'));
         expect({ search, hash }).toEqual({ search: '', hash: line ? `#L${line}` : '' });
       }),
     );

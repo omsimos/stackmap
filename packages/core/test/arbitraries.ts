@@ -10,7 +10,7 @@ const character = fc.oneof(
 export const text = fc.string({ unit: character, minLength: 1, maxLength: 30 }).filter((s) => /\S/.test(s));
 export const asciiText = fc.string({ unit: 'grapheme-ascii', maxLength: 40 });
 /** White space that `white-space: nowrap` collapses. */
-export const blanks = fc.string({ unit: fc.constantFrom(' ', '\t', '\n'), minLength: 1, maxLength: 6 });
+export const blanks = fc.string({ unit: fc.constantFrom(' ', '\t', '\n', '\r'), minLength: 1, maxLength: 6 });
 
 const footerItem = fc.record({ text, icon: fc.constantFrom('region' as const, 'secure' as const, 'members' as const) }, { requiredKeys: ['text'] });
 

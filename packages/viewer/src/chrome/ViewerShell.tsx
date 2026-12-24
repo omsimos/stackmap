@@ -1,4 +1,3 @@
-import { Eye } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { KIND_LABELS, type LaidOutDiagram } from '@stackmap/core';
 import { CanvasPanel } from '../canvas/CanvasPanel';
@@ -11,7 +10,6 @@ import { Inspector } from './Inspector';
 import { PresentBar } from './Presentation';
 import { shell as shellReducer, SHELL } from './shell';
 import { isShortcut, Toolbar } from './Toolbar';
-import { IconButton, PANEL_CLASS, PANEL_STYLE } from './ui';
 import { ViewTabs } from './ViewTabs';
 
 /** Below this width the inspector starts collapsed (Q27). */
@@ -63,12 +61,24 @@ export function ViewerShell({
   latest.current = view;
   // Full screen lands frames after the presentation toggles, and resizes the stage a second time.
   const [fullscreen, setFullscreen] = useState(false);
-  const present = useCallback((on: boolean) => {
-    latest.current = shellReducer(latest.current, { type: 'present', on });
-    dispatchShell({ type: 'present', on });
-    if (on) void shell.current?.requestFullscreen?.().catch(() => {});
-    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  // Our own request to leave is on its way: the change it brings is not the reader ending the presentation.
+  const leaving = useRef(false);
+  const enterFullscreen = useCallback(() => void shell.current?.requestFullscreen?.().catch(() => {}), []);
+  const leaveFullscreen = useCallback(() => {
+    leaving.current = true;
+    document.exitFullscreen().catch(() => (leaving.current = false));
   }, []);
+  const present = useCallback(
+    (on: boolean) => {
+      latest.current = shellReducer(latest.current, { type: 'present', on });
+      dispatchShell({ type: 'present', on });
+      // Chromium ignores a request to enter until it has left; the change listener asks then.
+      if (leaving.current) return;
+      if (on) enterFullscreen();
+      else if (document.fullscreenElement) leaveFullscreen();
+    },
+    [enterFullscreen, leaveFullscreen],
+  );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
@@ -80,12 +90,18 @@ export function ViewerShell({
       else if (key === 'z') dispatchShell({ type: 'focus', on: !latest.current.focused });
       else dispatchShell({ type: 'toolbar', hidden: !latest.current.toolbarHidden });
     };
-    // Leaving full screen (Esc in the browser's own handling) ends the presentation too.
     const onFullscreen = () => {
       setFullscreen(!!document.fullscreenElement);
-      if (!document.fullscreenElement) present(false);
-      // A request that resolved after the presentation already ended (a quick F, F): leave full screen again.
-      else if (!latest.current.presenting) void document.exitFullscreen().catch(() => {});
+      if (document.fullscreenElement) {
+        // A request that resolved after the presentation already ended (a quick F, F): leave full screen again.
+        if (!latest.current.presenting) leaveFullscreen();
+      } else if (leaving.current) {
+        leaving.current = false;
+        if (latest.current.presenting) enterFullscreen();
+      } else {
+        // Leaving full screen (Esc in the browser's own handling) ends the presentation too.
+        present(false);
+      }
     };
     addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', onFullscreen);
@@ -93,7 +109,7 @@ export function ViewerShell({
       removeEventListener('keydown', onKey);
       document.removeEventListener('fullscreenchange', onFullscreen);
     };
-  }, [present]);
+  }, [present, enterFullscreen, leaveFullscreen]);
   // Read during render: the canvas (a child) records what it shows in its own layout effect, which runs first.
   const [reloaded] = useState(() => readLiveConfig(document) !== null && readShown() !== null);
   useLayoutEffect(() => {
@@ -145,22 +161,15 @@ export function ViewerShell({
           >
             <DiagramCanvas diagram={diagram} chrome={!presenting} stage={`${focused ? 'focus' : ''}${fullscreen ? ' fullscreen' : ''}`}>
               <CanvasPanel position="top-left" className="flex max-w-[calc(100%-30px)]">
-                {toolbarHidden ? (
-                  <div className={`${PANEL_CLASS} p-1.5`} style={PANEL_STYLE}>
-                    <IconButton label="Show the toolbar (H)" onClick={() => dispatchShell({ type: 'toolbar', hidden: false })}>
-                      <Eye size={17} strokeWidth={1.75} />
-                    </IconButton>
-                  </div>
-                ) : (
-                  <Toolbar
-                    theme={theme}
-                    onToggleTheme={onToggleTheme}
-                    onPresent={() => present(true)}
-                    focused={focused}
-                    onFocus={() => dispatchShell({ type: 'focus', on: !focused })}
-                    onHide={() => dispatchShell({ type: 'toolbar', hidden: true })}
-                  />
-                )}
+                <Toolbar
+                  theme={theme}
+                  onToggleTheme={onToggleTheme}
+                  onPresent={() => present(true)}
+                  focused={focused}
+                  onFocus={() => dispatchShell({ type: 'focus', on: !focused })}
+                  hidden={toolbarHidden}
+                  onHide={() => dispatchShell({ type: 'toolbar', hidden: !toolbarHidden })}
+                />
               </CanvasPanel>
             </DiagramCanvas>
             {presenting && <PresentBar onExit={() => present(false)} />}

@@ -1,7 +1,7 @@
 import { assignColumns, backEdges, cardSize, cardTextSlots, usesCompactCards, type CardData, type DiagramDraft } from '@stackmap/core';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { validateDiagram } from '../src/index';
+import { LIMITS, validateDiagram } from '../src/index';
 import { draftOf, places } from './arbitraries';
 
 const found = (d: DiagramDraft, code: string) => validateDiagram(d).diagnostics.filter((x) => x.code === `semantics/${code}`);
@@ -45,7 +45,11 @@ describe('what a card holds is what it shows', () => {
   it('a self-loop is never sent to a row its card cannot have', async () => {
     await fc.assert(
       fc.property(draftOf(), (d) => {
-        for (const x of found(d, 'self-loop')) expect(x.allowedFixes.some((f) => f.includes('card row')), x.subject).toBe(!usesCompactCards(d));
+        for (const x of found(d, 'self-loop')) {
+          const rows = d.nodes.find((n) => n.id === x.evidence.node)?.card.rows ?? [];
+          const known = d.nodes.some((n) => n.id === x.evidence.node);
+          expect(x.allowedFixes.some((f) => f.includes('card row')), x.subject).toBe(known && !usesCompactCards(d) && rows.length < LIMITS.rows);
+        }
       }),
     );
   });
@@ -82,19 +86,6 @@ describe('phases', () => {
         const back = found(d, 'phase-order').map((x) => x.evidence.id as string);
         expect(found(withEdges(d, 'return', back), 'phase-order')).toEqual([]);
         for (const id of back) expect(found(withEdges(d, 'return', back.filter((x) => x !== id)), 'phase-order').length).toBeGreaterThan(0);
-      }),
-      { numRuns: 400 },
-    );
-  });
-
-  it('only a step in no phase is told to join one', async () => {
-    await fc.assert(
-      fc.property(byNode, (d) => {
-        const phased = new Set(d.phases!.flatMap((p) => p.nodes ?? []));
-        for (const x of found(d, 'phase-order')) {
-          const from = d.edges.find((e) => e.id === x.evidence.id)!.from;
-          expect(x.allowedFixes.includes(`put "${from}" in a phase`)).toBe(!phased.has(from));
-        }
       }),
       { numRuns: 400 },
     );

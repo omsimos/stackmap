@@ -20,10 +20,10 @@ export async function diagramData() {
   const built = await layoutSite();
   const groups: Record<string, Record<string, LaidOutDiagram>> = { gallery: built.gallery, examples: built.examples, skill: built.skill, checkout: built.checkout };
   const stillOf = (key: string) => {
-    if (key === 'demo') return staticDiagram(built.demo);
-    if (key === 'quickStart') return staticDiagram(built.quickStart);
+    if (key === 'demo') return staticDiagram(key, built.demo);
+    if (key === 'quickStart') return staticDiagram(key, built.quickStart);
     const [group, ...name] = key.split('/');
-    return staticDiagram(groups[group!]![name.join('/')]!);
+    return staticDiagram(key, groups[group!]![name.join('/')]!);
   };
   return {
     SOURCES: readSources(),

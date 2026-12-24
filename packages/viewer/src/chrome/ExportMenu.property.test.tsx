@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import * as fc from 'fast-check';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { commerceApiLayout } from '../samples/commerce-api.layout';
@@ -38,14 +38,14 @@ function press(el: HTMLElement, safari: boolean) {
 
 const menuKey = fc.record({ do: fc.constant('key' as const), key: fc.constantFrom('ArrowDown' as const, 'ArrowUp' as const, 'Home' as const, 'End' as const, 'Escape' as const) });
 const choose = fc.record({ do: fc.constant('choose' as const), item: fc.nat(6) });
-const plain = fc.record({ do: fc.constantFrom('open' as const, 'openByKey' as const, 'outside' as const, 'tabAway' as const, 'finish' as const, 'fail' as const) });
-type Step = { do: 'open' | 'openByKey' | 'outside' | 'tabAway' | 'finish' | 'fail' } | { do: 'key'; key: 'ArrowDown' | 'ArrowUp' | 'Home' | 'End' | 'Escape' } | { do: 'choose'; item: number };
+const plain = fc.record({ do: fc.constantFrom('button' as const, 'openByKey' as const, 'outside' as const, 'tabAway' as const, 'finish' as const, 'fail' as const) });
+type Step = { do: 'button' | 'openByKey' | 'outside' | 'tabAway' | 'finish' | 'fail' } | { do: 'key'; key: 'ArrowDown' | 'ArrowUp' | 'Home' | 'End' | 'Escape' } | { do: 'choose'; item: number };
 /** Steps on their own seldom get as far as leaving an open menu or ending an export, so most come as a whole visit. */
 const visit = fc
   .tuple(
-    fc.constantFrom<Step>({ do: 'open' }, { do: 'openByKey' }),
+    fc.constantFrom<Step>({ do: 'button' }, { do: 'openByKey' }),
     fc.array(menuKey, { maxLength: 4 }),
-    fc.oneof(fc.constantFrom<Step[]>([], [{ do: 'outside' }], [{ do: 'tabAway' }]), fc.tuple(choose, fc.constantFrom<Step>({ do: 'finish' }, { do: 'fail' }))),
+    fc.oneof(fc.constantFrom<Step[]>([], [{ do: 'outside' }], [{ do: 'tabAway' }], [{ do: 'button' }]), fc.tuple(choose, fc.constantFrom<Step>({ do: 'finish' }, { do: 'fail' }, { do: 'tabAway' }))),
   )
   .map(([open, keys, leave]): Step[] => [open, ...keys, ...leave]);
 const steps = fc.array(fc.oneof({ weight: 3, arbitrary: visit }, { weight: 2, arbitrary: fc.oneof(plain, menuKey, choose).map((s): Step[] => [s]) }), { minLength: 2, maxLength: 7 }).map((list) => list.flat());
@@ -53,6 +53,7 @@ const steps = fc.array(fc.oneof({ weight: 3, arbitrary: visit }, { weight: 2, ar
 it('the menu, the busy button and a failure’s message are never on screen together, and each export says how it ended', () =>
   fc.assert(
     fc.property(steps, fc.boolean(), fc.constantFrom(0.5, 1, 2), async (list, safari, scale) => {
+      cleanup();
       jobs.length = 0;
       const { container, getByTestId, queryByRole, unmount } = render(page);
       const button = container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
@@ -64,10 +65,13 @@ it('the menu, the busy button and a failure’s message are never on screen toge
 
       for (const s of list) {
         const [open, busy] = [!!menu(), button.disabled];
-        if (s.do === 'open' && !open) press(button, safari);
-        else if (s.do === 'openByKey' && !open && !busy) fireEvent.keyDown(button, { key: 'ArrowDown' });
+        if (s.do === 'button') {
+          press(button, safari);
+          expect(!!menu()).toBe(!open && !busy);
+          if (open) expect(document.activeElement).toBe(button);
+        } else if (s.do === 'openByKey' && !open && !busy) fireEvent.keyDown(button, { key: 'ArrowDown' });
         else if (s.do === 'outside') fireEvent.pointerDown(document.body);
-        else if (s.do === 'tabAway' && open) act(() => getByTestId('elsewhere').focus());
+        else if (s.do === 'tabAway') act(() => getByTestId('elsewhere').focus());
         else if (s.do === 'key' && open) {
           const n = items().length;
           fireEvent.keyDown(document.activeElement!, { key: s.key });
@@ -86,10 +90,12 @@ it('the menu, the busy button and a failure’s message are never on screen toge
           expect(menu()).toBeNull();
         } else if ((s.do === 'finish' || s.do === 'fail') && busy) {
           const job = jobs.at(-1)!;
+          const focus = document.activeElement;
           await act(async () => (s.do === 'fail' ? job.reject(new Error('no luck')) : job.resolve(scale)));
           expect(button).toBeEnabled();
           expect(status()).toMatch(s.do === 'fail' ? /^Export failed: no luck$/ : /^Saved /);
           expect(message()?.textContent).toBe(s.do === 'fail' ? status()! : undefined);
+          expect(document.activeElement).toBe(focus === document.body ? button : focus);
         }
         if (!open && menu()) focused = 0;
         if (menu() && !open) expect(document.activeElement).toBe(items()[0]);

@@ -64,7 +64,7 @@ export function fitTransform(
   const bottom = Math.max(inset.bottom, half * h * k);
   // Still too big at the zoom floor (or the opening floor): centring would open mid-way, so start where the diagram is read from.
   const x = w * k > W ? OVERFLOW_GUTTER : (W - w * k) / 2;
-  const y = h * k > H - inset.top - inset.bottom ? inset.top : top + (H - top - bottom - h * k) / 2;
+  const y = h * k > H - inset.top - inset.bottom ? inset.top : Math.max(inset.top, top + (H - top - bottom - h * k) / 2);
   return { x: x - content.x * k, y: y - content.y * k, k };
 }
 

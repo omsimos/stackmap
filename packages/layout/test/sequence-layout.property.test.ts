@@ -2,7 +2,7 @@ import { measureText, type DiagramDraft, type LaidOutDiagram, type Point, type R
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { layoutSequence, PHASE_HEAD } from '../src/sequence';
-import { anyMessages, callTree, sequenceOf } from './sequence-arbitraries';
+import { anyMessages, callTree, chatter, sequenceOf } from './sequence-arbitraries';
 
 const right = (r: Rect) => r.x + r.width;
 const bottom = (r: Rect) => r.y + r.height;
@@ -22,7 +22,8 @@ const labelBox = (text: string, at: Point): Rect => {
 const boxes = (l: LaidOutDiagram) => l.draft.edges.flatMap((e) => (e.label ? [{ e, box: labelBox(e.label, l.labels![e.id]!) }] : []));
 
 const anyDiagram = sequenceOf(anyMessages);
-const program = sequenceOf(callTree);
+const longDiagram = sequenceOf(chatter);
+const unlabelled = (drafts: fc.Arbitrary<DiagramDraft>) => drafts.map((d) => ({ ...d, edges: d.edges.map(({ label: _, ...e }) => e) }));
 const holds = (drafts: fc.Arbitrary<DiagramDraft>, check: (l: LaidOutDiagram) => void) =>
   fc.assert(
     fc.property(drafts, (d) => {
@@ -64,6 +65,15 @@ describe('messages', () => {
     }));
 });
 
+it('a nested bar, a self-call’s included, lies along the bar it steps out from, never past its end', () =>
+  holds(anyDiagram, (l) => {
+    const bars = l.sequence!.activations;
+    for (const nested of bars.filter((b) => b.depth > 0)) {
+      const under = bars.filter((b) => b.participant === nested.participant && b.depth === nested.depth - 1 && b.rect.y <= nested.rect.y && bottom(b.rect) >= bottom(nested.rect));
+      expect(under, JSON.stringify(nested)).toHaveLength(1);
+    }
+  }));
+
 describe('labels', () => {
   it('sit above their own arrow, clear of the one before it and of each other', () =>
     holds(anyDiagram, (l) => {
@@ -79,16 +89,35 @@ describe('labels', () => {
       });
     }));
 
-  it('of a program’s calls fit between the ends of their arrow, or between a loop and the next lifeline', () =>
-    holds(program, (l) => {
-      const lines = l.draft.nodes.map((n) => l.sequence!.lifelines[n.id]!.x);
+  it.each([
+    ['a program’s calls', sequenceOf(callTree)],
+    ['any messages', anyDiagram],
+    ['calls that nest ever deeper', longDiagram],
+  ])('of %s fit between the ends of their arrow, or between a loop and the next lifeline', (_, drafts) =>
+    holds(drafts, (l) => {
+      const { lifelines } = l.sequence!;
+      const next = (id: string) => l.draft.nodes[l.draft.nodes.findIndex((n) => n.id === id) + 1]?.id;
       for (const { e, box } of boxes(l)) {
         const xs = l.edges[e.id]!.map((p) => p.x);
-        const own = l.sequence!.lifelines[e.from]!.x;
-        const [lo, hi] = isSelf(e) ? [Math.max(...xs), lines.find((x) => x > own) ?? l.bounds.width] : [Math.min(...xs), Math.max(...xs)];
+        const beside = next(e.from);
+        const [lo, hi] = isSelf(e) ? [Math.max(...xs), beside ? face(l, beside, box.y, 'left') : l.bounds.width] : [Math.min(...xs), Math.max(...xs)];
         expect(box.x, e.id).toBeGreaterThan(lo);
         expect(right(box), e.id).toBeLessThan(hi);
+        if (!isSelf(e)) expect(Math.sign(xs[1]! - xs[0]!), e.id).toBe(Math.sign(lifelines[e.to]!.x - lifelines[e.from]!.x));
       }
+    }),
+  );
+});
+
+describe('bars and loops', () => {
+  it('stay clear of the next lifeline, however deep the calls nest', () =>
+    holds(unlabelled(longDiagram), (l) => {
+      l.draft.nodes.slice(0, -1).forEach((n, i) => {
+        const next = l.sequence!.lifelines[l.draft.nodes[i + 1]!.id]!.x;
+        const loops = l.draft.edges.filter((e) => isSelf(e) && e.from === n.id).flatMap((e) => l.edges[e.id]!.map((p) => p.x));
+        const bars = l.sequence!.activations.filter((a) => a.participant === n.id).map((a) => right(a.rect));
+        expect(Math.max(0, ...loops, ...bars), n.id).toBeLessThan(next - 5);
+      });
     }));
 });
 
@@ -125,8 +154,11 @@ describe('phases', () => {
     }));
 });
 
-it('nothing is drawn outside the page', () =>
-  holds(anyDiagram, (l) => {
+it.each([
+  ['any messages', anyDiagram],
+  ['calls that nest ever deeper', longDiagram],
+])('nothing is drawn outside the page: %s', (_, drafts) =>
+  holds(drafts, (l) => {
     const rects = [...Object.values(l.nodes), ...Object.values(l.phases ?? {}), ...l.sequence!.activations.map((a) => a.rect), ...boxes(l).map((b) => b.box)];
     const points = [...Object.values(l.edges).flat(), ...Object.values(l.sequence!.lifelines).flatMap((s) => [{ x: s.x, y: s.top }, { x: s.x, y: s.bottom }])];
     for (const r of [...rects, ...points.map((p) => ({ ...p, width: 0, height: 0 }))]) {
@@ -134,7 +166,8 @@ it('nothing is drawn outside the page', () =>
       expect(right(r)).toBeLessThanOrEqual(l.bounds.width);
       expect(bottom(r)).toBeLessThanOrEqual(l.bounds.height);
     }
-  }));
+  }),
+);
 
 it('names change nothing: the same diagram under other ids has the same layout', async () => {
   await fc.assert(

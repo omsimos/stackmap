@@ -46,15 +46,17 @@ describe('links', () => {
     );
   });
 
-  it('never throw, and never name what the diagram doesn’t have, whatever they say', () => {
+  it('never throw, never name what the diagram doesn’t have, and never select a card beside a route, whatever they say', () => {
     const known: Known = { nodes: new Set(['a', 'b']), views: new Set(['v']), types: new Set(['service', 'cache']) };
     const word = fc.oneof(fc.constantFrom('a', 'b', 'v', 'ghost', '~', 'service', 'service,queue,cache', '1', '2', '0.5', '9', '%', '%zz', '%ff'), fc.string({ unit: 'binary', maxLength: 6 }));
     const end = fc.constantFrom('a', 'b', 'ghost', '');
     const part = fc.oneof(
       fc.tuple(fc.constantFrom('node', 'view', 'lens', 'route', 'play', 'speed', 'x'), word).map(([k, v]) => `${k}=${v}`),
       fc.tuple(end, end).map(([from, to]) => `route=${from}~${to}`),
+      end.map((id) => `node=${id}`),
     );
-    const hash = fc.oneof(fc.string({ unit: 'binary', maxLength: 30 }), fc.array(part, { maxLength: 6 }).map((parts) => `#${parts.join('&')}`));
+    const parts = fc.array(part, { maxLength: 6 }).map((list) => `#${list.join('&')}`);
+    const hash = fc.oneof(fc.string({ unit: 'binary', maxLength: 30 }), { weight: 3, arbitrary: parts });
     return fc.assert(
       fc.property(hash, (h) => {
         const s = parseHash(h, known);
@@ -65,6 +67,7 @@ describe('links', () => {
         if (s.mode.kind === 'route') {
           expect(known.nodes.has(s.mode.from) && known.nodes.has(s.mode.to)).toBe(true);
           expect(s.mode.from).not.toBe(s.mode.to);
+          expect(s.selected).toBeNull();
         } else expect(s.mode).toEqual({ kind: 'neighbours' });
       }),
       { numRuns: 1000 },

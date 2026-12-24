@@ -12,13 +12,12 @@ let page: Build | 'none' = 'none';
 let state: Status = { ok: false, diagnostics: [], build: 'none' };
 let last: Build | 'broken' | null = null;
 let tab: Tab | null = null;
-let inbox: (Status | 'reload')[] = [];
+let inbox: Status[] = [];
 let shown: Status | null = null;
 let changes = 0;
+/** a tab was told to reload for the build it shows */
+let needless = false;
 
-const send = (message: Status | 'reload') => {
-  if (tab?.link === 'open') inbox = [...inbox, message];
-};
 const reload = () => {
   tab = { page: 'none', link: 'loading' };
   inbox = [];
@@ -34,8 +33,7 @@ export const publish = (html: Build | null) => {
     page = html;
   }
   state = { ok: html !== null, diagnostics: [], build };
-  send(state);
-  if (html !== null) send('reload');
+  if (tab?.link === 'open') inbox = [...inbox, state];
 };
 /** serve stops and starts again on a file that is `html`, or broken; the tab outlives it */
 export const restart = (html: Build | null) => {
@@ -65,7 +63,10 @@ export const connect = () => {
 export const receive = () => {
   const [message, ...rest] = inbox;
   if (message === undefined || tab === null) return;
-  if (message === 'reload' || isStale({ events: '/events', build: tab.page }, message)) return reload();
+  if (isStale({ events: '/events', build: tab.page }, message)) {
+    needless ||= message.build === tab.page;
+    return reload();
+  }
   inbox = rest;
   shown = message;
 };
@@ -74,5 +75,6 @@ const settled = () => tab?.link === 'open' && inbox.length === 0;
 export const pageMatchesTheAnnouncedBuild = () => page === build && state.build === build;
 export const settledTabShowsTheLastGoodBuild = () => !settled() || build === 'none' || tab?.page === build;
 export const settledTabKnowsWhetherTheFileIsValid = () => !settled() || shown?.ok === state.ok;
+export const neverReloadsForTheBuildItShows = () => !needless;
 /** @eventuallyAlways */
 export const tabSettles = () => tab === null || settled();

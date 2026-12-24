@@ -1,21 +1,23 @@
 import { connect } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { get, request } from 'node:http';
+import { Agent, get, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as fc from 'fast-check';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { Diagnostic } from '@stackmap/schema';
+import { isStale } from '../../viewer/src/live';
 import { buildHtml } from '../src/commands';
 import { CliError } from '../src/io';
 import { isLocalHost, serve, type ServeHandle } from '../src/serve';
 
 vi.mock('../src/commands', () => ({ buildHtml: vi.fn() }));
-const watched = vi.hoisted(() => ({ rebuild: async () => {}, onError: (_: Error) => {} }));
+const watched = vi.hoisted(() => ({ rebuild: async () => {}, onError: (_: Error) => {}, stopped: Promise.resolve() }));
 vi.mock('../src/watch', () => ({
-  watchFile: (_path: string, rebuild: () => Promise<void>, onError: (e: Error) => void) => {
+  watchFile: (_path: string, build: (read: () => string) => Promise<void>, onError: (e: Error) => void) => {
+    const rebuild = () => build(() => '');
     Object.assign(watched, { rebuild, onError });
-    return { ready: rebuild(), close: async () => {} };
+    return { ready: rebuild(), close: () => watched.stopped };
   },
 }));
 
@@ -118,7 +120,7 @@ describe('serve', () => {
               else await watched.rebuild();
             }
             if ('html' in o) good = o.html;
-            await client.until(seen + (changed ? ('html' in o ? 2 : 1) : 0));
+            await client.until(seen + Number(changed));
 
             const { body } = await read(s.url);
             expect(withoutLive(body)).toBe(good);
@@ -133,7 +135,7 @@ describe('serve', () => {
             const status = JSON.parse(fresh.events[0]!.data) as { ok: boolean; build: string; diagnostics: Diagnostic[] };
             expect({ ok: status.ok, build: status.build, code: status.diagnostics[0]?.code ?? null }).toEqual({ ok: 'html' in o, build, code: expectedCode(o) });
             const told = client.events.slice(seen).map((e) => e.event);
-            expect(told).toEqual(!changed ? [] : 'html' in o ? ['diagnostics', 'reload'] : ['diagnostics']);
+            expect(told).toEqual(changed ? ['diagnostics'] : []);
             expect(client.events.filter((e) => e.event === 'diagnostics').at(-1)!.data).toBe(fresh.events[0]!.data);
           }
         } finally {
@@ -142,6 +144,74 @@ describe('serve', () => {
         }
       }),
       { numRuns: 60 },
+    );
+  });
+
+  it('has a tab reload exactly when another build than the one it shows is served, also one opened before a restart', async () => {
+    const readable = outcome.filter((o) => !('stops' in o));
+    await fc.assert(
+      fc.asyncProperty(fc.option(readable, { nil: null }), readable, fc.array(outcome, { maxLength: 5 }), async (beforeRestart, first, later) => {
+        const start = (o: Outcome) => (plan(o), serve(FILE, { template: TEMPLATE, port: 0 }));
+        const servedBy = async (s: ServeHandle) => buildOf((await read(s.url)).body);
+        const earlier = beforeRestart && (await start(beforeRestart));
+        let shown = earlier && (await servedBy(earlier));
+        await earlier?.close();
+
+        const s = await start(first);
+        shown ??= await servedBy(s);
+        const client = listen(s.url);
+        try {
+          await client.until(1);
+          for (const o of later) {
+            plan(o);
+            if ('stops' in o) watched.onError(new Error(o.stops));
+            else await watched.rebuild();
+          }
+          const served = await servedBy(s);
+          watched.onError(new Error('last'));
+          while (!client.events.at(-1)!.data.includes('last')) await client.until(client.events.length + 1);
+          for (const [i, { event, data }] of client.events.entries()) {
+            if (event !== 'diagnostics') continue;
+            const status = JSON.parse(data) as { ok: boolean; diagnostics: []; build: string };
+            const reloads = client.events[i + 1]?.event === 'reload' || isStale({ events: '/events', build: shown }, status);
+            expect(reloads).toBe(status.build !== 'none' && status.build !== shown);
+            if (reloads) shown = status.build;
+          }
+          if (served !== 'none') expect(shown).toBe(served);
+        } finally {
+          client.close();
+          await s.close();
+        }
+      }),
+    );
+  });
+
+  it('ends as soon as the build under way has, whoever is connected or connects meanwhile', async () => {
+    const paths = fc.array(fc.constantFrom('/', '/events', '/events', '/nope'), { maxLength: 4 });
+    await fc.assert(
+      fc.asyncProperty(paths, paths, async (before, meanwhile) => {
+        plan({ html: '<body>page</body>' });
+        let built = () => {};
+        watched.stopped = new Promise((resolve) => (built = resolve));
+        const s = await serve(FILE, { template: TEMPLATE, port: 0 });
+        // Like a browser, it asks again over a connection whose last answer has ended.
+        const agent = new Agent({ keepAlive: true });
+        const visit = (path: string) => new Promise<void>((done) => get(`${s.url}${path}`, { agent }, (res) => done(void res.on('error', () => {}).resume())).on('error', () => done()));
+        try {
+          for (const path of before) await visit(path);
+          let closed = false;
+          const closing = s.close().then(() => (closed = true));
+          for (const path of meanwhile) await visit(path);
+          expect(closed).toBe(false);
+          built();
+          await Promise.race([closing, new Promise((resolve) => setTimeout(resolve, 1000))]);
+          expect(closed).toBe(true);
+        } finally {
+          agent.destroy();
+          watched.stopped = Promise.resolve();
+        }
+      }),
+      { endOnFailure: true },
     );
   });
 

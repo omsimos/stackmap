@@ -8,23 +8,18 @@ interface Camera {
   x: number;
   k: number;
 }
-/** `head` moves know where they end and record it in `pending`; a zoom step works its end out as it starts. */
-interface Move {
-  id: number;
-  to: Camera | null;
-  step: number;
-}
 
 const FITTED: Camera = { x: 0, k: 2 };
 const PRESSES = 3;
 
 let camera: Camera = FITTED;
-let pending: { id: number; to: Camera } | null = null;
-let queued: Move[] = [];
-let running: Move | null = null;
+let target: Camera = FITTED;
+/** Where each transition ends. */
+let queued: Camera[] = [];
+let running: Camera | null = null;
 let presses = 0;
-/** Where the user's moves add up to; null while a zoom step is under way, whose end depends on when it starts. */
-let asked: Camera | null = FITTED;
+/** Where the user's moves add up to, each made where the last one ends. */
+let asked: Camera = FITTED;
 
 const same = (a: Camera, b: Camera) => a.x === b.x && a.k === b.k;
 const atRest = () => running === null && queued.length === 0;
@@ -33,91 +28,82 @@ const press = () => {
   presses += 1;
   return true;
 };
-
-/** The `end interrupt cancel` listener in `head`. */
-const over = (m: Move | null) => {
-  if (m && pending && pending.id === m.id) pending = null;
-};
-const interruptAll = () => {
-  over(running);
-  for (const m of queued) over(m);
+const interrupt = () => {
   running = null;
   queued = [];
 };
-/** `head` */
-const headFor = (to: Camera) => {
-  pending = { id: presses, to };
-  queued = [...queued, { id: presses, to, step: 0 }];
+/** `move` */
+const move = (to: Camera, instant: boolean) => {
+  target = to;
+  if (instant) {
+    interrupt();
+    camera = to;
+  } else queued = [...queued, to];
+};
+/** The `start.user zoom.user` listener: `live` while the event d3 reports is still being dispatched. */
+const report = (at: Camera, live: boolean) => {
+  camera = at;
+  if (!live) return;
+  interrupt();
+  target = at;
 };
 
-/** `panBy`, animated */
-export const pan = (d: -1 | 1) => {
+/** `panBy`; `instant` for a held arrow */
+export const pan = (d: -1 | 1, instant: boolean) => {
   if (!press()) return;
-  const base = pending ? pending.to : camera;
-  headFor({ x: base.x + d, k: base.k });
-  if (asked) asked = { x: asked.x + d, k: asked.k };
-};
-/** `panBy` with `instant`: a held arrow */
-export const panNow = (d: -1 | 1) => {
-  if (!press()) return;
-  const base = pending ? pending.to : camera;
-  pending = null;
-  interruptAll();
-  camera = { x: base.x + d, k: base.k };
-  asked = asked ? { x: asked.x + d, k: asked.k } : camera;
+  move({ x: target.x + d, k: target.k }, instant);
+  asked = { x: asked.x + d, k: asked.k };
 };
 /** `centerOn` */
-export const centre = (x: X) => {
+export const centre = (x: X, instant: boolean) => {
   if (!press()) return;
-  headFor({ x, k: (pending ? pending.to : camera).k });
-  if (asked) asked = { x, k: asked.k };
+  move({ x, k: target.k }, instant);
+  asked = { x, k: asked.k };
 };
 /** `fit` and `fitRect` */
 export const fit = () => {
   if (!press()) return;
-  headFor(FITTED);
+  move(FITTED, false);
   asked = FITTED;
 };
 /** `zoomIn` and `zoomOut` */
 export const zoom = (step: -1 | 1) => {
   if (!press()) return;
-  queued = [...queued, { id: presses, to: null, step }];
-  asked = null;
+  move({ x: target.x, k: Math.min(3, Math.max(1, target.k + step)) }, false);
+  asked = { x: asked.x, k: Math.min(3, Math.max(1, asked.k + step)) };
 };
-/** A drag: d3 interrupts every transition, and the `zoom` listener forgets the target. */
-export const drag = (x: X) => {
+/** A wheel tick, whose event d3 goes on reporting for the glides of the next 150ms */
+export const wheel = (k: K) => {
   if (!press()) return;
-  interruptAll();
-  pending = null;
-  camera = { x, k: camera.k };
+  report({ x: camera.x, k }, true);
+  asked = camera;
+};
+/** A press on the stage, and the drag it may become */
+export const drag = (x: X, moved: boolean) => {
+  if (!press()) return;
+  report(moved ? { x, k: camera.k } : camera, true);
   asked = camera;
 };
 
 /** @fair */
 export const start = () => {
   if (queued.length === 0) return;
-  const next = queued[0]!;
-  over(running);
-  const zoomed = Math.min(3, Math.max(1, camera.k + next.step));
-  running = { id: next.id, step: next.step, to: next.to ?? { x: camera.x, k: zoomed } };
+  running = queued[0]!;
   queued = queued.slice(1);
 };
 export const glide = (x: X, k: K) => {
   if (running === null || queued.length > 0) return;
-  camera = { x, k };
+  report({ x, k }, false);
 };
 /** @fair */
 export const land = () => {
   if (running === null || queued.length > 0) return;
-  camera = running.to!;
-  over(running);
+  report(running, false);
   running = null;
-  if (!asked) asked = camera;
 };
 
-export const noTargetOutlivesItsMove = () => !atRest() || pending === null;
-export const movesAddUp = () => !atRest() || asked === null || same(camera, asked);
-export const theTargetIsAlwaysOnItsWay = () => pending === null || (running !== null && running.id === pending.id) || queued.some((m) => m.id === pending!.id);
+export const movesAddUp = () => same(target, asked);
+export const theCameraEndsOnItsTarget = () => same(queued.length > 0 ? queued[queued.length - 1]! : (running ?? camera), target);
 
 /**
  * The user stops after PRESSES moves.

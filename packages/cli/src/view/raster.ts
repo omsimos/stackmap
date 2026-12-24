@@ -63,8 +63,10 @@ function canvas(w: number, h: number, metrics: TextMetrics) {
       const width = metrics.width(segment);
       if (cx + width > w) break;
       if (width === 0) continue;
-      put(cx, y, segment, style);
-      for (let k = 1; k < width; k++) put(cx + k, y, '', style);
+      if (cx >= 0) {
+        put(cx, y, segment, style);
+        for (let k = 1; k < width; k++) put(cx + k, y, '', style);
+      }
       cx += width;
     }
   };

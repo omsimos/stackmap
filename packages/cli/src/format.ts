@@ -1,11 +1,11 @@
 import type { Diagnostic } from '@stackmap/schema';
+import { printable } from './view/printable';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function formatDiagnostic(d: Diagnostic): string {
-  const lines = [`${d.severity}  ${d.code}  ${d.subject || '(root)'}`, `  ${d.message}`];
-  for (const fix of d.allowedFixes) lines.push(`  fix: ${fix}`);
-  return lines.join('\n');
+  const lines = [`${d.severity}  ${d.code}  ${d.subject || '(root)'}`, `  ${d.message}`, ...d.allowedFixes.map((fix) => `  fix: ${fix}`)];
+  return lines.map(printable).join('\n');
 }
 
 export function summary(diagnostics: Diagnostic[]): string {

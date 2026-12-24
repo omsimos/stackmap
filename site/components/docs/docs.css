@@ -1,6 +1,6 @@
 /* The docs boards: shell, prose, code, figures and the search palette. */
 
-.cmd .cmd-t {
+.docs .cmd-t {
   font-size: 14px;
 }
 .docs {
@@ -288,7 +288,7 @@
   margin: 0 -20px;
   padding: 0 20px;
 }
-.ask {
+.d-ask {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -298,7 +298,7 @@
   line-height: 1.55;
   color: var(--sm-text);
 }
-.ask p {
+.d-ask p {
   flex: 1;
 }
 .d-cards {
@@ -731,7 +731,7 @@
   margin-top: 16px;
   width: 100%;
 }
-.d-step .ask {
+.d-step .d-ask {
   margin-top: 16px;
 }
 .d-step .d-p {

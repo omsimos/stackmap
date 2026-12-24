@@ -6,7 +6,7 @@ import { KIND_LABELS, type LaidOutDiagram } from '@stackmap/core';
 import { CanvasPanel } from '@stackmap/viewer/src/canvas/CanvasPanel';
 import { DiagramCanvas } from '@stackmap/viewer/src/canvas/DiagramCanvas';
 import { Inspector } from '@stackmap/viewer/src/chrome/Inspector';
-import { Toolbar } from '@stackmap/viewer/src/chrome/Toolbar';
+import { isShortcut, Toolbar } from '@stackmap/viewer/src/chrome/Toolbar';
 import { ViewTabs } from '@stackmap/viewer/src/chrome/ViewTabs';
 import { ExploreProvider, useExplore } from '@stackmap/viewer/src/explore/ExploreContext';
 import { formatHash } from '@stackmap/viewer/src/explore/state';
@@ -17,8 +17,6 @@ import { FitDiagram } from '@/components/diagram/FitDiagram';
 import { toggleTheme, useTheme } from '@/components/site/theme';
 import './viewer.css';
 
-const typing = (t: EventTarget) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-
 const INTRO_MS = 1100;
 
 /**
@@ -27,42 +25,54 @@ const INTRO_MS = 1100;
  */
 function useAutoplay(frame: RefObject<HTMLElement | null>, live: boolean) {
   const { state, dispatch } = useExplore();
+  /** As this hook last set or saw it: any other value in the state is the reader's doing. */
   const playing = useRef(state.playing);
-  playing.current = state.playing;
-  const paused = useRef(false);
-  const onScreen = useRef(false);
+  /** A start that only waits for the frame to be on screen. */
+  const owed = useRef(false);
+  const intro = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    if (!live || !motionAllowed()) return;
-    const t = setTimeout(() => {
-      if (playing.current) return;
-      // Off screen the start is left to the observer, as if it had paused a running flow.
-      if (onScreen.current) dispatch({ type: 'togglePlay' });
-      else paused.current = true;
-    }, INTRO_MS);
-    return () => clearTimeout(t);
-  }, [live, dispatch]);
+    if (state.playing === playing.current) return;
+    playing.current = state.playing;
+    owed.current = false;
+    clearTimeout(intro.current);
+  }, [state.playing]);
   useEffect(() => {
     const el = frame.current;
     if (!live || !el) return;
-    const io = new IntersectionObserver(([e]) => {
-      if (!e) return;
-      onScreen.current = e.isIntersecting;
-      if (!e.isIntersecting && playing.current) {
-        paused.current = true;
-        dispatch({ type: 'togglePlay' });
-      } else if (e.isIntersecting && paused.current) {
-        paused.current = false;
-        if (!playing.current) dispatch({ type: 'togglePlay' });
-      }
+    let onScreen = false;
+    const toggle = () => {
+      playing.current = !playing.current;
+      dispatch({ type: 'togglePlay' });
+    };
+    const startIfOwed = () => {
+      if (!onScreen || !owed.current) return;
+      owed.current = false;
+      toggle();
+    };
+    if (motionAllowed()) {
+      intro.current = setTimeout(() => {
+        owed.current = true;
+        startIfOwed();
+      }, INTRO_MS);
+    }
+    const io = new IntersectionObserver((crossings) => {
+      onScreen = crossings.at(-1)!.isIntersecting;
+      if (onScreen) return startIfOwed();
+      if (!playing.current) return;
+      owed.current = true;
+      toggle();
     });
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      clearTimeout(intro.current);
+      io.disconnect();
+    };
   }, [frame, live, dispatch]);
 }
 
 /** The viewer's T: trace the selection. A delivered file traces from the toolbar; the embed adds the key. */
 function onTraceKey(e: KeyboardEvent, selected: string | null, trace: () => void) {
-  if ((e.key !== 't' && e.key !== 'T') || e.metaKey || e.ctrlKey || e.altKey || e.repeat || typing(e.target) || !selected) return;
+  if ((e.key !== 't' && e.key !== 'T') || !selected || !isShortcut(e.nativeEvent)) return;
   e.preventDefault();
   trace();
 }

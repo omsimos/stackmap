@@ -227,8 +227,8 @@ export const SceneLayers = memo(function SceneLayers({
 }) {
   const rects = useMemo(() => Object.fromEntries(scene.cards.map((c) => [c.node.id, c.rect])), [scene]);
   const [lastFocused, setLastFocused] = useState<string | null>(null);
-  // Mask ids are document-wide, and a page may embed several diagrams.
-  const maskPrefix = `sm-gaps${useId().replace(/[^\w-]/g, '')}`;
+  // Marker and mask ids are document-wide, and a page may embed several diagrams.
+  const scope = useId().replace(/[^\w-]/g, '');
   const tabStop = selected ?? (lastFocused && rects[lastFocused] ? lastFocused : scene.cards[0]?.node.id);
   return (
     <>
@@ -247,7 +247,7 @@ export const SceneLayers = memo(function SceneLayers({
         width={scene.bounds.width}
         height={scene.bounds.height}
       >
-        <ArrowMarkerDefs />
+        <ArrowMarkerDefs scope={scope} />
         {scene.lifelines.map((l) => (
           <line
             key={l.node}
@@ -278,7 +278,7 @@ export const SceneLayers = memo(function SceneLayers({
           const look = edgeLook(e, tint);
           // Faded lines crossing over would cut a gap into a lit one for nothing.
           const gaps = e.gaps.filter((g) => g.over.some((o) => !emphasis.edges.get(o)?.dim));
-          const mask = `${maskPrefix}-${i}`;
+          const mask = `sm-gaps${scope}-${i}`;
           return (
             <Fragment key={e.id}>
               {gaps.length > 0 && <GapMask id={mask} edge={e} gaps={gaps} />}
@@ -291,7 +291,7 @@ export const SceneLayers = memo(function SceneLayers({
                 className="sm-edge-path"
                 d={e.path}
                 fill="none"
-                markerEnd={`url(#${arrowMarkerId(look.color, e.kind === 'return')})`}
+                markerEnd={`url(#${arrowMarkerId(scope, look.color, e.kind === 'return')})`}
                 mask={gaps.length > 0 ? `url(#${mask})` : undefined}
                 style={{
                   stroke: edgeStroke(look.color),
@@ -312,7 +312,7 @@ export const SceneLayers = memo(function SceneLayers({
               const dim = emphasis.nodes.get(c.node.id) === 'dim' || undefined;
               return (
                 <g key={c.node.id} data-start-mark={c.node.id} data-dim={dim} className="sm-edge-path">
-                  <line x1={c.rect.x - 22} y1={y} x2={c.rect.x} y2={y} markerEnd={`url(#${arrowMarkerId('start')})`} style={{ stroke: 'var(--sm-start-accent)', strokeWidth: 1.5 }} />
+                  <line x1={c.rect.x - 22} y1={y} x2={c.rect.x} y2={y} markerEnd={`url(#${arrowMarkerId(scope, 'start')})`} style={{ stroke: 'var(--sm-start-accent)', strokeWidth: 1.5 }} />
                   <circle cx={c.rect.x - 24} cy={y} r={5} style={{ fill: 'var(--sm-start-accent)' }} />
                 </g>
               );

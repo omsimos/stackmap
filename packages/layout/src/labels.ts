@@ -46,8 +46,10 @@ function distance(p: Point, pts: Point[]): number {
   return best;
 }
 const pillAt = (p: Point, w: number): Rect => ({ x: p.x - w / 2, y: p.y - LABEL_H / 2, width: w, height: LABEL_H });
-/** Room kept between a label and the edge of the diagram. */
-const EDGE_ROOM = 16;
+/** Off the left or top edge there is no diagram to grow into. */
+const offCanvas = (pill: Rect) => pill.x < 0 || pill.y < 0;
+/** Room kept between a label or a route and the edge of the diagram. */
+export const EDGE_ROOM = 16;
 
 /**
  * The diagram's bounds, grown to hold any label that hangs past the right or bottom edge: a pill beside an outer
@@ -135,30 +137,30 @@ export function placeLabels(
   const rivals = Object.entries(routes).map(([id, pts]) => line(pts, id));
   const lines = [...rivals, ...borders.map((pts) => line(pts))];
   const taken: Rect[] = [];
-  const labels: Record<string, Point> = {};
+  const spots = new Map<string, Point>();
   if (keepMidpoints) {
     for (const e of labelled) {
       if (bias.get(e.id) !== 'mid') continue;
       const p = polylineMidpoint(routes[e.id]!);
       const pill = pillAt(p, labelWidth(e.label!));
-      if (cards.some((r) => overlaps(pill, r)) || taken.some((r) => overlaps(pill, r)) || crossed(pill, lines, e.id)) continue;
+      if (offCanvas(pill) || cards.some((r) => overlaps(pill, r)) || taken.some((r) => overlaps(pill, r)) || crossed(pill, lines, e.id)) continue;
       // Claimed now, so a later label whose midpoint lands here is the one that moves.
       taken.push(pill);
-      labels[e.id] = { x: round(p.x), y: round(p.y) };
+      spots.set(e.id, { x: round(p.x), y: round(p.y) });
     }
   }
   // Runs an edge has to itself first, for every label, before any label settles beside a trunk it shares.
   for (const e of labelled) {
-    if (labels[e.id]) continue;
+    if (spots.has(e.id)) continue;
     const spot = findLabelSpot(routes[e.id]!, e.label!, cards, taken, lines, bias.get(e.id), rivals, false, e.id);
-    if (spot) labels[e.id] = spot;
+    if (spot) spots.set(e.id, spot);
   }
   let misfit = 0;
   let unseated = 0;
   for (const e of labelled) {
-    if (labels[e.id]) continue;
+    if (spots.has(e.id)) continue;
     const spot = findLabelSpot(routes[e.id]!, e.label!, cards, taken, lines, bias.get(e.id), rivals, true, e.id);
-    if (spot) labels[e.id] = spot;
+    if (spot) spots.set(e.id, spot);
     else {
       misfit = Math.max(misfit, labelWidth(e.label!));
       unseated++;
@@ -166,12 +168,12 @@ export function placeLabels(
   }
   let forced = 0;
   for (const e of labelled) {
-    if (labels[e.id]) continue;
+    if (spots.has(e.id)) continue;
     const spot = findLabelSpot(routes[e.id]!, e.label!, cards, taken, [], bias.get(e.id));
     if (!spot) forced++;
-    labels[e.id] = spot ?? claimFallback(routes[e.id]!, e.label!, taken);
+    spots.set(e.id, spot ?? claimFallback(routes[e.id]!, e.label!, cards, taken));
   }
-  return { labels, misfit, unseated, forced };
+  return { labels: Object.fromEntries(spots), misfit, unseated, forced };
 }
 
 /** A spot that fits, claimed in `taken`; null when none does. */
@@ -213,9 +215,7 @@ function findLabelSpot(
         const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
         const p = { x: round(at.x + dx), y: round(at.y + dy) };
         const pill = pillAt(p, w);
-        // Off the left or top edge there is no diagram to grow into.
-        if (pill.x < 0 || pill.y < 0) continue;
-        if (cards.some((r) => overlaps(pill, r)) || taken.some((r) => overlaps(pill, r)) || crossed(pill, lines, own)) continue;
+        if (offCanvas(pill) || cards.some((r) => overlaps(pill, r)) || taken.some((r) => overlaps(pill, r)) || crossed(pill, lines, own)) continue;
         const mine = distance(p, points);
         if (rivals.some((r) => r.id !== own && (within(p, r, mine) || (!shared && within(at, r, 0.5))))) continue;
         // Longer and horizontal runs first; off-centre and off-line spots lose a little. A biased label goes as near
@@ -232,16 +232,21 @@ function findLabelSpot(
   return best.p;
 }
 
-/** No spot fits: the middle of the longest run, overlapping whatever is there. */
-function claimFallback(points: Point[], text: string, taken: Rect[]): Point {
-  let best = { p: points[0]!, len: -1 };
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    const len = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-    if (len > best.len) best = { p: { x: round((a.x + b.x) / 2), y: round((a.y + b.y) / 2) }, len };
+/**
+ * No spot fits: the middle of the longest run, overlapping whatever is there. Where that is off the canvas, the
+ * middle of the run where the label covers least once pushed back onto it.
+ */
+function claimFallback(points: Point[], text: string, cards: Rect[], taken: Rect[]): Point {
+  const w = labelWidth(text);
+  const length = ([a, b]: readonly [Point, Point]) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const runs = points.slice(1).map((b, i) => [points[i]!, b] as const);
+  const middles = runs.sort((r, s) => length(s) - length(r)).map(([a, b]) => ({ x: round((a.x + b.x) / 2), y: round((a.y + b.y) / 2) }));
+  let p = middles[0]!;
+  if (offCanvas(pillAt(p, w))) {
+    const covered = (q: Point) => [...cards, ...taken].filter((r) => overlaps(pillAt(q, w), r)).length;
+    const inside = middles.map((q) => ({ x: Math.max(q.x, w / 2), y: Math.max(q.y, LABEL_H / 2) }));
+    p = inside.reduce((best, q) => (covered(q) < covered(best) ? q : best));
   }
-  taken.push(pillAt(best.p, labelWidth(text)));
-  return best.p;
+  taken.push(pillAt(p, w));
+  return p;
 }
-

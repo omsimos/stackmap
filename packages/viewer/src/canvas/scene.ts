@@ -182,10 +182,27 @@ function markCrossings(edges: SceneEdge[]): void {
   }
 }
 
+/** The most a character takes in a label, in px; the first match counts. The viewer can't ship the font metrics. */
+const CHARACTER_WIDTHS: [RegExp, number][] = [
+  [/[\p{Mn}\p{Me}\p{Cf}]/u, 0],
+  [/[\p{Extended_Pictographic}\p{Regional_Indicator}]/u, 15],
+  [/[@MWmw%Ææ½—]/, 11.5],
+  // Not in the page's font: the browser falls back to one of its own.
+  [/[^\0-\xff–‘’“”…]/, 13],
+  [/[\p{Lu}\d$&£¤®¼¾]/u, 9],
+  [/[ !'",.:;|()[\]{}ijlfrt-]/, 5],
+];
+const widthOf = (character: string) => CHARACTER_WIDTHS.find(([characters]) => characters.test(character))?.[1] ?? 7;
+/** A generous estimate of a label's box: 7px a character, or more for one of wide characters. */
+function labelBox(label: string, mid: Point): Rect {
+  const width = Math.max(label.length * 7 + 16, [...label].reduce((sum, c) => sum + widthOf(c), 17));
+  return { x: mid.x - width / 2, y: mid.y - 10, width, height: 20 };
+}
+
 export function toScene(d: LaidOutDiagram): Scene {
   const lanes = isLaneKind(d.draft.kind);
   // Lane layouts leave empty groups out (nothing to frame).
-  const groups = (d.draft.groups ?? []).filter((g) => !lanes || d.groups[g.id]);
+  const groups = (d.draft.groups ?? []).filter((g) => !lanes || Object.hasOwn(d.groups, g.id));
   const parentOf = new Map(groups.map((g) => [g.id, g.parent]));
   const depthOf = (id: string): number => {
     let depth = 0;
@@ -280,9 +297,8 @@ export function toScene(d: LaidOutDiagram): Scene {
       ...frames.map((f) => f.rect),
       ...cards.map((c) => c.rect),
       ...lifelines.map((l) => ({ x: l.x, y: l.top, width: 0, height: l.bottom - l.top })),
-      // Labels can reach past everything else (a self-call's label on the last lifeline). The viewer can't ship
-      // the font metrics, so their boxes are a generous estimate: 7px a character plus padding.
-      ...edges.flatMap((e) => (e.label && e.mid ? [{ x: e.mid.x - (e.label.length * 7 + 16) / 2, y: e.mid.y - 10, width: e.label.length * 7 + 16, height: 20 }] : [])),
+      // Labels can reach past everything else (a self-call's label on the last lifeline).
+      ...edges.flatMap((e) => (e.label && e.mid ? [labelBox(e.label, e.mid)] : [])),
     ])!,
     lanes: laneList,
     phases,

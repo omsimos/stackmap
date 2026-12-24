@@ -1,33 +1,33 @@
-import { LARGE_DIAGRAM, usesCompactCards, type DiagramDraft } from '@stackmap/core';
+import { backEdges, LARGE_DIAGRAM, usesCompactCards, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
+import { LIMITS } from '../schema';
+import { unusedId } from '../util';
+import { showsAll, takesRow } from './card-fit';
+import { goesWith, numbered, stagedNodes } from './fix-limits';
 
 function duplicates(items: { id: string }[] | undefined, collection: string): Diagnostic[] {
   const first = new Map<string, number>();
   const taken = new Set(items?.map((x) => x.id));
-  const unused = (id: string) => {
-    let n = 2;
-    while (taken.has(`${id}-${n}`)) n++;
-    taken.add(`${id}-${n}`);
-    return `${id}-${n}`;
-  };
   const out: Diagnostic[] = [];
   items?.forEach(({ id }, i) => {
     const at = first.get(id);
     if (at === undefined) return void first.set(id, i);
+    const unused = unusedId(id, taken);
+    taken.add(unused);
     out.push({
       code: 'semantics/duplicate-id',
       severity: 'error',
       subject: `/${collection}/${i}/id`,
       message: `Duplicate ${collection.slice(0, -1)} id "${id}"`,
       evidence: { id, first: `/${collection}/${at}/id` },
-      allowedFixes: [`rename to a unique id, e.g. "${unused(id)}"`, 'remove the duplicate'],
+      allowedFixes: [`rename to a unique id, e.g. "${unused}"`, 'remove the duplicate'],
     });
   });
   return out;
 }
 
 /** Sets of nodes that all reach each other, each in `nodes` order, a set before those that lead into it (Kosaraju). */
-function cycles(nodes: string[], edges: [string, string][]): string[][] {
+export function cycles(nodes: string[], edges: [string, string][]): string[][] {
   const linked = (pairs: [string, string][]) => {
     const to = new Map(nodes.map((n) => [n, [] as string[]]));
     for (const [a, b] of pairs) if (to.has(b)) to.get(a)?.push(b);
@@ -50,6 +50,7 @@ function cycles(nodes: string[], edges: [string, string][]): string[][] {
 export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out = (['nodes', 'edges', 'groups', 'views', 'lanes', 'phases'] as const).flatMap((collection) => duplicates(d[collection], collection));
 
+  const compact = usesCompactCards(d);
   // Two rows under one label read as a typo, or as one fact split in two; the reader can't tell which.
   d.nodes.forEach((n, i) => {
     const first = new Map<string, number>();
@@ -57,13 +58,15 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
       const key = r.label.trim().toLowerCase();
       const at = first.get(key);
       if (at === undefined) return void first.set(key, j);
+      const kept = n.card.rows![at]!;
+      const merged = { ...kept, value: [...new Set([kept.value, r.value])].join(', ') };
       out.push({
         code: 'semantics/duplicate-row-label',
         severity: 'warning',
         subject: `/nodes/${i}/card/rows/${j}/label`,
         message: `Two rows on "${n.id}" are both labelled "${r.label.trim()}"`,
         evidence: { id: n.id, label: r.label, first: `/nodes/${i}/card/rows/${at}/label` },
-        allowedFixes: ['merge the two rows into one (both values in one value)', 'give the second row its own label'],
+        allowedFixes: [...(compact || showsAll({ title: '', rows: [merged] }, 'full') ? ['merge the two rows into one (both values in one value)'] : []), 'give the second row its own label'],
       });
     });
   });
@@ -76,10 +79,12 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
         subject: `/nodes/${i}/card/statsNote`,
         message: `The stats note on "${n.id}" is never shown: the card has no stats`,
         evidence: { id: n.id },
-        allowedFixes: ['add "stats"', 'remove "statsNote"', 'move the note into a card row'],
+        allowedFixes: compact
+          ? ['remove "statsNote"', 'move the detail into an evidence note']
+          : [...(showsAll({ title: '', stats: [{ value: '1', label: 'x' }], statsNote: n.card.statsNote }, 'full') ? ['add "stats"'] : []), 'remove "statsNote"', ...(takesRow(n.card, n.card.statsNote) ? ['move the note into a card row'] : [])],
       });
     // The card reserves the footer band whether or not anything is in it.
-    if (n.card.footer && !n.card.footer.left && !n.card.footer.right && !usesCompactCards(d))
+    if (n.card.footer && !n.card.footer.left && !n.card.footer.right && !compact)
       out.push({
         code: 'semantics/empty-footer',
         severity: 'warning',
@@ -103,7 +108,7 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
 
   const linked = new Set(d.edges.flatMap((e) => [e.from, e.to]));
-  if (d.nodes.length > 1) {
+  if (new Set(d.nodes.map((n) => n.id)).size > 1) {
     d.nodes.forEach((n, i) => {
       if (!linked.has(n.id))
         out.push({
@@ -112,23 +117,26 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
           subject: `/nodes/${i}`,
           message: `Node "${n.id}" has no connections`,
           evidence: { id: n.id },
-          allowedFixes: [`add an edge to or from "${n.id}"`, 'remove the node'],
+          allowedFixes: [...(d.edges.length < LIMITS.edges ? [`add an edge to or from "${n.id}"`] : []), `remove the node${goesWith(d, 'nodes', n.id)}`],
         });
     });
   }
 
   // A sequence message to oneself is a self-call, drawn as a loop on the lifeline.
   d.edges.forEach((e, i) => {
-    if (e.from === e.to && d.kind !== 'sequence')
-      out.push({
-        code: 'semantics/self-loop',
-        severity: 'warning',
-        subject: `/edges/${i}`,
-        message: `Edge "${e.id}" connects "${e.from}" to itself`,
-        evidence: { id: e.id, node: e.from },
-        // Compact cards have no rows: that fix would trade this warning for an error.
-        allowedFixes: ['remove the edge', `describe the loop in ${usesCompactCards(d) ? 'an evidence note' : 'a card row'} instead`],
-      });
+    if (e.from !== e.to || d.kind === 'sequence') return;
+    const looped = d.nodes.find((n) => n.id === e.from);
+    const row = !compact && looped && takesRow(looped.card, '');
+    const also = goesWith(d, 'edges', e.id);
+    out.push({
+      code: 'semantics/self-loop',
+      severity: 'warning',
+      subject: `/edges/${i}`,
+      message: `Edge "${e.id}" connects "${e.from}" to itself`,
+      evidence: { id: e.id, node: e.from },
+      // Compact cards have no rows, full ones six: past that the fix would trade this warning for an error.
+      allowedFixes: [`remove the edge${also}`, `describe the loop in ${row ? 'a card row' : 'an evidence note'} instead${also}`],
+    });
   });
 
   // Two edges a → b of one style share their ports and draw as one line; of different styles they run side by side:
@@ -146,7 +154,7 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
         subject: `/edges/${i}`,
         message: `Edges "${seen}" and "${e.id}" both run from "${e.from}" to "${e.to}"; the reader sees one relationship drawn twice`,
         evidence: { id: e.id, first: seen, from: e.from, to: e.to },
-        allowedFixes: [`merge "${e.id}" into "${seen}" (one label for both)`, 'remove the edge'],
+        allowedFixes: [`merge "${e.id}" into "${seen}" (one label for both)`, 'remove the edge'].map((fix) => fix + goesWith(d, 'edges', e.id)),
       });
     });
   }
@@ -157,14 +165,19 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
     const flow = d.edges.filter((e) => !feedback(e));
     for (const comp of cycles(d.nodes.map((n) => n.id), flow.map((e) => [e.from, e.to]))) {
       const members = new Set(comp);
-      const i = d.edges.findIndex((e) => !feedback(e) && members.has(e.from) && members.has(e.to) && e.from !== e.to);
+      const inside = flow.filter((e) => members.has(e.from) && members.has(e.to) && e.from !== e.to);
+      const { phases: _, ...unphased } = d;
+      const closing = backEdges({ ...unphased, nodes: d.nodes.filter((n) => members.has(n.id)), edges: numbered(inside) }).size;
       out.push({
         code: 'semantics/dataflow-cycle',
         severity: 'warning',
-        subject: `/edges/${i}`,
+        subject: `/edges/${d.edges.indexOf(inside[0]!)}`,
         message: `Data flows in a cycle through: ${comp.join(', ')}`,
         evidence: { nodes: comp },
-        allowedFixes: ['remove or reverse the edge that feeds back', 'mark the feedback edge "kind": "async"'],
+        allowedFixes:
+          closing > 1
+            ? ['remove or reverse the edges that feed back', 'mark the feedback edges "kind": "async"']
+            : ['remove or reverse the edge that feeds back', 'mark the feedback edge "kind": "async"'],
       });
     }
   }
@@ -181,16 +194,19 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
       });
   });
 
-  const used = new Set([...d.nodes.map((n) => n.group), ...(d.groups ?? []).map((g) => g.parent)]);
+  const used = [...d.nodes.map((n) => n.group), ...(d.groups ?? []).map((g) => g.parent)];
+  const staged = stagedNodes(d);
+  // A node that can move into an empty group without leaving its own empty.
+  const spare = d.nodes.some((n) => !staged.has(n.id) && (n.group === undefined || used.indexOf(n.group) !== used.lastIndexOf(n.group)));
   d.groups?.forEach((g, i) => {
-    if (!used.has(g.id))
+    if (!used.includes(g.id))
       out.push({
         code: 'semantics/empty-group',
         severity: 'warning',
         subject: `/groups/${i}`,
         message: `Group "${g.id}" contains no nodes or groups`,
         evidence: { id: g.id },
-        allowedFixes: [`set "group": "${g.id}" on its nodes`, 'remove the group'],
+        allowedFixes: [...(spare ? [`set "group": "${g.id}" on its nodes`] : []), 'remove the group'],
       });
   });
 

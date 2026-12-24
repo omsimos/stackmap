@@ -134,12 +134,14 @@ export function parseHash(hash: string, known: Known): ExploreState {
   const node = params.get('node');
   const [from, to] = (params.get('route') ?? '').split('~');
   const mode: Mode = from && to && from !== to && known.nodes.has(from) && known.nodes.has(to) ? { kind: 'route', from, to } : NEIGHBOURS;
+  // A route is shown on its own: the explorer never keeps a card selected beside one.
+  const selected = mode === NEIGHBOURS && node && known.nodes.has(node) ? node : null;
   const lens = (params.get('lens') ?? '').split(',').filter((t): t is NodeType => (known.types as ReadonlySet<string>).has(t));
   return {
     ...INITIAL,
     view: view && known.views.has(view) ? view : null,
-    selected: node && known.nodes.has(node) ? node : null,
-    reveal: node && known.nodes.has(node) ? 1 : 0,
+    selected,
+    reveal: selected ? 1 : 0,
     hiddenTypes: new Set(lens),
     mode,
     playing: params.get('play') === '1',

@@ -47,16 +47,16 @@ const hops = (edges: Ends[], a: string, b: string) => {
   return Infinity;
 };
 
-/** Every chain of ever later messages from a to b, as edge lists. */
+/** Every chain of ever later messages from a to b that meets a only at its start and b only at its end, as edge lists. */
 const chains = (edges: Ends[], a: string, b: string): Ends[][] => {
   const found: Ends[][] = [];
   const grow = (chain: Ends[], at: string, from: number) => {
-    if (at === b && chain.length) found.push(chain);
+    if (at === b) return void found.push(chain);
     edges.forEach((e, t) => {
-      if (t >= from && e.from === at && e.from !== e.to) grow([...chain, e], e.to, t + 1);
+      if (t >= from && e.from === at && e.from !== e.to && e.to !== a) grow([...chain, e], e.to, t + 1);
     });
   };
-  grow([], a, 0);
+  if (a !== b) grow([], a, 0);
   return found;
 };
 
@@ -145,7 +145,7 @@ describe('a sequence’s route', () => {
     fc.assert(
       fc.property(routed, ({ g, a, b }) => {
         const route = routeBetween(timed(g), a, b);
-        const [there, back] = a === b ? [[], []] : [chains(g.edges, a, b), chains(g.edges, b, a)];
+        const [there, back] = [chains(g.edges, a, b), chains(g.edges, b, a)];
         expect(route?.reversed).toBe(there.length ? false : back.length ? true : undefined);
         if (!route) return;
         const at = (id: string) => g.edges.findIndex((e) => e.id === id);
@@ -159,19 +159,16 @@ describe('a sequence’s route', () => {
       { numRuns: 500 },
     ));
 
-  it('lights every message on a chain that meets each end once, only messages on some chain, and none into its start or out of its end', () =>
+  it('holds a message exactly when it lies between the ends, on a chain that meets each end once', () =>
     fc.assert(
       fc.property(routed, ({ g, a, b }) => {
         const route = routeBetween(timed(g), a, b);
         if (!route) return;
-        const all = chains(g.edges, route.from, route.to);
-        const direct = all.filter((c) => c.slice(0, -1).every((e) => e.to !== route.to) && c.every((e) => e.to !== route.from));
-        const lit = g.edges.filter((e) => route.edges.has(e.id));
-        for (const e of direct.flat()) expect(lit).toContain(e);
-        for (const e of lit) expect(all.flat()).toContain(e);
-        expect(lit.filter((e) => e.to === route.from || e.from === route.to)).toEqual([]);
+        const between = chains(g.edges, route.from, route.to).flat();
+        expect(route.edges).toEqual(new Set(between.map((e) => e.id)));
+        expect(route.nodes).toEqual(new Set(between.flatMap((e) => [e.from, e.to])));
       }),
-      { numRuns: 500 },
+      { numRuns: 1000 },
     ));
 });
 
@@ -197,4 +194,25 @@ describe('neighbourInDirection', () => {
       }),
       { numRuns: 500 },
     ));
+
+  it('leads from any card to every other, one arrow at a time', () => {
+    // On a coarse grid many cards line up or lie equally far away.
+    const cell = fc.integer({ min: 0, max: 5 });
+    const placed = fc.oneof(fc.tuple(side, side), fc.tuple(cell, cell));
+    const apart = fc
+      .uniqueArray(placed, { minLength: 1, maxLength: 25, size: 'max', selector: String })
+      .map((list) => Object.fromEntries(list.map(([x, y], i) => [`c${i}`, { x, y, width: 240, height: 80 }])));
+    return fc.assert(
+      fc.property(apart, (all) => {
+        const ids = Object.keys(all);
+        const moves = new Map(ids.map((id) => [id, directions.map((d) => neighbourInDirection(all, id, d) ?? id)]));
+        for (const start of ids) {
+          const reached = new Set([start]);
+          for (const at of reached) for (const to of moves.get(at)!) reached.add(to);
+          expect(ids.filter((id) => !reached.has(id))).toEqual([]);
+        }
+      }),
+      { numRuns: 2000 },
+    );
+  });
 });

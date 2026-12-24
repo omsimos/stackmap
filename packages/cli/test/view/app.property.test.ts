@@ -223,6 +223,40 @@ describe.skipIf(!node24)('view app', () => {
     );
   });
 
+  it('opens each view by its number, and takes digits typed a second apart one at a time', async () => {
+    const typing = fc.record({ number: fc.nat(60), gap: fc.nat(1500) });
+    const layout: CellLayout = { draft: { kind: 'architecture', title: 'T', nodes: [{ id: 'a', type: 'service', card: { title: 'A' } }], edges: [] }, width: 14, height: 3, nodes: { a: { x: 0, y: 0, w: 14, h: 3 } }, groups: {}, edges: {}, labels: {}, stages: {} };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await fc.assert(
+        fc.property(fc.integer({ min: 1, max: 50 }), fc.array(typing, { minLength: 1, maxLength: 6 }), (count, typed) => {
+          const views = Array.from({ length: count }, (_, i) => ({ id: `v${i}`, label: 'V', nodes: ['a'] }));
+          const { app, viewApp } = open({ ...layout, draft: { ...layout.draft, views } }, { columns: 100, rows: 12 });
+          expect(app.screen().at(-1)).toContain(count === 1 ? '1 view ·' : `1-${count} views`);
+          let expected: number | null = null;
+          const enter = (n: number) => {
+            if (n <= count) expected = n ? n - 1 : null;
+          };
+          for (const { number, gap } of typed) {
+            vi.advanceTimersByTime(1000);
+            const [first, second] = String(number);
+            app.press(first!);
+            enter(Number(first));
+            if (second) {
+              vi.advanceTimersByTime(gap);
+              app.press(second);
+              enter(gap < 1000 && number <= count ? number : Number(second));
+            }
+            expect(viewApp.snapshot().view).toBe(expected);
+          }
+        }),
+        { numRuns: 500 },
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('writes every word of the inspector, however it wraps', async () => {
     const words = fc.array(fc.string({ unit: fc.constantFrom(...'abcdefgh注🚚'), minLength: 1, maxLength: 12 }), { minLength: 1, maxLength: 14 }).map((w) => w.join(' '));
     const lone: DiagramDraft = {

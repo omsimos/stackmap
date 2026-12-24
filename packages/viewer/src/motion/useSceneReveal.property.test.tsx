@@ -106,6 +106,22 @@ describe('the intro', () => {
       runs,
     ));
 
+  it('an activation bar arrives with the message that opens it', () =>
+    fc.assert(
+      fc.property(laidOut(['sequence']), (d) => {
+        started = [];
+        const { container, unmount } = render(<Canvas diagram={d} />);
+        const bars = [...container.querySelectorAll('[data-activation]')];
+        for (const [i, { participant, rect }] of d.sequence!.activations.entries()) {
+          const lands = (id: string) => d.edges[id]!.at(-1)!.y;
+          const opens = d.draft.edges.find((e) => e.to === participant && lands(e.id) >= rect.y && lands(e.id) <= rect.y + rect.height);
+          if (opens) expect(running().find((a) => a.el === bars[i])!.delay).toBe(delayOf(container, `path[data-edge-id="${opens.id}"]`));
+        }
+        unmount();
+      }),
+      { numRuns: 60 },
+    ));
+
   it('a dashed or dotted connection fades in; only a solid one draws', () =>
     fc.assert(
       fc.property(laidOut(), (d) => {

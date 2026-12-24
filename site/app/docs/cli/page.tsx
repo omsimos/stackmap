@@ -1,5 +1,5 @@
 import { DocsShell } from '@/components/docs/DocsShell';
-import { C, DocHead, H2, H3, P, Table } from '@/components/docs/prose';
+import { C, DocHead, H2, H3, Kbd, P, Table } from '@/components/docs/prose';
 import { Tabs } from '@/components/docs/Tabs';
 import { Cmd } from '@/components/ui/Cmd';
 import { JsonCode, Terminal } from '@/components/ui/Code';
@@ -10,7 +10,7 @@ import { SITE } from '@/lib/site-data';
 
 export const metadata = pageMeta('/docs/cli', {
   title: 'The CLI',
-  description: 'stackmap validate, deliver and serve: what each command does, its options, every diagnostic code and the exit codes.',
+  description: 'stackmap validate, deliver, serve and view: what each command does, its options, every diagnostic code and the exit codes.',
 });
 
 const DEMO = '.stackmap/commerce-api/diagram.json';
@@ -97,6 +97,20 @@ export default function CliPage() {
           ]}
         />
       </div>
+
+      <H2 id="view">view</H2>
+      <Synopsis name="view" />
+      <P>
+        Opens the diagram in the terminal, with Node 24 or later. <Kbd>Tab</Kbd> moves through the cards, <Kbd>/</Kbd> searches them, <Kbd>T</Kbd> traces from the
+        selected one, a view’s number opens it and <Kbd>0</Kbd> leaves it. The arrow keys and the mouse pan, a click selects, and <Kbd>Q</Kbd> quits.
+      </P>
+      <P>
+        With <C>--watch</C> it reloads whenever the file changes; when a save is invalid it keeps the last good version on screen and says why in the footer. With{' '}
+        <C>--print</C> it writes the diagram as plain text and exits, so an agent can read it; <C>--watch</C> and <C>--theme</C> don’t apply then.
+      </P>
+      <P muted>
+        With errors it lists them and exits 1, like <C>validate</C>. It doesn’t draw workflow and lifecycle diagrams yet; <C>serve</C> shows those in a browser.
+      </P>
 
       <H2 id="options">Options</H2>
       <Table head={['Option', 'For', 'Does']} rows={CLI_OPTIONS.map((o) => [<C key="f">{o.flag}</C>, o.for, o.does])} />

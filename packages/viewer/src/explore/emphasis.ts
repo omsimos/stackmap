@@ -1,4 +1,4 @@
-import { TYPE_LABELS, type DiagramDraft, type DiagramNode, type NodeType } from '@stackmap/core';
+import { foldCase, TYPE_LABELS, type DiagramDraft, type DiagramNode, type NodeType } from '@stackmap/core';
 import { reachable, routeBetween, type Graph } from './graph';
 import { routeOf, type ExploreState } from './state';
 
@@ -15,13 +15,13 @@ export interface Emphasis {
   edges: Map<string, EdgeEmphasis>;
 }
 
-const haystack = (n: DiagramNode) => [n.card.title, n.card.subtitle ?? '', n.id, TYPE_LABELS[n.type]].join('\n').toLowerCase();
+const haystack = (n: DiagramNode) => foldCase([n.card.title, n.card.subtitle ?? '', n.id, TYPE_LABELS[n.type]].join('\n'));
 
 /** Substring search (no regex), title-prefix matches first, then document order. */
 export function searchMatches(draft: DiagramDraft, query: string): DiagramNode[] {
-  const q = query.trim().toLowerCase();
+  const q = foldCase(query.trim());
   if (!q) return [];
-  const prefix = (n: DiagramNode) => (n.card.title.toLowerCase().startsWith(q) ? 0 : 1);
+  const prefix = (n: DiagramNode) => (foldCase(n.card.title).startsWith(q) ? 0 : 1);
   return draft.nodes.filter((n) => haystack(n).includes(q)).sort((a, b) => prefix(a) - prefix(b));
 }
 

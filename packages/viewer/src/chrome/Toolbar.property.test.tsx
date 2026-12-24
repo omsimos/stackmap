@@ -37,6 +37,7 @@ function open({ draft, actions = [] }: { draft: DiagramDraft; actions?: ExploreA
       <>
         <button type="button" aria-label="Beside the toolbar" />
         <input type="text" aria-label="a field" />
+        <input type="checkbox" aria-label="a box to tick" />
         <div role="menu">
           <button type="button" aria-label="Item in a menu" />
         </div>
@@ -183,6 +184,18 @@ describe('the toolbar’s modes', () => {
       runs,
     ));
 
+  it('leaves Escape in a text field to that field, with a popover open or not', () =>
+    fc.assert(
+      fc.property(sessions, fc.constantFrom(null, LENS, SEARCH), (session, popover) => {
+        const { now } = open(session);
+        if (popover) fireEvent.click(labelled(popover));
+        const before = { state: now().state, lens: !!lens() };
+        expect(fireEvent.keyDown(document.querySelector('input[aria-label="a field"]')!, { key: 'Escape' })).toBe(true);
+        expect({ state: now().state, lens: !!lens() }).toEqual(before);
+      }),
+      runs,
+    ));
+
   it('offers playback exactly while a connection is there to play it and motion is allowed, and lets a running flow be stopped', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: reducedMotion }));
     Element.prototype.animate = vi.fn();
@@ -211,7 +224,7 @@ describe('single-key shortcuts', () => {
     fc.assert(
       fc.property(sessions, fc.constantFrom('r', 'R', '/'), (session, key) => {
         const { now, send } = open({ draft: session.draft });
-        const places = { page: document.body, button: labelled('Beside'), field: document.querySelector<HTMLInputElement>('input[type="text"]')!, menu: labelled('Item') };
+        const places = { page: document.body, button: labelled('Beside'), field: document.querySelector<HTMLInputElement>('input[type="text"]')!, checkbox: document.querySelector<HTMLInputElement>('input[type="checkbox"]')!, menu: labelled('Item') };
         for (const held of HELD) {
           for (const [place, target] of Object.entries(places)) {
             send({ type: 'search', query: null });

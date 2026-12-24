@@ -278,11 +278,11 @@ function layoutSequenceCells(draft: DiagramDraft, metrics: TextMetrics): CellLay
     next = x + size.w + 2;
   });
 
-  const top = 1 + Math.max(0, ...Object.values(nodes).map((r) => r.h));
   const centre = (id: string) => centres[index.get(id)!]!;
   const edges: CellLayout['edges'] = {};
   const labels: CellLayout['labels'] = {};
-  let y = top + 1;
+  const underCards = 1 + Math.max(0, ...Object.values(nodes).map((r) => r.h));
+  let y = underCards + 1;
   for (const e of draft.edges) {
     const [a, b] = [centre(e.from), centre(e.to)];
     const text = e.label ?? '';
@@ -298,7 +298,7 @@ function layoutSequenceCells(draft: DiagramDraft, metrics: TextMetrics): CellLay
   }
 
   const lifelines: NonNullable<CellLayout['lifelines']> = {};
-  for (const n of draft.nodes) lifelines[n.id] = { x: centre(n.id), top, bottom: y };
+  for (const n of draft.nodes) lifelines[n.id] = { x: centre(n.id), top: nodes[n.id]!.y + nodes[n.id]!.h, bottom: y };
   const textEnds = Object.values(labels).map((l) => l.x + metrics.width(l.text) + 2);
   const width = Math.max(...Object.values(nodes).map((r) => r.x + r.w + 2), ...textEnds);
   return { draft, nodes, groups: {}, edges, labels, stages: {}, lifelines, width, height: y + 1 };

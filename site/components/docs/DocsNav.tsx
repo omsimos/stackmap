@@ -62,7 +62,7 @@ export function DocsProvider({ href, children }: { href: string; children: React
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setSearching((s) => !s);
+        if (!e.repeat) setSearching((s) => !s);
       } else if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target) && !(e.target as Element | null)?.closest?.('.ev')) {
         e.preventDefault();
         setSearching(true);

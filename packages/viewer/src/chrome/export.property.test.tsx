@@ -130,6 +130,27 @@ describe('the snapshot', () => {
       { numRuns: 60 },
     ));
 
+  it('reads the fonts once, and again only after a read that failed', () =>
+    fc.assert(
+      fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }), async (loads) => {
+        vi.resetModules();
+        const page = await import('html-to-image');
+        const fresh = await import('./export');
+        vi.mocked(page.toBlob).mockImplementation(shoot(new Blob(['png'])));
+        let reads = 0;
+        vi.mocked(page.getFontEmbedCSS).mockImplementation(async () => {
+          if (!loads[reads++]) throw new Error('no fonts');
+          return '@font-face{}';
+        });
+        const said: string[] = [];
+        for (const _ of loads) said.push(await fresh.exportPng({ x: 0, y: 0, width: 10, height: 10 }, 1).then(() => 'saved', (e: Error) => e.message));
+        const loaded = loads.includes(true) ? loads.indexOf(true) : loads.length;
+        expect(said).toEqual(loads.map((_, i) => (i < loaded ? 'no fonts' : 'saved')));
+        expect(reads).toBe(Math.min(loaded + 1, loads.length));
+      }),
+      { numRuns: 30 },
+    ));
+
   it('never catches a playing pulse', async () => {
     await exportPng({ x: 0, y: 0, width: 10, height: 10 }, 1);
     const { filter } = taken.at(-1)!;
@@ -180,7 +201,15 @@ describe('the file', () => {
 });
 
 describe('a video', () => {
-  type Ending = 'saved' | 'error' | 'hidden' | 'empty';
+  const REASON = {
+    error: /stopped recording/,
+    hidden: /tab was hidden/,
+    empty: /came out empty/,
+    unmade: /no such recorder/,
+    unstarted: /cannot start/,
+    undrawn: /cannot draw/,
+  };
+  type Ending = 'saved' | keyof typeof REASON;
   interface Recording {
     canvas: HTMLCanvasElement;
     state: string;
@@ -193,13 +222,13 @@ describe('a video', () => {
     const seen: Recording = { canvas: null!, state: '', tracks: 1, listeners: 0 };
     let clock = 0;
     let frames = 0;
-    let recorder: { state: string; onerror?: () => void; onstop?: () => void; ondataavailable?: (e: { data: Blob }) => void };
+    let recorder: undefined | { state: string; onerror?: () => void; onstop?: () => void; ondataavailable?: (e: { data: Blob }) => void };
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
     vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => {
       queueMicrotask(() => {
         clock += FRAME;
-        if (++frames === at && ending === 'error') recorder.onerror?.();
+        if (++frames === at && ending === 'error') recorder!.onerror?.();
         if (frames === at && ending === 'hidden') {
           hidden.mockReturnValue(true);
           document.dispatchEvent(new Event('visibilitychange'));
@@ -210,7 +239,12 @@ describe('a video', () => {
     });
     const listen = vi.spyOn(document, 'addEventListener');
     const unlisten = vi.spyOn(document, 'removeEventListener');
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => new Proxy({}, { get: () => () => {}, set: () => true })) as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => {
+      const draw = () => {
+        if (frames >= at && ending === 'undrawn') throw new Error('cannot draw');
+      };
+      return new Proxy({}, { get: () => draw, set: () => true });
+    }) as never);
     Object.assign(HTMLCanvasElement.prototype, {
       captureStream(this: HTMLCanvasElement) {
         seen.canvas = this;
@@ -224,9 +258,11 @@ describe('a video', () => {
         onstop?: () => void;
         ondataavailable?: (e: { data: Blob }) => void;
         constructor() {
+          if (ending === 'unmade') throw new Error('no such recorder');
           recorder = this;
         }
         start() {
+          if (ending === 'unstarted') throw new Error('cannot start');
           this.state = 'recording';
         }
         stop() {
@@ -239,7 +275,7 @@ describe('a video', () => {
     const done = exportVideo(content, flow, () => '#000', 'video/webm;codecs=vp9', speed);
     const settled = () => {
       const count = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([type]) => type === 'visibilitychange').length;
-      Object.assign(seen, { state: recorder.state, listeners: count(listen) - count(unlisten) });
+      Object.assign(seen, { state: recorder?.state ?? 'inactive', listeners: count(listen) - count(unlisten) });
       listen.mockRestore();
       unlisten.mockRestore();
       return { ...seen, elapsed: clock };
@@ -256,14 +292,15 @@ describe('a video', () => {
 
   it('fits a frame an encoder can keep up with, and ends in a file or in a reason, always letting go of the recorder', () =>
     fc.assert(
-      fc.property(contentRect, playable, fc.constantFrom(...SPEEDS), fc.constantFrom<Ending>('saved', 'error', 'hidden', 'empty'), int(1, 20), async (content, flow, speed, ending, at) => {
+      fc.property(contentRect, playable, fc.constantFrom(...SPEEDS), fc.constantFrom<Ending>('saved', ...(Object.keys(REASON) as (keyof typeof REASON)[])), int(1, 20), async (content, flow, speed, ending, at) => {
         const { done, settled } = record(content, flow, speed, ending, at);
-        const result = await done.catch((e: Error) => e);
+        // Everything a recording waits for is faked with microtasks: one still going when a timer fires never ends.
+        const result = await Promise.race([done.catch((e: Error) => e), new Promise((over) => setTimeout(over, 0, new Error('never ended')))]);
         const end = settled();
         if (ending === 'saved') {
           expect(result).toBeInstanceOf(Blob);
           expect(end.elapsed * speed).toBeGreaterThanOrEqual(videoSpan(flow.period, speed));
-        } else expect((result as Error).message).toMatch({ error: /stopped recording/, hidden: /tab was hidden/, empty: /came out empty/ }[ending]);
+        } else expect((result as Error).message).toMatch(REASON[ending]);
         const { width, height } = end.canvas;
         expect(width <= VIDEO.maxWidth && height <= VIDEO.maxHeight && width % 2 === 0 && height % 2 === 0).toBe(true);
         expect(end).toMatchObject({ state: 'inactive', tracks: 0, listeners: 0 });

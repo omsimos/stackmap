@@ -77,11 +77,15 @@ describe('docs search', () => {
     );
   });
 
-  it('ignores case and the space around the query', async () => {
+  it('ignores case and extra space, in the query and in the titles', async () => {
+    const gap = fc.constantFrom(' ', '  ', ' \t ');
     await fc.assert(
-      fc.property(index, query, (all, q) => {
-        expect(search(all, `  ${q.toUpperCase()} `)).toEqual(search(all, q.trim()));
+      fc.property(index, query, gap, gap, (all, q, inTitles, inQuery) => {
+        const wide = all.map((e) => ({ ...e, title: e.title.replaceAll(' ', inTitles) }));
+        const found = search(wide, `  ${q.toUpperCase().replaceAll(' ', inQuery)} `);
+        expect(found.map((e) => wide.indexOf(e))).toEqual(search(all, q).map((e) => all.indexOf(e)));
       }),
+      { numRuns: 500 },
     );
   });
 

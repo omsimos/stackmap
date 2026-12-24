@@ -19,6 +19,8 @@ const PHASE_TAIL = 12;
 const PHASE_PAD_X = 16;
 /** Activation bar width, and the sideways step of each nested bar. */
 const ACTIVATION = { width: 10, nest: 5 };
+/** Least room between a message, a label or a deeply nested bar and what comes next to it. */
+const CLEAR = 6;
 /** Shortest bar: an async hit or a call answered on the next row still shows. */
 const MIN_BAR = 24;
 const LABEL = { face: 'sans400', size: 11.5, height: 16, gap: 6 } as const;
@@ -33,19 +35,18 @@ export interface Bar {
   to: number;
   /** the self-message that drew it, for nested bars */
   self?: string;
-  /** who called, and the last row the participant was busy (opened or sent) */
+  /** who called */
   caller?: string;
-  busy?: number;
 }
 
 /**
  * Activation bars by simulation over the messages in order, per participant a stack of open bars:
  * - a call to an idle participant opens a bar; a call to one that is waiting on its own call nests a bar inside,
  *   when it is a callback or comes from a new caller (a caller repeating its request with no reply drawn stays in
- *   the bar it opened); a call from someone new to a participant that is busy but waiting on nobody first ends the
- *   old bar where it was last busy;
+ *   the bar it opened); a call from someone new to a participant that is busy but waiting on nobody first ends its
+ *   old bars at its last message;
  * - a reply closes the replier's bar opened by the one it answers (else its innermost), with any nested inside;
- * - a self-call nests a short bar; sending or receiving keeps a bar busy;
+ * - a self-call nests a short bar;
  * - a bar still open at the end runs to its participant's last message.
  */
 export function activations(edges: DiagramEdge[]): Bar[] {
@@ -59,10 +60,6 @@ export function activations(edges: DiagramEdge[]): Bar[] {
     if (!st) stacks.set(p, (st = []));
     return st;
   };
-  const touch = (p: string, row: number) => {
-    const top = stacks.get(p)?.at(-1);
-    if (top) top.busy = row;
-  };
   /** Whether `p` is waiting on `q`, directly or down its chain of calls: a call from `q` is then a callback. */
   const awaits = (p: string, q: string) => {
     const seen = new Set([p]);
@@ -75,15 +72,14 @@ export function activations(edges: DiagramEdge[]): Bar[] {
     return false;
   };
   edges.forEach((e, row) => {
+    const lastBefore = last.get(e.to);
     last.set(e.from, row);
     last.set(e.to, row);
-    touch(e.from, row);
     if (e.from === e.to) {
       bars.push({ participant: e.from, depth: stackOf(e.from).length, from: row, to: row, self: e.id });
       return;
     }
     if (e.kind === 'return') {
-      touch(e.to, row);
       const st = stackOf(e.from);
       let i = st.map((b) => b.caller).lastIndexOf(e.to);
       if (i < 0) i = st.length - 1;
@@ -98,20 +94,18 @@ export function activations(edges: DiagramEdge[]): Bar[] {
     const top = st.at(-1);
     if (top && !pending && top.caller !== e.from) {
       // Busy with someone else and waiting on nobody: that earlier work is done.
-      for (const bar of st.splice(0)) bar.to = bar.busy ?? bar.from;
+      for (const bar of st.splice(0)) bar.to = lastBefore!;
     }
-    // Receiving counts as busy, but only for work this message belongs to (checked above).
-    touch(e.to, row);
     // Without the caller check, every repeat of an unanswered request would nest one bar deeper.
     if (!st.length || (pending && e.kind !== 'async' && (awaits(e.to, e.from) || !st.some((b) => b.caller === e.from)))) {
-      const bar: Bar = { participant: e.to, depth: st.length, from: row, to: row, caller: e.from, busy: row };
+      const bar: Bar = { participant: e.to, depth: st.length, from: row, to: row, caller: e.from };
       st.push(bar);
       bars.push(bar);
     }
     if (e.kind !== 'async') waiting.set(e.from, [...(waiting.get(e.from) ?? []), e.to]);
   });
   for (const st of stacks.values()) for (const bar of st) bar.to = last.get(bar.participant)!;
-  return bars.map(({ caller: _c, busy: _b, ...b }) => b);
+  return bars.map(({ caller: _, ...b }) => b);
 }
 
 export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
@@ -121,24 +115,37 @@ export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
   const cardW = Math.max(176, ...[...size.values()].map((s) => s.width));
   const cardH = Math.max(...[...size.values()].map((s) => s.height));
 
-  // Lifeline spacing: every gap at least a card plus COL_GAP; a label that spans gaps widens them evenly.
+  const bars = activations(edges);
+  // A message leaves and arrives at the face of the bars open on its row: nested bars step right, so the right
+  // face is the innermost bar's and the left face the outermost's. `side` is 1 for the right, -1 for the left.
+  const reach = (participant: string, row: number, side: number) => {
+    const depths = bars.filter((b) => !b.self && b.participant === participant && b.from <= row && b.to >= row).map((b) => b.depth);
+    return depths.length ? (side * ACTIVATION.width) / 2 + (side > 0 ? Math.max(...depths) : Math.min(...depths)) * ACTIVATION.nest : 0;
+  };
+
+  // Lifeline spacing: every gap at least a card plus COL_GAP, more where bars nest deep; a label that spans gaps widens
+  // them evenly.
   const gaps = Array.from({ length: Math.max(0, people.length - 1) }, () => cardW + COL_GAP);
   let rightExtra = 0;
+  /** Keeps what a participant has `width` wide right of its bars, `from` its lifeline, clear of the next one's bars. */
+  const makeRoom = (participant: string, from: number, width: number) => {
+    const i = index.get(participant)!;
+    if (i < gaps.length) gaps[i] = Math.max(gaps[i]!, width + Math.max(26, from + CLEAR + ACTIVATION.width / 2));
+    else rightExtra = Math.max(rightExtra, width + Math.max(16, from + CLEAR - PHASE_PAD_X) - cardW / 2);
+  };
+  for (const b of bars) makeRoom(b.participant, ACTIVATION.width / 2 + b.depth * ACTIVATION.nest, 0);
   const spans = edges
-    .map((e) => ({ e, a: Math.min(index.get(e.from)!, index.get(e.to)!), b: Math.max(index.get(e.from)!, index.get(e.to)!) }))
+    .map((e, row) => ({ e, row, a: Math.min(index.get(e.from)!, index.get(e.to)!), b: Math.max(index.get(e.from)!, index.get(e.to)!) }))
     .sort((x, y) => x.b - x.a - (y.b - y.a));
-  for (const { e, a, b } of spans) {
-    if (!e.label) continue;
-    const w = labelWidth(e.label);
+  for (const { e, row, a, b } of spans) {
+    const w = e.label ? labelWidth(e.label) : 0;
     if (a === b) {
       // A self-message's label sits right of its loop, before the next lifeline.
-      const need = LOOP.width + 8 + w + 16;
-      if (a < gaps.length) gaps[a] = Math.max(gaps[a]!, need + ACTIVATION.width);
-      else rightExtra = Math.max(rightExtra, need - cardW / 2);
+      makeRoom(e.from, reach(e.from, row, 1), LOOP.width + 8 + w);
       continue;
     }
     const have = gaps.slice(a, b).reduce((s, g) => s + g, 0);
-    const need = w + 32;
+    const need = w + Math.max(32, reach(people[a]!.id, row, 1) - reach(people[b]!.id, row, -1) + CLEAR);
     if (need > have) for (let i = a; i < b; i++) gaps[i]! += (need - have) / (b - a);
   }
   const xs: number[] = [PAD + cardW / 2];
@@ -177,19 +184,15 @@ export function layoutSequence(draft: DiagramDraft): LaidOutDiagram {
   });
   const bottom = cursor + 12;
 
-  const bars = activations(edges);
+  // A self-call's bar starts where its loop comes back; a lifeline bar brackets its first and last rows.
+  const barTop = (b: Bar) => rowY[b.from]! + (b.self ? LOOP.height - 6 : -6);
+  const barEnd = (b: Bar) => (b.self ? barTop(b) + 18 : Math.max(rowY[b.to]! + 6, barTop(b) + MIN_BAR));
   const barRect = (b: Bar): Rect => {
     const x = xOf(b.participant) - ACTIVATION.width / 2 + b.depth * ACTIVATION.nest;
-    // A self-call's bar starts where its loop comes back; a lifeline bar brackets its first and last rows.
-    const y0 = b.self ? rowY[b.from]! + LOOP.height - 6 : rowY[b.from]! - 6;
-    const y1 = Math.max(b.self ? y0 : rowY[b.to]! + 6, y0 + (b.self ? 18 : MIN_BAR));
-    return { x: round(x), y: round(y0), width: ACTIVATION.width, height: round(y1 - y0) };
-  };
-  // A message leaves and arrives at the face of the bars open on its row: nested bars step right, so the right
-  // face is the innermost bar's and the left face the outermost's. `side` is 1 for the right, -1 for the left.
-  const reach = (participant: string, row: number, side: number) => {
-    const depths = bars.filter((b) => !b.self && b.participant === participant && b.from <= row && b.to >= row).map((b) => b.depth);
-    return depths.length ? (side * ACTIVATION.width) / 2 + (side > 0 ? Math.max(...depths) : Math.min(...depths)) * ACTIVATION.nest : 0;
+    // Bars that end on one row end together, or a short nested one would outlast the bar it is on.
+    const together = bars.filter((n) => n.participant === b.participant && n.to === b.to && n.depth >= b.depth);
+    const y = barTop(b);
+    return { x: round(x), y: round(y), width: ACTIVATION.width, height: round(Math.max(...together.map(barEnd)) - y) };
   };
 
   const out: Record<string, Point[]> = {};

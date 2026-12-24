@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildJsonSchema, LIMITS } from '../src/schema';
 import { validateDiagram, type Diagnostic } from '../src/index';
-import { clone, draftOf, edited, nearlyValid, places } from './arbitraries';
+import { clone, draftOf, edited, mixedUp, nearlyValid, places } from './arbitraries';
 
 const anyInput = fc.oneof(nearlyValid, draftOf(), fc.jsonValue().map(clone));
 const accepts = new Ajv2020({ strict: false }).compile(buildJsonSchema());
@@ -99,15 +99,39 @@ it('validating changes nothing in the input, and validating the typed diagram sa
   );
 });
 
+it('what a diagnostic says survives being written as JSON', async () => {
+  await fc.assert(
+    fc.property(fc.oneof(nearlyValid, mixedUp), (value) => {
+      const { diagnostics } = validateDiagram(value);
+      expect(JSON.parse(JSON.stringify(diagnostics))).toStrictEqual(diagnostics);
+    }),
+    { numRuns: 400 },
+  );
+});
+
 it('text that shows nothing is rejected wherever text is drawn', async () => {
   const DRAWN = new Set(['title', 'subtitle', 'label', 'value', 'text', 'statsNote', 'tag', 'note', 'caption']);
-  const blank = fc.string({ unit: fc.constantFrom(' ', '\t', '\n', '\u00a0', '\u2003', '\u3000'), maxLength: 4 });
+  const spaces = fc.constantFrom(' ', '\t', '\n', '\u00a0', '\u2003', '\u3000');
+  // Up to U+FFFF: a pattern that reaches further can't be read by every regex engine that takes a JSON Schema.
+  const undrawn = fc.constantFrom(...Array.from({ length: 0xffff }, (_, cp) => String.fromCharCode(cp)).filter((ch) => /\p{Default_Ignorable_Code_Point}/u.test(ch)), '\u2800', '\u007f', '\ufffa');
+  const blank = fc.string({ unit: fc.oneof(spaces, undrawn), maxLength: 4 });
   await fc.assert(
     fc.property(draftOf(), fc.nat(), blank, (d, at, nothing) => {
       const texts = places(d).filter(({ path, value }) => typeof value === 'string' && DRAWN.has(String(path.at(-1))));
       const { path } = texts[at % texts.length]!;
       const { diagnostics } = validateDiagram(edited(d, path, nothing));
       expect(diagnostics.filter(isSchema).map((x) => x.subject)).toContain(`/${path.join('/')}`);
+    }),
+  );
+});
+
+it('text with one character that shows is taken, whatever invisible ones surround it', async () => {
+  const invisible = fc.string({ unit: fc.constantFrom(' ', '\u3000', '\u200b', '\u200d', '\ufe0f', '\u00ad'), maxLength: 3 });
+  const shown = fc.string({ unit: 'grapheme', minLength: 1, maxLength: 1 }).filter((c) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(c) && !/[\u115f\u1160\u2800\u3164\uffa0]/.test(c));
+  await fc.assert(
+    fc.property(invisible, shown, invisible, (before, c, after) => {
+      const d = { kind: 'architecture', title: before + c + after, nodes: [{ id: 'a', type: 'service', card: { title: 'a' } }], edges: [] };
+      expect(validateDiagram(d).diagnostics).toEqual([]);
     }),
   );
 });
