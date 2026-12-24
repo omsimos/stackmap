@@ -340,6 +340,17 @@ describe('layoutDiagram', () => {
     for (const e of edges) expect(out.edges[e.id]!.length).toBeGreaterThanOrEqual(2);
   }, 120_000);
 
+  it('lays out a lane diagram of the most nodes the schema allows in seconds', async () => {
+    const nodes = Array.from({ length: 200 }, (_, i) => node(`n${i}`, { lane: `l${i % 5}` }));
+    const lanes = Array.from({ length: 5 }, (_, i) => ({ id: `l${i}`, label: `L${i}` }));
+    const edges = Array.from({ length: 300 }, (_, i) => ({ id: `e${i}`, from: `n${(i * 7) % 187}`, to: `n${((i * 7) % 187) + 1 + (i % 12)}` }));
+    const started = performance.now();
+    const out = await layoutDiagram(draft({ kind: 'workflow', lanes, nodes, edges }));
+    // Half a second on a laptop, ten times that on a busy CI runner.
+    expect(performance.now() - started).toBeLessThan(15_000);
+    for (const e of edges) expect(out.edges[e.id]!.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('rejects dangling references with a precise message', async () => {
     await expect(
       layoutDiagram(draft({ nodes: [node('a')], edges: [{ id: 'e1', from: 'a', to: 'ghost' }] })),
