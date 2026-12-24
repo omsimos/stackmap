@@ -1,9 +1,7 @@
-import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
-import type { LaidOutDiagram } from '@stackmap/core';
+import { ArrowLink } from '@/components/ui/ArrowLink';
 import { Cmd } from '@/components/ui/Cmd';
 import { EXAMPLES } from '@/lib/catalog';
-import { stillOf } from '@/lib/diagrams';
+import { CHECKOUT, DEMO, stillOf } from '@/lib/diagrams';
 import { KIND_PAGES } from '@/lib/kinds';
 import { SITE } from '@/lib/site-data';
 import { spell } from '@/lib/words';
@@ -20,7 +18,7 @@ const rise = (d: number) => ({ ['--d' as string]: `${d}ms` });
 const ASK = KIND_PAGES.architecture.ask;
 
 /** The landing, after the canvas's "Landing" boards: one responsive page, desktop 1440 down to a 320 phone. */
-export function Landing({ demo, checkout }: { demo: LaidOutDiagram; checkout: Record<string, LaidOutDiagram> }) {
+export function Landing() {
   return (
     <>
       <section className="hero" id="top" aria-labelledby="hero-h">
@@ -35,17 +33,16 @@ export function Landing({ demo, checkout }: { demo: LaidOutDiagram; checkout: Re
             </p>
             <div className="hero-acts" data-rise="" style={rise(120)}>
               <Cmd command={SITE.install.skill} label="Copy the install command" />
-              <Link className="pill-l" href="/docs">
-                <span>Read the docs</span>
-                <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-              </Link>
+              <ArrowLink className="pill-l" href="/docs" size={16}>
+                Read the docs
+              </ArrowLink>
             </div>
             <p className="hero-works" data-rise="" style={rise(180)}>
               Works with Claude Code, Cursor, Codex and other coding agents.
             </p>
           </div>
           <div className="demo" data-rise="" data-rise-frame="" style={rise(240)}>
-            <HeroDemo diagram={demo} still={stillOf('demo')} show={{ select: 'api', route: ['storefront', 'orders'], query: 'orders', view: 'checkout' }} />
+            <HeroDemo diagram={DEMO} still={stillOf('demo')} />
           </div>
         </div>
       </section>
@@ -60,7 +57,7 @@ export function Landing({ demo, checkout }: { demo: LaidOutDiagram; checkout: Re
             <p className="t-lede">The agent writes a small typed diagram.json. stackmap checks it, lays it out and delivers a viewer you can open anywhere.</p>
           </header>
         </div>
-        <How demo={demo} receipt={SITE.receipt} repair={SITE.repair} ask={ASK} />
+        <How demo={DEMO} receipt={SITE.receipt} repair={SITE.repair} ask={ASK} />
       </section>
 
       <section className="sec kinds" id="kinds" aria-labelledby="kinds-h">
@@ -72,13 +69,12 @@ export function Landing({ demo, checkout }: { demo: LaidOutDiagram; checkout: Re
             </h2>
             <p className="t-lede">Pick the kind that answers the question. Each has its own layout, and every one plays its flow.</p>
           </header>
-          <Kinds checkout={checkout} />
+          <Kinds checkout={CHECKOUT} />
           <div className="ex-band" data-reveal="">
             <p>{spell(EXAMPLES.length, true)} diagrams, from release pipelines to maps a coding agent wrote from one request.</p>
-            <Link className="pill-l" href="/examples">
-              <span>See the examples</span>
-              <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-            </Link>
+            <ArrowLink className="pill-l" href="/examples" size={16}>
+              See the examples
+            </ArrowLink>
           </div>
         </div>
       </section>

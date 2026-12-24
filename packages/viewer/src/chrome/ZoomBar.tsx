@@ -2,8 +2,7 @@ import { Map as MapIcon, Maximize, Minus, Plus } from 'lucide-react';
 import { useViewport } from '../canvas/ViewportContext';
 import { IconButton, PANEL_CLASS, PANEL_STYLE, ToolbarDivider } from './ui';
 
-/** Without `onToggleMinimap` the bar has no minimap button. */
-export function ZoomBar({ minimapOn = false, onToggleMinimap }: { minimapOn?: boolean; onToggleMinimap?: () => void }) {
+export function ZoomBar({ minimapOn, onToggleMinimap }: { minimapOn: boolean; onToggleMinimap?: () => void }) {
   const { transform, zoomIn, zoomOut, fit } = useViewport();
   return (
     <div className={`${PANEL_CLASS} flex items-center p-1.5`} style={PANEL_STYLE}>

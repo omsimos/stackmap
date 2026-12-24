@@ -129,7 +129,7 @@ describe('crowded lane layouts', () => {
     }
     expectOffCards(d, out);
     expect(overlappingPortRuns(d, out)).toEqual([]);
-  }, 30_000);
+  });
 });
 
 // The same for architecture and dataflow (ELK): random groups (nested too), directions, compact cards, stages, tones,

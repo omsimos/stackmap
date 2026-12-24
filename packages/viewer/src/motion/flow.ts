@@ -67,7 +67,6 @@ export interface Flow {
 
 export const NO_FLOW: Flow = { pulses: [], period: FLOW.wave + FLOW.rest };
 
-/** A polyline's length. */
 export const lengthOf = (points: Point[]) => points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i]!.x, p.y - points[i]!.y), 0);
 
 /** The point `d` px along a polyline (clamped to its ends). */
@@ -135,18 +134,21 @@ export const travelFor = (length: number) => Math.min(FLOW.travel.max, Math.max(
 const ease = (t: number) => 1 - (1 - t) * (1 - t);
 
 export type FlowEdge = Omit<FlowPulse, 'delay' | 'travel' | 'length'>;
-const drawable = <T extends FlowEdge>(edges: T[]) => edges.filter((e) => e.path.length > 1);
+const withTravel = <T extends FlowEdge>(edges: T[]) =>
+  edges
+    .filter((e) => e.path.length > 1)
+    .map((e) => {
+      const length = lengthOf(e.path);
+      return { ...e, length, travel: travelFor(length) };
+    });
 const periodOf = (pulses: FlowPulse[]) => Math.max(0, ...pulses.map((p) => p.delay + p.travel)) + FLOW.rest;
 
 /** Everything at once: a wave in reading order, `at` being each edge's position along it. */
 export function waveFlow(edges: (FlowEdge & { at: number })[]): Flow {
-  const usable = drawable(edges);
+  const usable = withTravel(edges);
   const min = Math.min(...usable.map((e) => e.at));
   const range = Math.max(...usable.map((e) => e.at)) - min || 1;
-  const pulses = usable.map(({ at, ...e }) => {
-    const length = lengthOf(e.path);
-    return { ...e, length, travel: travelFor(length), delay: ((at - min) / range) * FLOW.wave };
-  });
+  const pulses = usable.map(({ at, ...e }) => ({ ...e, delay: ((at - min) / range) * FLOW.wave }));
   return { pulses, period: periodOf(pulses) };
 }
 
@@ -155,7 +157,7 @@ export function waveFlow(edges: (FlowEdge & { at: number })[]): Flow {
  * `serial` (a sequence) plays one message after another instead.
  */
 export function hopFlow(edges: FlowEdge[], ranks: ReadonlyMap<string, number>, { serial = false } = {}): Flow {
-  const usable = drawable(edges)
+  const usable = withTravel(edges)
     .filter((e) => ranks.has(e.id))
     .sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)!);
   const fire = new Map<string, number>();
@@ -166,12 +168,10 @@ export function hopFlow(edges: FlowEdge[], ranks: ReadonlyMap<string, number>, {
     const landed = new Map<string, number>();
     for (; i < usable.length && ranks.get(usable[i]!.id) === rank; i++) {
       const e = usable[i]!;
-      const length = lengthOf(e.path);
-      const travel = travelFor(length);
       const delay = serial ? clock : (fire.get(e.from) ?? 0);
-      pulses.push({ ...e, length, travel, delay });
-      clock = delay + travel;
-      if (!fire.has(e.to)) landed.set(e.to, Math.min(landed.get(e.to) ?? Infinity, delay + travel));
+      pulses.push({ ...e, delay });
+      clock = delay + e.travel;
+      if (!fire.has(e.to)) landed.set(e.to, Math.min(landed.get(e.to) ?? Infinity, clock));
     }
     for (const [n, t] of landed) fire.set(n, t);
   }
@@ -182,7 +182,7 @@ export function hopFlow(edges: FlowEdge[], ranks: ReadonlyMap<string, number>, {
 }
 
 /** One pulse's state `ms` into playback; null while it waits for its turn in the loop. */
-export interface PulseFrame {
+interface PulseFrame {
   /** px along the path of the head, while it travels */
   head: number | null;
   /** the lit stretch of the path behind it [from, to], draining into the target after it lands */
@@ -212,13 +212,13 @@ export function pulseFrame(flow: Flow, p: FlowPulse, ms: number): PulseFrame | n
 
 /** A landing glow's rect and opacity at `k` (0–1): it spreads past its target as it fades. */
 export function glowAt(glow: NonNullable<FlowPulse['glow']>, k: number) {
-  const s = PULSE.spread * (1 - (1 - k) * (1 - k));
+  const s = PULSE.spread * ease(k);
   const { x, y, width, height } = glow.rect;
   return { rect: { x: x - s, y: y - s, width: width + 2 * s, height: height + 2 * s }, radius: glow.radius + s, opacity: 0.4 * (1 - k) ** 1.5 };
 }
 
 /** A ring (port flash or landing ripple) at `k`: it grows and fades. */
-export const ringAt = (k: number, from: number, to: number) => ({ r: from + (to - from) * (1 - (1 - k) * (1 - k)), opacity: 0.7 * (1 - k) });
+export const ringAt = (k: number, from: number, to: number) => ({ r: from + (to - from) * ease(k), opacity: 0.7 * (1 - k) });
 
 /**
  * How many hops each of `edges` is from where the flow starts: `start` when given, else every node the subset

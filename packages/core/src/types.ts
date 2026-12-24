@@ -23,7 +23,7 @@ export const DIAGRAM_KINDS = ['architecture', 'dataflow', 'workflow', 'lifecycle
 export type DiagramKind = (typeof DIAGRAM_KINDS)[number];
 
 /** Kinds drawn as swimlanes: nodes sit in `lanes`, columns follow the flow. */
-export const LANE_KINDS = ['workflow', 'lifecycle'] as const;
+const LANE_KINDS = ['workflow', 'lifecycle'] as const;
 /** Kinds whose nodes render as compact step/state/participant cards. */
 export const COMPACT_KINDS = ['workflow', 'lifecycle', 'sequence'] as const;
 export const isLaneKind = (k: DiagramKind): k is (typeof LANE_KINDS)[number] => (LANE_KINDS as readonly string[]).includes(k);

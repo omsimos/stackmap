@@ -1,9 +1,9 @@
 import { CopyButton } from './CopyButton';
 
 /** A shell command in a panel with its copy button (the canvas's `.cmd`). */
-export function Cmd({ command, label, big = false, className = '' }: { command: string; label: string; big?: boolean; className?: string }) {
+export function Cmd({ command, label, big = false }: { command: string; label: string; big?: boolean }) {
   return (
-    <div className={`cmd pnl ${big ? 'big' : ''} ${className}`}>
+    <div className={`cmd pnl ${big ? 'big' : ''}`}>
       <span className="mono cmd-p" aria-hidden="true">
         $
       </span>

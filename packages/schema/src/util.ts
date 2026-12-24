@@ -26,6 +26,14 @@ export function closest(target: string, candidates: Iterable<string>, n = 3): st
     .map((x) => x.c);
 }
 
+/** `id`, or where it is taken the first of `id-2`, `id-3`… that isn't. */
+export function unusedId(id: string, taken: ReadonlySet<unknown>): string {
+  if (!taken.has(id)) return id;
+  let n = 2;
+  while (taken.has(`${id}-${n}`)) n++;
+  return `${id}-${n}`;
+}
+
 /** A lowercase id derived from arbitrary text, for "use this id instead" fixes. */
 export const toId = (s: string): string =>
   s

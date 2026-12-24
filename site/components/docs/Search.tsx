@@ -37,6 +37,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const refocus = useRef(true);
+  const fade = useRef<ReturnType<typeof setTimeout>>(undefined);
   const ids = useId();
 
   useEffect(() => {
@@ -45,17 +46,18 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
     refocus.current = true;
     setQ('');
     setAt(0);
-    setClosing(false);
     loadIndex().then(setIndex, () => setIndex([]));
     requestAnimationFrame(() => input.current?.focus());
     // On the way out, however it was closed: ⌘K again never goes through close().
     return () => {
+      clearTimeout(fade.current);
+      setClosing(false);
       if (refocus.current && back instanceof HTMLElement) back.focus({ preventScroll: true });
     };
   }, [open]);
 
   const results = open ? search(index, q) : [];
-  const active = Math.min(at, Math.max(0, results.length - 1));
+  const active = Math.max(0, Math.min(at, results.length - 1));
 
   useEffect(() => {
     list.current?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -64,17 +66,15 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
   if (!open) return null;
 
   const close = (toWhereItWas = true) => {
-    const done = () => {
-      refocus.current = toWhereItWas;
-      setClosing(false);
-      onClose();
-    };
-    if (reduced()) return done();
+    if (closing) return;
+    refocus.current = toWhereItWas;
+    if (reduced()) return onClose();
     setClosing(true);
-    setTimeout(done, 120);
+    fade.current = setTimeout(onClose, 120);
   };
 
   const go = (e: SearchEntry) => {
+    if (closing) return;
     const here = location.pathname;
     const [path, hash] = e.href.split('#');
     close(false);
@@ -164,7 +164,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
                 <span className="pal-ic" aria-hidden="true">
                   <Icon size={16} strokeWidth={1.75} />
                 </span>
-                <span className="pal-tx">
+                <span className="col">
                   <span className="pal-t">{r.entry.title}</span>
                   <span className="pal-s">{r.entry.context}</span>
                 </span>

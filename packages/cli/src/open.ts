@@ -60,14 +60,15 @@ export function browserCommands(
   platform: NodeJS.Platform = process.platform,
   wsl = platform === 'linux' && isWsl(),
 ): Opener[] | { refused: string } {
-  if (platform === 'darwin') return [{ cmd: 'open', args: [file], wait: MAC_OPEN }];
+  const operand = file.startsWith('-') ? `./${file}` : file;
+  if (platform === 'darwin') return [{ cmd: 'open', args: [operand], wait: MAC_OPEN }];
   // `start` is a cmd builtin, and its first quoted argument is the window title.
   // Quoted, cmd takes & | < > ^ ( ) literally; it still expands %VAR% inside quotes, and " would end the quoting.
   if (platform === 'win32')
     return /["%]/.test(file)
       ? { refused: 'the path has a " or % that cmd would interpret' }
       : [{ cmd: 'cmd', args: ['/c', 'start', '""', `"${file}"`] }];
-  if (!wsl) return [{ cmd: 'xdg-open', args: [file] }];
+  if (!wsl) return [{ cmd: 'xdg-open', args: [operand] }];
   // The browser is on the Windows side. xdg-open comes last: with no Linux browser it can exit 0 having opened
   // nothing, which would end the chain. PowerShell, unlike explorer.exe, exits non-zero when it couldn't start the file.
   const start: Opener = {
@@ -78,10 +79,10 @@ export function browserCommands(
     wait: WINDOWS_START,
   };
   // wslview hands the path to PowerShell with quoting of its own, so it only gets paths PowerShell reads literally.
-  const viaWslview: Opener[] = /[$`'"‘’‚‛“”„]/.test(file) ? [] : [{ cmd: 'wslview', args: [file], wait: WINDOWS_START }];
+  const viaWslview: Opener[] = /[$`'"‘’‚‛“”„]/.test(file) ? [] : [{ cmd: 'wslview', args: [operand], wait: WINDOWS_START }];
   // Where policy blocks PowerShell, explorer.exe still opens the file; it exits 1 either way.
   const explorer: Opener = { cmd: 'explorer.exe', orAt: inWindows('explorer.exe'), args: [], windowsFile: file, wait: WINDOWS_START, blind: true };
-  return [...viaWslview, start, explorer, { cmd: 'xdg-open', args: [file] }];
+  return [...viaWslview, start, explorer, { cmd: 'xdg-open', args: [operand] }];
 }
 
 export function startCommand(windowsPath: string): string {
@@ -136,15 +137,18 @@ async function run(
 
 /** Resolves null once the command exits cleanly or is still running after `wait` ms, else what went wrong. */
 function launch(cmd: string, args: string[], wait: number, blind = false): Promise<string | null> {
-  return new Promise((done) => {
+  return new Promise<string | null>((done, failed) => {
+    // Where the PATH holds a file as if it were a folder, `spawn` throws instead of emitting an error.
     const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsVerbatimArguments: cmd === 'cmd' });
     const timer = setTimeout(() => done(null), wait);
-    const finish = (why: string | null) => {
+    child.once('error', (e) => {
       clearTimeout(timer);
-      done(why);
-    };
-    child.once('error', (e) => finish((e as NodeJS.ErrnoException).code === 'ENOENT' ? NOT_FOUND : `failed (${e.message})`));
-    child.once('exit', (code, signal) => finish(blind ? null : code ? `exited with ${code}` : signal ? `was killed by ${signal}` : null));
+      failed(e);
+    });
+    child.once('exit', (code, signal) => {
+      clearTimeout(timer);
+      done(blind ? null : code ? `exited with ${code}` : signal ? `was killed by ${signal}` : null);
+    });
     child.unref();
-  });
+  }).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? NOT_FOUND : `failed (${e.message})`));
 }

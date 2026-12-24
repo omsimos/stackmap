@@ -71,7 +71,7 @@ export interface SceneGap {
   over: string[];
 }
 
-export interface SceneLifeline {
+interface SceneLifeline {
   node: string;
   type: NodeType;
   x: number;
@@ -79,7 +79,7 @@ export interface SceneLifeline {
   bottom: number;
 }
 
-export interface SceneActivation {
+interface SceneActivation {
   node: string;
   type: NodeType;
   rect: Rect;
@@ -87,7 +87,7 @@ export interface SceneActivation {
 }
 
 /** A connection dot where an edge meets a card, tinted by that card's type. */
-export interface SceneHandle {
+interface SceneHandle {
   node: string;
   type: NodeType;
   at: Point;
@@ -123,8 +123,9 @@ function need<T>(value: T | undefined, what: string): T {
   return value;
 }
 
-function union(rects: Rect[]): Rect {
-  if (!rects.length) return { x: 0, y: 0, width: 0, height: 0 };
+/** The box around all of `rects`; null when there are none. */
+export function union(rects: Rect[]): Rect | null {
+  if (!rects.length) return null;
   const x = Math.min(...rects.map((r) => r.x));
   const y = Math.min(...rects.map((r) => r.y));
   const right = Math.max(...rects.map((r) => r.x + r.width));
@@ -181,10 +182,27 @@ function markCrossings(edges: SceneEdge[]): void {
   }
 }
 
+/** The most a character takes in a label, in px; the first match counts. The viewer can't ship the font metrics. */
+const CHARACTER_WIDTHS: [RegExp, number][] = [
+  [/[\p{Mn}\p{Me}\p{Cf}]/u, 0],
+  [/[\p{Extended_Pictographic}\p{Regional_Indicator}]/u, 15],
+  [/[@MWmw%Ææ½—]/, 11.5],
+  // Not in the page's font: the browser falls back to one of its own.
+  [/[^\0-\xff–‘’“”…]/, 13],
+  [/[\p{Lu}\d$&£¤®¼¾]/u, 9],
+  [/[ !'",.:;|()[\]{}ijlfrt-]/, 5],
+];
+const widthOf = (character: string) => CHARACTER_WIDTHS.find(([characters]) => characters.test(character))?.[1] ?? 7;
+/** A generous estimate of a label's box: 7px a character, or more for one of wide characters. */
+function labelBox(label: string, mid: Point): Rect {
+  const width = Math.max(label.length * 7 + 16, [...label].reduce((sum, c) => sum + widthOf(c), 17));
+  return { x: mid.x - width / 2, y: mid.y - 10, width, height: 20 };
+}
+
 export function toScene(d: LaidOutDiagram): Scene {
   const lanes = isLaneKind(d.draft.kind);
   // Lane layouts leave empty groups out (nothing to frame).
-  const groups = (d.draft.groups ?? []).filter((g) => !lanes || d.groups[g.id]);
+  const groups = (d.draft.groups ?? []).filter((g) => !lanes || Object.hasOwn(d.groups, g.id));
   const parentOf = new Map(groups.map((g) => [g.id, g.parent]));
   const depthOf = (id: string): number => {
     let depth = 0;
@@ -196,19 +214,15 @@ export function toScene(d: LaidOutDiagram): Scene {
 
   // Parents first: a child frame painted before its parent disappears under the parent's fill.
   const frames: SceneFrame[] = groups
-    .map((g, order) => ({
-      frame: {
-        id: g.id,
-        label: g.label,
-        rect: need(d.groups[g.id], `group '${g.id}'`),
-        depth: depthOf(g.id),
-        band: lanes ? FRAME_BAND.lanes : FRAME_BAND.elk,
-        tone: g.tone,
-      },
-      order,
+    .map((g) => ({
+      id: g.id,
+      label: g.label,
+      rect: need(d.groups[g.id], `group '${g.id}'`),
+      depth: depthOf(g.id),
+      band: lanes ? FRAME_BAND.lanes : FRAME_BAND.elk,
+      tone: g.tone,
     }))
-    .sort((a, b) => a.frame.depth - b.frame.depth || a.order - b.order)
-    .map(({ frame }) => frame);
+    .sort((a, b) => a.depth - b.depth);
 
   const exits = new Set(d.draft.edges.filter((e) => e.from !== e.to).map((e) => e.from));
   const cards: SceneCard[] = d.draft.nodes.map((node) => ({
@@ -244,15 +258,16 @@ export function toScene(d: LaidOutDiagram): Scene {
 
   const typeOf = new Map(d.draft.nodes.map((n) => [n.id, n.type]));
   const sequence = d.draft.kind === 'sequence';
-  const lifelines: SceneLifeline[] = sequence
-    ? d.draft.nodes.flatMap((n) => {
-        const l = d.sequence?.lifelines[n.id];
-        return l ? [{ node: n.id, type: n.type, ...l }] : [];
-      })
-    : [];
-  const activations: SceneActivation[] = (d.sequence?.activations ?? []).flatMap((a) =>
-    typeOf.has(a.participant) ? [{ node: a.participant, type: typeOf.get(a.participant)!, rect: a.rect, depth: a.depth }] : [],
-  );
+  const lifelines: SceneLifeline[] = d.draft.nodes.flatMap((n) => {
+    const l = d.sequence?.lifelines[n.id];
+    return l ? [{ node: n.id, type: n.type, ...l }] : [];
+  });
+  const activations: SceneActivation[] = (d.sequence?.activations ?? []).map((a) => ({
+    node: a.participant,
+    type: typeOf.get(a.participant)!,
+    rect: a.rect,
+    depth: a.depth,
+  }));
   if (!sequence) markCrossings(edges);
   const handles: SceneHandle[] = [];
   if (!sequence) {
@@ -274,7 +289,7 @@ export function toScene(d: LaidOutDiagram): Scene {
     kind: d.draft.kind,
     direction: lanes ? 'RIGHT' : (d.draft.direction ?? 'RIGHT'),
     compact: usesCompactCards(d.draft),
-    phaseStyle: lanes ? 'header' : d.draft.kind === 'sequence' ? 'time' : 'band',
+    phaseStyle: lanes ? 'header' : sequence ? 'time' : 'band',
     bounds: d.bounds,
     content: union([
       ...laneList.map((l) => l.rect),
@@ -282,10 +297,9 @@ export function toScene(d: LaidOutDiagram): Scene {
       ...frames.map((f) => f.rect),
       ...cards.map((c) => c.rect),
       ...lifelines.map((l) => ({ x: l.x, y: l.top, width: 0, height: l.bottom - l.top })),
-      // Labels can reach past everything else (a self-call's label on the last lifeline). The viewer can't ship
-      // the font metrics, so their boxes are a generous estimate: 7px a character plus padding.
-      ...edges.flatMap((e) => (e.label && e.mid ? [{ x: e.mid.x - (e.label.length * 7 + 16) / 2, y: e.mid.y - 10, width: e.label.length * 7 + 16, height: 20 }] : [])),
-    ]),
+      // Labels can reach past everything else (a self-call's label on the last lifeline).
+      ...edges.flatMap((e) => (e.label && e.mid ? [labelBox(e.label, e.mid)] : [])),
+    ])!,
     lanes: laneList,
     phases,
     frames,

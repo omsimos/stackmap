@@ -14,6 +14,8 @@ export interface SearchEntry {
 
 const RANK: Record<EntryKind, number> = { page: 0, section: 1, example: 2, command: 3, key: 4, field: 5, code: 6 };
 
+const plain = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
 export const groupOf = (e: SearchEntry) => e.context.split(' · ')[0]!;
 
 /**
@@ -21,12 +23,12 @@ export const groupOf = (e: SearchEntry) => e.context.split(' · ')[0]!;
  * pages before sections before fields. At most twelve, grouped by page in the order each page's best result ranks.
  */
 export function search(index: SearchEntry[], q: string): SearchEntry[] {
-  const query = q.trim().toLowerCase();
+  const query = plain(q);
   if (!query) return index.filter((e) => e.suggested).slice(0, 8);
-  const words = query.split(/\s+/);
+  const words = query.split(' ');
   const hits: [number, number, number][] = [];
   index.forEach((e, i) => {
-    const title = e.title.toLowerCase();
+    const title = plain(e.title);
     // A field matches on its name and notes; its page is context, not content.
     const hay = `${e.title} ${e.kind === 'field' ? '' : e.context} ${e.words}`.toLowerCase();
     if (!words.every((w) => hay.includes(w))) return;

@@ -18,9 +18,9 @@ write('site.json', { version, install: installCommands(version), receipt, repair
 write('diagrams.json', diagrams);
 write('schema.json', schemaReference());
 write('sources.json', readSources());
-const still: Record<string, ReturnType<typeof staticDiagram>> = { demo: staticDiagram(diagrams.demo), quickStart: staticDiagram(diagrams.quickStart) };
+const still: Record<string, ReturnType<typeof staticDiagram>> = { demo: staticDiagram('demo', diagrams.demo), quickStart: staticDiagram('quickStart', diagrams.quickStart) };
 for (const group of ['gallery', 'examples', 'skill', 'checkout'] as const) {
-  for (const [key, d] of Object.entries(diagrams[group])) still[`${group}/${key}`] = staticDiagram(d);
+  for (const [key, d] of Object.entries(diagrams[group])) still[`${group}/${key}`] = staticDiagram(`${group}/${key}`, d);
 }
 write('static.json', still);
 

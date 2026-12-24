@@ -5,9 +5,7 @@ import { MousePointerClick, PanelsTopLeft, Play, Route, Search, Waypoints } from
 import { KIND_LABELS, type LaidOutDiagram } from '@stackmap/core';
 import type { StaticDiagram } from '@/lib/data/static-html';
 import { EmbeddedViewer } from '@/components/viewer/EmbeddedViewer';
-import { useTry, type Showcase, type Try } from '@/components/viewer/useTry';
-
-export type { Showcase };
+import { useTry, type Try } from '@/components/viewer/useTry';
 
 const TRIES: { id: Try; label: string; key?: string; icon: ReactNode; desc: string }[] = [
   { id: 'select', label: 'Select', key: 'Click', icon: <MousePointerClick size={16} strokeWidth={1.75} />, desc: 'Select a card to light its connections and see its details and the file and line behind it.' },
@@ -20,13 +18,13 @@ const TRIES: { id: Try; label: string; key?: string; icon: ReactNode; desc: stri
 const IDLE = 'This is the real viewer, cut down to one diagram. Every control works.';
 
 /** Each button puts the real viewer in one state; the modes are exclusive, and Play runs over any of them. */
-function TryBar({ show }: { show: Showcase }) {
-  const { on, go, shown } = useTry(show);
+function TryBar() {
+  const { on, go, shown } = useTry();
   return (
     <div className="try" data-rise="" style={{ ['--d' as string]: '320ms' }}>
-      <div className="try-g pnl" role="group" aria-label="Try the viewer">
+      <div className="pills pnl" role="group" aria-label="Try the viewer">
         {TRIES.map((t) => (
-          <button key={t.id} type="button" className="try-b" aria-pressed={on(t.id)} onClick={() => go(t.id)}>
+          <button key={t.id} type="button" className="pill try-b" aria-pressed={on(t.id)} onClick={() => go(t.id)}>
             <span aria-hidden="true">{t.icon}</span>
             <span>{t.label}</span>
             {t.key && (
@@ -44,10 +42,10 @@ function TryBar({ show }: { show: Showcase }) {
   );
 }
 
-export function HeroDemo({ diagram, still, show }: { diagram: LaidOutDiagram; still: StaticDiagram; show: Showcase }) {
+export function HeroDemo({ diagram, still }: { diagram: LaidOutDiagram; still: StaticDiagram }) {
   return (
     <EmbeddedViewer diagram={diagram} still={still} crumb={`stackmap › ${KIND_LABELS[diagram.draft.kind]}`}>
-      <TryBar show={show} />
+      <TryBar />
     </EmbeddedViewer>
   );
 }

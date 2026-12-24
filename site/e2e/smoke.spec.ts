@@ -34,6 +34,17 @@ for (const route of ROUTES) {
     await page.close();
   });
 
+  test(`${route} underlines every link inside a sentence`, async ({ page }) => {
+    await page.goto(route);
+    const plain = await page.locator(':is(p, li, dd, td, span) > a[href]').evaluateAll((links) =>
+      links
+        .filter((a) => [...a.parentElement!.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && /[a-z]/i.test(n.textContent!)))
+        .filter((a) => getComputedStyle(a).textDecorationLine !== 'underline')
+        .map((a) => a.parentElement!.textContent),
+    );
+    expect(plain).toEqual([]);
+  });
+
   test(`${route} never skips a heading level`, async ({ page }) => {
     await page.goto(route);
     // Headings the reader can reach: the other composition's copy is display:none on the landing.
@@ -121,6 +132,16 @@ test('the viewer’s keys work only while it has focus', async ({ page }) => {
   await page.locator('.sm-card[data-card-id="api"]').first().click();
   await page.keyboard.press('/');
   await expect(search).toBeVisible();
+});
+
+test('T still traces in the viewer after ticking a type in its filter', async ({ page }) => {
+  await page.goto('/');
+  const viewer = page.getByRole('group', { name: /The stackmap viewer/ });
+  await viewer.locator('.sm-card[data-card-id="api"]').click();
+  await viewer.getByRole('button', { name: 'Filter by type' }).click();
+  await viewer.getByRole('group', { name: 'Show node types' }).getByRole('checkbox').first().click();
+  await page.keyboard.press('t');
+  await expect(page.getByRole('group', { name: 'Try the viewer' }).getByRole('button', { name: /Trace/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the kind tabs swap the stage, by click and by arrow key', async ({ page }) => {
@@ -438,4 +459,77 @@ test('pointing at a card or a group’s frame in a linked figure lights its JSON
   // A frame's corner has no card under it.
   await at(frame, 3, 3);
   await expect(fig.locator('.cl.hl').first()).toHaveAttribute('data-o', `group:${await frame.getAttribute('data-frame-id')}`);
+});
+
+test('a flow the visitor stopped while it was out of sight stays stopped on the way back', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const play = page.getByRole('group', { name: 'Try the viewer' }).getByRole('button', { name: /Play/ });
+  const playing = (on: boolean) => expect(play).toHaveAttribute('aria-pressed', String(on));
+  await playing(true);
+  await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+  await playing(false);
+  // Pressed as a keyboard does, without scrolling the button into view.
+  for (const on of [true, false]) {
+    await play.evaluate((b: HTMLElement) => b.click());
+    await playing(on);
+  }
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(800);
+  await playing(false);
+  await page.close();
+});
+
+test('the docs search selects its first result when the index arrives after an arrow key', async ({ page }) => {
+  let arrive = () => {};
+  const slow = new Promise<void>((r) => (arrive = r));
+  await page.route('**/search.json', async (r) => {
+    await slow;
+    await r.continue();
+  });
+  await page.goto('/docs');
+  const box = page.getByRole('combobox', { name: 'Search the docs' });
+  await expect(async () => {
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(box).toBeFocused({ timeout: 500 });
+  }).toPass();
+  await page.keyboard.press('ArrowDown');
+  arrive();
+  const first = page.getByRole('option').first();
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await expect(box).toHaveAttribute('aria-activedescendant', (await first.getAttribute('id'))!);
+});
+
+test('a page looks the same reached from the others as opened on its own', async ({ page }) => {
+  // The browser keeps the stylesheet of every page visited, so one page's rules can restyle another.
+  const look = async () => {
+    await page.waitForLoadState('networkidle');
+    return page.locator('main *, footer *').evaluateAll((all) =>
+      all
+        .filter((el) => el instanceof HTMLElement && !el.closest('.ev, [inert]'))
+        .map((el) => {
+          const { fontSize, lineHeight, padding, margin, backgroundColor, boxShadow, borderRadius, color } = getComputedStyle(el);
+          const writes = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
+          return [`${el.tagName} ${el.className}`, fontSize, lineHeight, padding, margin, backgroundColor, boxShadow, borderRadius, writes ? color : ''].join(' | ');
+        }),
+    );
+  };
+  const tour = [
+    { path: '/', link: 'stackmap home' },
+    { path: '/docs', link: 'Docs' },
+    { path: '/examples', link: 'Examples' },
+  ];
+  const alone = new Map<string, string[]>();
+  for (const { path } of tour) {
+    await page.goto(path);
+    alone.set(path, await look());
+  }
+  await page.goto('/examples/food-delivery');
+  for (const { path, link } of [...tour, ...tour]) {
+    await page.locator('header').getByRole('link', { name: link, exact: true }).first().click();
+    await page.waitForURL(path);
+    await expect(page.locator('h1').first()).toBeVisible();
+    const now = await look();
+    expect(now.filter((l, i) => l !== alone.get(path)![i]), path).toEqual([]);
+  }
 });

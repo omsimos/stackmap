@@ -38,11 +38,11 @@ async function layoutDir(dir: URL): Promise<Record<string, LaidOutDiagram>> {
   return out;
 }
 
-export async function layoutSite({ examplesDir = EXAMPLES_DIR, demo = DEMO }: { examplesDir?: URL; demo?: URL } = {}): Promise<SiteDiagrams> {
+export async function layoutSite({ examplesDir = EXAMPLES_DIR }: { examplesDir?: URL } = {}): Promise<SiteDiagrams> {
   const gallery: Record<string, LaidOutDiagram> = {};
   for (const [name, draft] of Object.entries(GALLERY)) gallery[name] = await layoutDiagram(draft);
   return {
-    demo: await layoutFile(demo),
+    demo: await layoutFile(DEMO),
     gallery,
     examples: await layoutDir(examplesDir),
     skill: await layoutDir(SKILL_EXAMPLES_DIR),

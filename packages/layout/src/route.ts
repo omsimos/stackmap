@@ -27,27 +27,25 @@ const MARGIN = 12;
 const BEND = 48;
 /** Extra cost per px for running along a channel another, unrelated edge already uses. */
 const SHARED = 1.5;
-/** Extra cost per px for running along a line the diagram rules itself (a lane's edge): the edge would read as part of it. */
-const RULED = 1.5;
+/**
+ * Cost of what a drawing must not show. It outweighs any detour, so an edge does so only where every way there is does
+ * too: in a diagram that crowded it is still drawn.
+ */
+const BARRED = 3000;
 const TRACK = 8;
 /** Cost of a side the request didn't ask for: a last resort, so every edge gets an orthogonal route. */
 const ANY_SIDE = 400;
-/** Cost of leaving through a side an arrow already enters, or entering one an edge leaves: reads as two-way. */
-const OPPOSED = 5000;
+/** Cost of what a drawing must not claim: a two-way arrow, or a line between two cards that share no edge. */
+const MISLEADING = 5000;
 const SIDES: Side[] = ['right', 'bottom', 'left', 'top'];
-/** Cost of sharing a port slot with an edge of another tone: another slot is almost always better. */
-const MIXED_TONE = 300;
 /** Shortest straight run a nudge may leave at a port (arrowhead + gap). */
 const MIN_RUN = 12;
-/**
- * Cost of running along the line of a port some other card's edge uses, or of taking a port on a line another edge
- * already runs along: end to end, the two would draw as one line between cards that share no edge.
- */
-const FACING = 600;
 /** How far past its stub a port keeps other edges off its line. */
 const PORT_CLEAR = 12;
 /** Closest a nudged run comes to a card, or a stretched port run to another edge on its line. */
 const NUDGE_CLEAR = 4;
+/** Rounds of nudging: moves seldom disturb each other more than once. */
+const SWEEPS = 4;
 
 type Dir = 0 | 1 | 2 | 3; // right, down, left, up
 const DX = [1, 0, -1, 0];
@@ -75,7 +73,7 @@ export function portPoint(r: Rect, side: Side, slot: Slot = 0): Point {
       return { x: r.x + r.width / 2 + along, y: r.y + r.height };
   }
 }
-const stubPoint = (r: Rect, side: Side, slot: Slot = 0): Point => {
+const stubPoint = (r: Rect, side: Side, slot: Slot): Point => {
   const p = portPoint(r, side, slot);
   const d = SIDE_DIR[side];
   return { x: p.x + DX[d]! * STUB, y: p.y + DY[d]! * STUB };
@@ -83,7 +81,7 @@ const stubPoint = (r: Rect, side: Side, slot: Slot = 0): Point => {
 
 const inflate = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, width: r.width + 2 * m, height: r.height + 2 * m });
 /** Whether an axis-aligned segment passes through the rectangle's interior. */
-function crosses(a: Point, b: Point, r: Rect): boolean {
+export function crosses(a: Point, b: Point, r: Rect): boolean {
   const x0 = Math.min(a.x, b.x);
   const x1 = Math.max(a.x, b.x);
   const y0 = Math.min(a.y, b.y);
@@ -201,6 +199,12 @@ interface Span {
   lo: number;
   hi: number;
 }
+/** The line an axis-aligned run lies on (`x…` for a vertical one, `y…` for a horizontal one), and its stretch along it. */
+function spanOf(p: Point, q: Point): Span & { line: string } {
+  const vertical = p.x === q.x;
+  const [a, b] = vertical ? [p.y, q.y] : [p.x, q.x];
+  return { line: vertical ? `x${round(p.x)}` : `y${round(p.y)}`, lo: Math.min(a, b), hi: Math.max(a, b) };
+}
 /** Numeric key of an undirected grid step (point indexes stay far below 2^26). */
 const stepKey = (a: number, b: number) => (a < b ? a * 67108864 + b : b * 67108864 + a);
 /** Cost of touching a point another, unrelated edge already runs through (a crossing or a merge). */
@@ -213,10 +217,20 @@ interface Port {
   slot: Slot;
   cost: number;
 }
+/** A port with the grid point its stub ends at. */
+interface Stub extends Port {
+  k: number;
+}
+interface Path {
+  points: number[];
+  src: Port;
+  dst: Port;
+  cost: number;
+}
 
 /**
  * Routes every request around `nodes` (and extra `obstacles`, e.g. labels), using `xs`/`ys` as channel lines.
- * `ruled` are the horizontal lines the diagram draws itself, which routes keep off where another way is as short.
+ * `ruled` are the horizontal lines the diagram draws itself, which routes keep off.
  * Returns each edge's polyline from port to port, first point on the source card, last on the target card.
  */
 export function routeEdges(
@@ -245,18 +259,14 @@ export function routeEdges(
   const usedSteps = new Map<number, Used[]>();
   const usedPoints = new Map<number, Used[]>();
   const out: Record<string, Point[]> = {};
-  // Per line (`x…` for a vertical one, `y…` for a horizontal one): the stretch each claimed port keeps clear, and the
-  // stretches routes run along.
+  // Per line: the stretch each claimed port keeps clear, and the stretches routes run along.
   const portLines = new Map<string, (Span & { node: string; role: 'in' | 'out' })[]>();
   const runLines = new Map<string, (Span & Used)[]>();
-  const lineKey = (vertical: boolean, at: number) => `${vertical ? 'x' : 'y'}${round(at)}`;
   /** A port's run, and PORT_CLEAR past its stub, as a stretch of its line. */
   const portSpan = (r: Rect, side: Side, slot: Slot) => {
     const [p, q] = [portPoint(r, side, slot), stubPoint(r, side, slot)];
     const d = SIDE_DIR[side];
-    const vertical = side === 'top' || side === 'bottom';
-    const [a, b] = vertical ? [p.y, q.y + DY[d]! * PORT_CLEAR] : [p.x, q.x + DX[d]! * PORT_CLEAR];
-    return { key: lineKey(vertical, vertical ? p.x : p.y), lo: Math.min(a, b), hi: Math.max(a, b) };
+    return spanOf(p, { x: q.x + DX[d]! * PORT_CLEAR, y: q.y + DY[d]! * PORT_CLEAR });
   };
 
   // Who uses each port slot: edges may share one only in the same direction and tone (a trunk).
@@ -267,9 +277,10 @@ export function routeEdges(
     return SIDES.flatMap((side) =>
       SLOTS.map((slot) => {
         const use = slotUse.get(`${node}:${side}:${slot}`);
-        const clash = !use ? 0 : use.role !== role ? OPPOSED : use.pairs.has(pair) || !use.tones.has(tone) ? MIXED_TONE : 0;
+        const clash = !use ? 0 : use.role !== role ? MISLEADING : use.pairs.has(pair) || !use.tones.has(tone) ? BARRED : 0;
         const span = portSpan(nodes[node]!, side, slot);
-        const facing = runLines.get(span.key)?.some((u) => (role === 'out' ? u.from : u.to) !== node && span.lo < u.hi && u.lo < span.hi) ? FACING : 0;
+        // End to end on one line, two edges would draw as one between cards that share no edge.
+        const facing = runLines.get(span.line)?.some((u) => (role === 'out' ? u.from : u.to) !== node && span.lo < u.hi && u.lo < span.hi) ? MISLEADING : 0;
         return { side, slot, cost: (listed.get(side) ?? ANY_SIDE) + Math.abs(slot) * SLOT_COST + clash + facing };
       }),
     );
@@ -280,7 +291,7 @@ export function routeEdges(
     use.tones.add(tone);
     use.pairs.add(pair);
     slotUse.set(key, use);
-    const { key: line, lo, hi } = portSpan(nodes[node]!, port.side, port.slot);
+    const { line, lo, hi } = portSpan(nodes[node]!, port.side, port.slot);
     portLines.set(line, [...(portLines.get(line) ?? []), { lo, hi, node, role }]);
   };
 
@@ -289,37 +300,28 @@ export function routeEdges(
     const dst = nodes[req.to]!;
     const tone = req.tone ?? '';
     const pair = `${req.from}>${req.to}`;
-    // A self-loop leaves only by the sides it asks for, so the card's other sides remain to come back in by.
-    const self = req.from === req.to;
-    const leaveBy = self ? new Set(req.sources.map((c) => c.side)) : null;
-    const starts = ports(req.sources, req.from, 'out', tone, pair).filter((c) => !leaveBy || leaveBy.has(c.side)).flatMap((c) => {
-      const k = find(stubPoint(src, c.side, c.slot));
-      return k === undefined ? [] : [{ ...c, k }];
-    });
-    const goals = new Map<number, Port[]>();
-    // A goal on a start point would be a route of no length: only a self-loop can offer one, and it must go round.
-    const startAt = new Set(starts.map((c) => c.k));
-    for (const c of ports(req.targets, req.to, 'in', tone, pair)) {
-      const k = find(stubPoint(dst, c.side, c.slot));
-      if (k !== undefined && !startAt.has(k) && !leaveBy?.has(c.side)) goals.set(k, [...(goals.get(k) ?? []), c]);
-    }
+    const stubs = (card: Rect, list: Port[]) =>
+      list.flatMap((c): Stub[] => {
+        const k = find(stubPoint(card, c.side, c.slot));
+        return k === undefined ? [] : [{ ...c, k }];
+      });
+    const starts = stubs(src, ports(req.sources, req.from, 'out', tone, pair));
+    const goals = stubs(dst, ports(req.targets, req.to, 'in', tone, pair));
     // Fan-out from one card and fan-in to one card share a trunk on purpose; only unrelated edges pay.
     const unrelated = (list: Used[] | undefined) => !!list?.some((u) => u.from !== req.from && u.to !== req.to);
     // Edges that may use a port themselves (out of the same card, or into it) run along its line freely.
     const facing = (a: number, b: number) => {
-      const [p, q] = [grid.pts[a]!, grid.pts[b]!];
-      const vertical = p.x === q.x;
-      const spans = portLines.get(lineKey(vertical, vertical ? p.x : p.y));
-      if (!spans) return 0;
-      const [lo, hi] = vertical ? [Math.min(p.y, q.y), Math.max(p.y, q.y)] : [Math.min(p.x, q.x), Math.max(p.x, q.x)];
-      return spans.some((u) => (u.role === 'out' ? req.from : req.to) !== u.node && lo < u.hi && u.lo < hi) ? FACING : 0;
+      const { line, lo, hi } = spanOf(grid.pts[a]!, grid.pts[b]!);
+      return portLines.get(line)?.some((u) => (u.role === 'out' ? req.from : req.to) !== u.node && lo < u.hi && u.lo < hi) ? MISLEADING : 0;
     };
+    // Along a line the diagram rules itself (a lane's edge) the edge would read as part of it.
     const onRule = (a: number, b: number) => grid.pts[a]!.y === grid.pts[b]!.y && ruled.has(grid.pts[a]!.y);
     const extra = (a: number, b: number, len: number) =>
-      (unrelated(usedSteps.get(stepKey(a, b))) ? SHARED * len : 0) + (unrelated(usedPoints.get(b)) ? CROSS : 0) + facing(a, b) + (onRule(a, b) ? RULED * len : 0);
+      (unrelated(usedSteps.get(stepKey(a, b))) ? SHARED * len : 0) + (unrelated(usedPoints.get(b)) ? CROSS : 0) + facing(a, b) + (onRule(a, b) ? BARRED : 0);
     // Search near the two cards first (most routes stay local); only a route that needs more room gets the grid.
     const box = { x0: Math.min(src.x, dst.x) - REGION, y0: Math.min(src.y, dst.y) - REGION, x1: Math.max(src.x + src.width, dst.x + dst.width) + REGION, y1: Math.max(src.y + src.height, dst.y + dst.height) + REGION };
-    const path = search(grid, starts, goals, extra, box) ?? search(grid, starts, goals, extra);
+    const route = req.from === req.to ? roundACorner : search;
+    const path = route(grid, starts, goals, extra, box) ?? route(grid, starts, goals, extra);
     if (!path) {
       // Boxed in (every stub blocked): out of the right side, into the left, square at both ends. It may cross a
       // card, but it is never diagonal and never meets a card along its side.
@@ -336,10 +338,7 @@ export function routeEdges(
       usedPoints.set(k, [...(usedPoints.get(k) ?? []), me]);
       if (!i) return;
       usedSteps.set(stepKey(gridPath[i - 1]!, k), [...(usedSteps.get(stepKey(gridPath[i - 1]!, k)) ?? []), me]);
-      const [p, q] = [grid.pts[gridPath[i - 1]!]!, grid.pts[k]!];
-      const vertical = p.x === q.x;
-      const line = lineKey(vertical, vertical ? p.x : p.y);
-      const [lo, hi] = vertical ? [Math.min(p.y, q.y), Math.max(p.y, q.y)] : [Math.min(p.x, q.x), Math.max(p.x, q.x)];
+      const { line, lo, hi } = spanOf(grid.pts[gridPath[i - 1]!]!, grid.pts[k]!);
       runLines.set(line, [...(runLines.get(line) ?? []), { lo, hi, ...me }]);
     });
     out[req.id] = [portPoint(src, from.side, from.slot), ...gridPath.map((k) => grid.pts[k]!), portPoint(dst, to.side, to.slot)];
@@ -352,22 +351,36 @@ export function routeEdges(
       const vertical = pts[0]!.x === pts[1]!.x;
       let end = 1;
       while (end + 1 < pts.length && (vertical ? pts[end + 1]!.x === pts[0]!.x : pts[end + 1]!.y === pts[0]!.y)) end++;
-      const [a, b] = vertical ? [pts[0]!.y, pts[end]!.y] : [pts[0]!.x, pts[end]!.x];
-      const line = lineKey(vertical, vertical ? pts[0]!.x : pts[0]!.y);
-      portLines.set(line, [...(portLines.get(line) ?? []), { lo: Math.min(a, b), hi: Math.max(a, b), node, role }]);
+      const { line, lo, hi } = spanOf(pts[0]!, pts[end]!);
+      portLines.set(line, [...(portLines.get(line) ?? []), { lo, hi, node, role }]);
     }
   }
   return out;
 }
 
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** The cheapest route of a self-loop, which comes back in by another side of its card than the one it left by. */
+const roundACorner = (grid: Grid, starts: Stub[], goals: Stub[], extra: (a: number, b: number, len: number) => number, box?: Box) =>
+  SIDES.reduce<Path | null>((best, side) => search(grid, starts.filter((c) => c.side === side), goals.filter((c) => c.side !== side), extra, box, best?.cost) ?? best, null);
+
+/** The cheapest route from a start to a goal, inside the box if one is given; none if it would cost `limit` or more. */
 function search(
   grid: Grid,
-  starts: (Port & { k: number })[],
-  goals: Map<number, Port[]>,
+  starts: Stub[],
+  goals: Stub[],
   extra: (a: number, b: number, len: number) => number,
-  box?: { x0: number; y0: number; x1: number; y1: number },
-): { points: number[]; src: Port; dst: Port } | null {
-  if (!starts.length || !goals.size) return null;
+  box?: Box,
+  limit = Infinity,
+): Path | null {
+  if (!starts.length || !goals.length) return null;
+  const goalsAt = new Map<number, Port[]>();
+  for (const c of goals) goalsAt.set(c.k, [...(goalsAt.get(c.k) ?? []), c]);
   const gen = ++grid.generation;
   const { stamp } = grid;
   const distOf = (st: number) => (stamp[st] === gen ? grid.dist[st]! : Infinity);
@@ -378,7 +391,7 @@ function search(
   };
   const srcOf = new Map<number, Port>();
   const heap = new Heap();
-  const goalPts = [...goals.keys()].map((k) => grid.pts[k]!);
+  const goalPts = [...goalsAt.keys()].map((k) => grid.pts[k]!);
   const h = (k: number) => {
     const p = grid.pts[k]!;
     let best = Infinity;
@@ -396,16 +409,16 @@ function search(
   let best: { state: number; cost: number; port: Port } | null = null;
   while (heap.size) {
     const [f, state] = heap.pop();
-    if (best && f >= best.cost) break;
+    if (f >= (best?.cost ?? limit)) break;
     const k = state >> 2;
     const dir = (state & 3) as Dir;
     const g = distOf(state);
     if (f - h(k) > g + 1e-6) continue;
-    for (const c of goals.get(k) ?? []) {
+    for (const c of goalsAt.get(k) ?? []) {
       // Arriving heading into the card costs nothing; any other heading needs one more bend.
       const into = (SIDE_DIR[c.side] + 2) % 4;
       const total = g + c.cost + (dir === into ? 0 : BEND);
-      if (!best || total < best.cost) best = { state, cost: total, port: c };
+      if (total < (best?.cost ?? limit)) best = { state, cost: total, port: c };
     }
     for (let d = 0 as Dir; d < 4; d = (d + 1) as Dir) {
       if (d === (dir + 2) % 4) continue; // no U-turns in place
@@ -433,7 +446,7 @@ function search(
     s = grid.prev[s]!;
   }
   points.reverse();
-  return { points, src: srcOf.get(first)!, dst: best.port };
+  return { points, src: srcOf.get(first)!, dst: best.port, cost: best.cost };
 }
 
 /** Drops repeated points and the middle of straight runs. */
@@ -447,6 +460,7 @@ export function simplify(points: Point[]): Point[] {
   });
 }
 
+type Ends = Record<string, { from: string; to: string }>;
 interface Seg {
   edge: string;
   i: number;
@@ -454,87 +468,74 @@ interface Seg {
   at: number;
   lo: number;
   hi: number;
-  src: string;
-  dst: string;
 }
+type Axis = 'x' | 'y';
+/** The runs of a route on lines of one fixed coordinate, those on its ports included. */
+const runsAcross = (edge: string, pts: Point[], axis: Axis): Seg[] =>
+  pts.slice(1).flatMap((b, i) => {
+    const [a, along] = [pts[i]!, axis === 'x' ? ('y' as const) : ('x' as const)];
+    return a[axis] === b[axis] ? [{ edge, i, at: a[axis], lo: Math.min(a[along], b[along]), hi: Math.max(a[along], b[along]) }] : [];
+  });
+/** Two edges may lie on one line only as a trunk: out of one card to two others, or into one card from two others. */
+const mayShare = (a: { from: string; to: string }, b: { from: string; to: string }) => (a.from === b.from) !== (a.to === b.to);
 
 /**
- * Spreads unrelated edges that run along the same line over parallel tracks, TRACK px apart. Segments of
- * edges that share a source or a target stay merged (a trunk). Segments on a port never move, and a move
- * never shortens a port's straight run below MIN_RUN, so edges still meet their cards square. A segment takes the
- * nearest track that keeps it and the runs it stretches off the `cards`, its port runs off other edges' lines, and
- * a horizontal run off the `ruled` lines the diagram draws itself; with none, it stays where it was routed.
+ * Spreads unrelated edges that run along the same line over parallel tracks, TRACK px apart, or half that where the
+ * channel is too narrow. Segments of edges that share a source or a target stay merged (a trunk). Segments on a port
+ * never move, and a move never shortens a port's straight run below MIN_RUN, so edges still meet their cards square.
+ * A segment takes the nearest track no other edge runs along that keeps it and the runs it stretches off the `cards`
+ * and the `obstacles`, its port runs off other edges' lines, and a horizontal run off the `ruled` lines the diagram
+ * draws itself; with none, it stays where it was routed.
  */
-export function nudge(routes: Record<string, Point[]>, ends: Record<string, { from: string; to: string }>, cards: Rect[] = [], ruled: number[] = []): Record<string, Point[]> {
+export function nudge(routes: Record<string, Point[]>, ends: Ends, cards: Rect[] = [], ruled: number[] = [], obstacles: Rect[] = []): Record<string, Point[]> {
   const out: Record<string, Point[]> = Object.fromEntries(Object.entries(routes).map(([k, v]) => [k, simplify(v).map((p) => ({ ...p }))]));
-  for (const vertical of [true, false]) {
-    const lines = new Map<number, Seg[]>();
-    for (const [edge, pts] of Object.entries(out)) {
-      for (let i = 1; i + 1 < pts.length - 1; i++) {
-        const a = pts[i]!;
-        const b = pts[i + 1]!;
-        if (vertical ? a.x !== b.x : a.y !== b.y) continue;
-        const at = vertical ? a.x : a.y;
-        const [lo, hi] = vertical ? [Math.min(a.y, b.y), Math.max(a.y, b.y)] : [Math.min(a.x, b.x), Math.max(a.x, b.x)];
-        const seg = { edge, i, at, lo, hi, src: ends[edge]!.from, dst: ends[edge]!.to };
-        lines.set(at, [...(lines.get(at) ?? []), seg]);
-      }
-    }
-    for (const segs of lines.values()) {
-      if (segs.length < 2) continue;
-      // Two overlapping segments may share a track only as a trunk: the same edge, or one source (or one target)
-      // with different far ends. Tracks are handed out greedily, so sharing is never transitive.
-      const overlap = (a: Seg, b: Seg) => Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > 0.5;
-      const mayShare = (a: Seg, b: Seg) => a.edge === b.edge || ((a.src === b.src) !== (a.dst === b.dst));
-      const track = new Map<Seg, number>();
-      const axis = vertical ? 'x' : 'y';
-      const free = (seg: Seg, t: number) => !segs.some((o) => track.get(o) === t && overlap(o, seg) && !mayShare(o, seg));
-      const offset = (t: number) => (t % 2 ? 1 : -1) * Math.ceil(t / 2) * TRACK;
-      // Each segment moves as soon as it has its track, so the next one is checked against where things now are.
-      for (const seg of segs) {
-        let t = 0;
-        const onRule = (off: number) => !vertical && ruled.some((y) => Math.abs(seg.at + off - y) < 0.5);
-        while (!free(seg, t) || (t > 0 && (onRule(offset(t)) || !fits(out, ends, cards, seg, axis, offset(t))))) {
-          if (++t <= 2 * segs.length + 8) continue;
-          // No track fits: it holds the first free one, as a segment kept back by its port run does, and stays put.
-          t = 0;
-          while (!free(seg, t)) t++;
-          track.set(seg, t);
-          t = 0;
-          break;
-        }
-        if (!track.has(seg)) track.set(seg, t);
-        if (!t) continue;
-        const off = offset(t);
+  // A move stretches the runs either side of it, which can put one of those on another edge's line.
+  for (let sweep = 0, moved = true; moved && sweep < SWEEPS; sweep++) {
+    moved = false;
+    for (const axis of ['x', 'y'] as const) {
+      const runs = Object.entries(out).flatMap(([edge, pts]) => runsAcross(edge, pts, axis));
+      const inner = runs.filter((r) => r.i > 0 && r.i + 1 < out[r.edge]!.length - 1);
+      // The first run on a line keeps it: the first time round, those still to come don't count.
+      const waiting = new Set(sweep ? [] : inner);
+      for (const seg of inner) {
+        waiting.delete(seg);
+        const beside = runs.filter((o) => o.edge !== seg.edge && Math.min(o.hi, seg.hi) - Math.max(o.lo, seg.lo) > 0.5 && !mayShare(ends[o.edge]!, ends[seg.edge]!));
+        const taken = beside.filter((o) => o.at !== seg.at || !waiting.has(o)).map((o) => o.at);
+        const isFree = (at: number) => !taken.some((t) => Math.abs(t - at) < 0.5);
+        if (isFree(seg.at)) continue;
+        const track = tracks(taken.length).find((off) => isFree(seg.at + off) && !(axis === 'y' && ruled.some((y) => Math.abs(seg.at + off - y) < 0.5)) && fits(out, ends, cards, obstacles, seg, axis, off));
+        if (track === undefined) continue;
         const pts = out[seg.edge]!;
-        // Moving a point next to a port stretches or shrinks that port's run; keep room for the arrowhead.
-        const run = (j: number, port: number) => Math.abs(pts[j]![axis] + off - pts[port]![axis]);
-        if ((seg.i === 1 && run(1, 0) < MIN_RUN) || (seg.i + 1 === pts.length - 2 && run(seg.i + 1, pts.length - 1) < MIN_RUN)) continue;
-        for (const j of [seg.i, seg.i + 1]) pts[j]![axis] = round(seg.at + off);
+        seg.at = round(seg.at + track);
+        pts[seg.i]![axis] = pts[seg.i + 1]![axis] = seg.at;
+        moved = true;
       }
     }
   }
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, simplify(v)]));
 }
+/** Offsets to try, nearest first: whole tracks either side, then the half tracks between them. */
+const tracks = (count: number) => [0, TRACK / 2].flatMap((start) => Array.from({ length: count + 4 }, (_, n) => n * TRACK + start).flatMap((d) => (d ? [d, -d] : [])));
 
 /**
- * Whether a segment can move `off` along `axis`: the moved run keeps NUDGE_CLEAR off every card, the runs either side
- * of it (which stretch or shrink with it) cross none, and a port run neither turns back into its card nor stretches
- * onto a line some other card's edge runs along.
+ * Whether a segment can move `off` along `axis`: the moved run stays on the canvas and keeps NUDGE_CLEAR off every
+ * card, it and the runs either side of it (which stretch or shrink with it) cross no card or obstacle, and a port run
+ * keeps MIN_RUN on its own side of its card and never stretches onto a line some other card's edge runs along.
  */
-function fits(routes: Record<string, Point[]>, ends: Record<string, { from: string; to: string }>, cards: Rect[], seg: Seg, axis: 'x' | 'y', off: number): boolean {
+function fits(routes: Record<string, Point[]>, ends: Ends, cards: Rect[], obstacles: Rect[], seg: Seg, axis: Axis, off: number): boolean {
   const pts = routes[seg.edge]!;
   const [i, j] = [seg.i, seg.i + 1];
   const [a, b] = [i, j].map((k) => ({ ...pts[k]!, [axis]: round(seg.at + off) })) as [Point, Point];
-  if (cards.some((r) => crosses(a, b, inflate(r, NUDGE_CLEAR)))) return false;
+  if (a[axis] < 0) return false;
+  if ([...cards.map((r) => inflate(r, NUDGE_CLEAR)), ...obstacles].some((r) => crosses(a, b, r))) return false;
   for (const [port, moved, at, role] of [
     [pts[i - 1]!, a, i === 1, 'out'],
     [pts[j + 1]!, b, j === pts.length - 2, 'in'],
   ] as const) {
-    if (cards.some((r) => crosses(port, moved, r))) return false;
+    if ([...cards, ...obstacles].some((r) => crosses(port, moved, r))) return false;
     if (!at) continue;
     const [was, now] = [seg.at - port[axis], moved[axis] - port[axis]];
-    if (Math.sign(now) !== Math.sign(was)) return false;
+    if (Math.sign(now) !== Math.sign(was) || Math.abs(now) < MIN_RUN) return false;
     if (Math.abs(now) <= Math.abs(was)) continue;
     // Stretched: nothing else on its line within reach, unless that edge may use this port too.
     const other = axis === 'x' ? 'y' : 'x';

@@ -6,9 +6,9 @@ import { exampleHref, type Entry } from '@/lib/catalog';
 import { diagramOf } from '@/lib/diagrams';
 import './examples.css';
 
-export function AgentMark({ className = '' }: { className?: string }) {
+export function AgentMark() {
   return (
-    <span className={`ag ${className}`}>
+    <span className="ag">
       <Bot size={14} strokeWidth={1.75} className="ic" aria-hidden="true" />
       <span>Written by an agent</span>
     </span>

@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DIAGRAM_KINDS, KIND_LABELS, type DiagramKind, type LaidOutDiagram } from '@stackmap/core';
 import { LiveScene } from '@/components/diagram/LiveScene';
+import { ArrowLink } from '@/components/ui/ArrowLink';
+import { useMarker } from '@/components/ui/useMarker';
 import { kindHref } from '@/lib/docs-nav';
 
 const ABOUT: Record<DiagramKind, { def: string; layout: string }> = {
@@ -26,8 +26,10 @@ export function Kinds({ checkout }: { checkout: Record<string, LaidOutDiagram> }
   const [visible, setVisible] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLDivElement>(null);
-  const marker = useRef<HTMLElement>(null);
+  const marker = useMarker('[aria-selected="true"]', at);
   const seen = useRef(false);
+  const shown = useRef(at);
+  shown.current = at;
 
   const show = (i: number, intro: boolean) => {
     setAt(i);
@@ -38,13 +40,12 @@ export function Kinds({ checkout }: { checkout: Record<string, LaidOutDiagram> }
     const el = stage.current;
     if (!el) return;
     const io = new IntersectionObserver(
-      ([e]) => {
-        if (!e) return;
-        setVisible(e.isIntersecting);
-        // The first time it's on screen, the shown kind plays its intro.
-        if (e.isIntersecting && !seen.current) {
+      (crossings) => {
+        const onScreen = crossings.at(-1)!.isIntersecting;
+        setVisible(onScreen);
+        if (onScreen && !seen.current) {
           seen.current = true;
-          setPlays((p) => p.map((n, j) => (j === 0 ? n + 1 : n)));
+          show(shown.current, true);
         }
       },
       { threshold: 0.25 },
@@ -52,20 +53,6 @@ export function Kinds({ checkout }: { checkout: Record<string, LaidOutDiagram> }
     io.observe(el);
     return () => io.disconnect();
   }, []);
-
-  useLayoutEffect(() => {
-    const place = () => {
-      const tab = tabs.current?.querySelectorAll<HTMLElement>('[role="tab"]')[at];
-      const m = marker.current;
-      if (!tab || !m) return;
-      m.style.width = `${tab.offsetWidth}px`;
-      m.style.translate = `${tab.offsetLeft}px 0`;
-    };
-    place();
-    void document.fonts?.ready.then(place);
-    addEventListener('resize', place);
-    return () => removeEventListener('resize', place);
-  }, [at]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     const last = DIAGRAM_KINDS.length - 1;
@@ -79,15 +66,15 @@ export function Kinds({ checkout }: { checkout: Record<string, LaidOutDiagram> }
   const kind = DIAGRAM_KINDS[at]!;
   return (
     <div className="k-wrap" data-reveal="" style={{ ['--d' as string]: '60ms' }}>
-      <div ref={tabs} className="k-tabs pnl" role="tablist" aria-label="Diagram kinds" onKeyDown={onKeyDown}>
-        <i ref={marker} className="k-ind" aria-hidden="true" />
+      <div ref={tabs} className="pills k-tabs pnl" role="tablist" aria-label="Diagram kinds" onKeyDown={onKeyDown}>
+        <i ref={marker} className="pill-ind k-ind" aria-hidden="true" />
         {DIAGRAM_KINDS.map((k, i) => (
           <button
             key={k}
             type="button"
             role="tab"
             id={`kt-${k}`}
-            className="k-tab"
+            className="pill k-tab"
             aria-controls="kp"
             aria-selected={i === at}
             tabIndex={i === at ? 0 : -1}
@@ -100,7 +87,7 @@ export function Kinds({ checkout }: { checkout: Record<string, LaidOutDiagram> }
       <div ref={stage} className="k-stage grid-bg" id="kp" role="tabpanel" aria-labelledby={`kt-${kind}`}>
         {DIAGRAM_KINDS.map((k, i) => (
           <div key={k} className={`k-layer ${i === at ? 'on' : ''}`} aria-hidden={i !== at}>
-            <LiveScene diagram={checkout[k]!} box={{ width: 1248, height: 548 }} play={plays[i]} flow={i === at && visible} pad={48} max={1} />
+            <LiveScene diagram={checkout[k]!} box={{ width: 1248, height: 548 }} play={plays[i]} flow={i === at && visible} pad={48} />
           </div>
         ))}
       </div>
@@ -109,10 +96,9 @@ export function Kinds({ checkout }: { checkout: Record<string, LaidOutDiagram> }
           <p className="k-def">{ABOUT[kind].def}</p>
           <p className="k-lay">{ABOUT[kind].layout}</p>
         </div>
-        <Link className="lnk k-more" href={kindHref(kind)}>
-          <span>{KIND_LABELS[kind]} diagrams</span>
-          <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-        </Link>
+        <ArrowLink className="lnk k-more" href={kindHref(kind)} size={16}>
+          {KIND_LABELS[kind]} diagrams
+        </ArrowLink>
       </div>
     </div>
   );

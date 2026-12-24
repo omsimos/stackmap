@@ -25,11 +25,11 @@
     },
     "title": {
       "type": "string",
-      "pattern": "\\S"
+      "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
     },
     "subtitle": {
       "type": "string",
-      "pattern": "\\S"
+      "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
     },
     "source": {
       "description": "Base URL for evidence links: `<url>/<file>#L<line>`.",
@@ -65,7 +65,7 @@
           },
           "label": {
             "type": "string",
-            "pattern": "\\S",
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]",
             "description": "Shown above the frame."
           },
           "parent": {
@@ -101,7 +101,7 @@
           },
           "label": {
             "type": "string",
-            "pattern": "\\S"
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
           },
           "tone": {
             "description": "A lane for failure and recovery paths.",
@@ -131,7 +131,7 @@
           },
           "label": {
             "type": "string",
-            "pattern": "\\S"
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
           },
           "nodes": {
             "description": "Workflow and lifecycle: the nodes whose columns this phase spans. Architecture and dataflow: the nodes in this stage.",
@@ -205,12 +205,12 @@
             "properties": {
               "title": {
                 "type": "string",
-                "pattern": "\\S",
+                "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]",
                 "description": "Card title. Must fit the card; `stackmap validate` reports the character budget."
               },
               "subtitle": {
                 "type": "string",
-                "pattern": "\\S"
+                "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
               },
               "brand": {
                 "description": "simple-icons slug shown in the icon tile, e.g. \"postgresql\".",
@@ -225,11 +225,11 @@
                   "properties": {
                     "label": {
                       "type": "string",
-                      "pattern": "\\S"
+                      "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
                     },
                     "value": {
                       "type": "string",
-                      "pattern": "\\S"
+                      "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
                     },
                     "mono": {
                       "type": "boolean"
@@ -251,11 +251,11 @@
                   "properties": {
                     "value": {
                       "type": "string",
-                      "pattern": "\\S"
+                      "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
                     },
                     "label": {
                       "type": "string",
-                      "pattern": "\\S"
+                      "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
                     }
                   },
                   "required": [
@@ -268,7 +268,7 @@
               "statsNote": {
                 "description": "Line under the stat tiles; only shown with stats.",
                 "type": "string",
-                "pattern": "\\S"
+                "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
               },
               "footer": {
                 "type": "object",
@@ -278,7 +278,7 @@
                     "properties": {
                       "text": {
                         "type": "string",
-                        "pattern": "\\S"
+                        "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
                       },
                       "icon": {
                         "type": "string",
@@ -299,7 +299,7 @@
                     "properties": {
                       "text": {
                         "type": "string",
-                        "pattern": "\\S"
+                        "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
                       },
                       "icon": {
                         "type": "string",
@@ -323,7 +323,7 @@
                 "properties": {
                   "label": {
                     "type": "string",
-                    "pattern": "\\S"
+                    "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
                   },
                   "href": {
                     "type": "string",
@@ -338,7 +338,7 @@
               "tag": {
                 "description": "Compact cards only (workflow, lifecycle, sequence, or density \"compact\"): a short pill, e.g. \"human gate\".",
                 "type": "string",
-                "pattern": "\\S"
+                "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
               }
             },
             "required": [
@@ -365,7 +365,7 @@
                 },
                 "note": {
                   "type": "string",
-                  "pattern": "\\S"
+                  "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
                 }
               },
               "required": [
@@ -407,7 +407,7 @@
             "description": "Short label; use sparingly.",
             "type": "string",
             "maxLength": 24,
-            "pattern": "\\S"
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
           },
           "kind": {
             "description": "async renders dashed; return (a reply, a roll back) renders dotted.",
@@ -449,11 +449,11 @@
           },
           "label": {
             "type": "string",
-            "pattern": "\\S"
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
           },
           "caption": {
             "type": "string",
-            "pattern": "\\S"
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
           },
           "nodes": {
             "type": "array",
@@ -481,7 +481,7 @@
         "properties": {
           "title": {
             "type": "string",
-            "pattern": "\\S"
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
           },
           "items": {
             "minItems": 1,
@@ -489,7 +489,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "\\S"
+              "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
             }
           }
         },

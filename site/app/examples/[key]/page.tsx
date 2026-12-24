@@ -1,17 +1,18 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowRight, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { KIND_LABELS } from '@stackmap/core';
 import { AgentMark, ExampleCard } from '@/components/examples/ExampleCard';
 import { ExampleViewer } from '@/components/examples/ExampleViewer';
+import { ArrowLink } from '@/components/ui/ArrowLink';
 import { JsonCode } from '@/components/ui/Code';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { EXAMPLES, exampleHref, id } from '@/lib/catalog';
 import { diagramOf, SOURCES, stillOf } from '@/lib/diagrams';
 import { kindHref } from '@/lib/docs-nav';
 import { KIND_PAGES } from '@/lib/kinds';
-import { OPEN_GRAPH } from '@/lib/seo';
+import { pageMeta } from '@/lib/seo';
 import { article } from '@/lib/words';
 
 export const dynamicParams = false;
@@ -27,14 +28,11 @@ export async function generateMetadata({ params }: PageProps<'/examples/[key]'>)
   const e = EXAMPLES[find(key)];
   if (!e) return {};
   const { draft } = diagramOf(e);
-  const href = exampleHref(e);
   const kind = KIND_LABELS[e.kind].toLowerCase();
-  return {
+  return pageMeta(exampleHref(e), {
     title: `${draft.title} · Examples`,
     description: `${draft.subtitle ? `${draft.subtitle}. ` : ''}${article(kind, true)} ${kind} diagram laid out by stackmap, open in the viewer.`,
-    alternates: { canonical: href },
-    openGraph: { ...OPEN_GRAPH, url: href },
-  };
+  });
 }
 
 function Request({ text, quoted = false }: { text: string; quoted?: boolean }) {
@@ -105,10 +103,9 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
                 <Request text={kind.ask} />
               </>
             )}
-            <Link className="pill-l exp-doc" href={kindHref(e.kind)}>
-              <span>Read about {label.toLowerCase()} diagrams</span>
-              <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-            </Link>
+            <ArrowLink className="pill-l exp-doc" href={kindHref(e.kind)}>
+              Read about {label.toLowerCase()} diagrams
+            </ArrowLink>
           </section>
           <section className="exp-json">
             <h2 className="exp-h2">The JSON</h2>
@@ -121,10 +118,9 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
               <h2 className="exp-h2" id="more-h">
                 More {label.toLowerCase()} examples
               </h2>
-              <Link className="g-doc" href="/examples">
-                <span>All examples</span>
-                <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-              </Link>
+              <ArrowLink className="g-doc" href="/examples">
+                All examples
+              </ArrowLink>
             </div>
             <ul className="g-grid">
               {more.map((x) => (

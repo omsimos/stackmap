@@ -47,56 +47,55 @@ const includedStyles = (el: Element) =>
 // Font CSS (the inlined Geist data URLs) is the same for every export; build it once.
 let fontCss: Promise<string> | undefined;
 
-/** An export is the diagram, not the camera: labels the zoom has faded are drawn, at once, for the snapshot. */
-async function whole<T>(node: HTMLElement, snapshot: () => Promise<T>): Promise<T> {
-  node.classList.add('sm-exporting');
-  try {
-    return await snapshot();
-  } finally {
-    node.classList.remove('sm-exporting');
-  }
-}
+type Options = NonNullable<Parameters<typeof toCanvas>[1]>;
 
-async function options(content: SceneRect, pixelRatio: number) {
+/** The whole diagram and its margin, at rest, as `take` draws it: `scaleFor` picks the scale for that size. */
+async function snapshot<T>(
+  content: SceneRect,
+  scaleFor: (width: number, height: number) => number,
+  take: (node: HTMLElement, options: Options) => Promise<T>,
+) {
   // The clone copies computed styles: an export mid-intro would otherwise keep faded cards and half-drawn edges.
   await settleAll();
   const node = document.querySelector<HTMLElement>('.sm-viewport');
   if (!node) throw new Error('no diagram on the page');
   const width = Math.ceil(content.width + 2 * EXPORT_PADDING);
   const height = Math.ceil(content.height + 2 * EXPORT_PADDING);
+  const scale = scaleFor(width, height);
   const stage = getComputedStyle(document.documentElement).getPropertyValue('--sm-stage').trim();
-  fontCss ??= getFontEmbedCSS(node);
-  return {
-    node,
+  fontCss ??= getFontEmbedCSS(node).catch((e) => {
+    fontCss = undefined;
+    throw e;
+  });
+  const options: Options = {
     width,
     height,
-    opts: {
-      width,
-      height,
-      pixelRatio,
-      backgroundColor: stage,
-      fontEmbedCSS: await fontCss,
-      includeStyleProperties: includedStyles(node),
-      // Playing pulses are the live view's, not the diagram's: a still never shows one mid-edge.
-      filter: (el: HTMLElement) => !(el instanceof Element && el.hasAttribute('data-flow')),
-      style: {
-        transform: `translate(${EXPORT_PADDING - content.x}px, ${EXPORT_PADDING - content.y}px)`,
-        width: `${width}px`,
-        height: `${height}px`,
-      },
+    pixelRatio: scale,
+    backgroundColor: stage,
+    fontEmbedCSS: await fontCss,
+    includeStyleProperties: includedStyles(node),
+    // Playing pulses are the live view's, not the diagram's: a still never shows one mid-edge.
+    filter: (el) => !(el instanceof Element && el.hasAttribute('data-flow')),
+    style: {
+      transform: `translate(${EXPORT_PADDING - content.x}px, ${EXPORT_PADDING - content.y}px)`,
+      width: `${width}px`,
+      height: `${height}px`,
     },
   };
+  // An export is the diagram, not the camera: labels the zoom has faded are drawn, at once, for the snapshot.
+  node.classList.add('sm-exporting');
+  try {
+    return { image: await take(node, options), scale, stage };
+  } finally {
+    node.classList.remove('sm-exporting');
+  }
 }
 
 /** The whole diagram at 1:1 (not just what's on screen), on the stage background. */
 export async function exportPng(content: SceneRect, scale: 1 | 2): Promise<{ blob: Blob; scale: number }> {
-  const width = Math.ceil(content.width + 2 * EXPORT_PADDING);
-  const height = Math.ceil(content.height + 2 * EXPORT_PADDING);
-  const effective = effectiveScale(width, height, scale);
-  const { node, opts } = await options(content, effective);
-  const blob = await whole(node, () => toBlob(node, opts));
-  if (!blob) throw new Error('PNG export produced no image');
-  return { blob, scale: effective };
+  const { image, scale: effective } = await snapshot(content, (width, height) => effectiveScale(width, height, scale), toBlob);
+  if (!image) throw new Error('PNG export produced no image');
+  return { blob: image, scale: effective };
 }
 
 /**
@@ -104,8 +103,7 @@ export async function exportPng(content: SceneRect, scale: 1 | 2): Promise<{ blo
  * vector shapes, and some tools (Figma, Illustrator) don't render foreignObject.
  */
 export async function exportSvg(content: SceneRect): Promise<Blob> {
-  const { node, opts } = await options(content, 1);
-  const url = await whole(node, () => toSvg(node, opts));
+  const { image: url } = await snapshot(content, () => 1, toSvg);
   // A Blob instead of a multi-megabyte data: URL on an <a href>.
   return new Blob([decodeURIComponent(url.slice(url.indexOf(',') + 1))], { type: 'image/svg+xml' });
 }
@@ -120,8 +118,6 @@ export function download(blob: Blob, name: string): void {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
-
-export type RasterType = 'image/jpeg' | 'image/webp';
 
 /** Whether this browser can encode `type` from a canvas (Safari writes PNG when asked for WebP). */
 export function canEncode(type: string): boolean {
@@ -138,13 +134,9 @@ const canvasBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =
   new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(`the browser produced no ${type}`))), type, quality));
 
 /** JPEG or WebP of the whole diagram at 2× (less past the canvas limits), on the stage background. */
-export async function exportRaster(content: SceneRect, type: RasterType): Promise<{ blob: Blob; scale: number }> {
-  const width = Math.ceil(content.width + 2 * EXPORT_PADDING);
-  const height = Math.ceil(content.height + 2 * EXPORT_PADDING);
-  const scale = effectiveScale(width, height, 2);
-  const { node, opts } = await options(content, scale);
-  const canvas = await whole(node, () => toCanvas(node, opts));
-  return { blob: await canvasBlob(canvas, type, 0.92), scale };
+export async function exportRaster(content: SceneRect, type: 'image/jpeg' | 'image/webp'): Promise<{ blob: Blob; scale: number }> {
+  const { image, scale } = await snapshot(content, (width, height) => effectiveScale(width, height, 2), toCanvas);
+  return { blob: await canvasBlob(image, type, 0.92), scale };
 }
 
 /** Video containers in preference order; the first this browser's MediaRecorder can write wins. */
@@ -165,13 +157,10 @@ export const videoSpan = (period: number, speed: number) => Math.ceil((VIDEO.dur
  * canvas's pulses (`colorOf` resolving a tint to a colour), for whole loops of at least VIDEO.duration. Recorded
  * from a canvas with MediaRecorder.
  */
-export async function exportVideo(content: SceneRect, flow: Flow, colorOf: (tint: NodeType) => string, type: string, speed = 1): Promise<Blob> {
-  const width = Math.ceil(content.width + 2 * EXPORT_PADDING);
-  const height = Math.ceil(content.height + 2 * EXPORT_PADDING);
+export async function exportVideo(content: SceneRect, flow: Flow, colorOf: (tint: NodeType) => string, type: string, speed: number): Promise<Blob> {
   // A frame the encoder can keep up with: the whole diagram inside 1920×1080.
-  const scale = Math.min(effectiveScale(width, height, 2), VIDEO.maxWidth / width, VIDEO.maxHeight / height);
-  const { node, opts } = await options(content, scale);
-  const base = await whole(node, () => toCanvas(node, opts));
+  const encodable = (width: number, height: number) => Math.min(effectiveScale(width, height, 2), VIDEO.maxWidth / width, VIDEO.maxHeight / height);
+  const { image: base, scale, stage } = await snapshot(content, encodable, toCanvas);
   const out = document.createElement('canvas');
   // Encoders want even dimensions.
   out.width = base.width - (base.width % 2);
@@ -179,7 +168,6 @@ export async function exportVideo(content: SceneRect, flow: Flow, colorOf: (tint
   const ctx = out.getContext('2d');
   if (!ctx) throw new Error('no 2D canvas');
   const at = (p: Point) => ({ x: (p.x - content.x + EXPORT_PADDING) * scale, y: (p.y - content.y + EXPORT_PADDING) * scale });
-  const stage = getComputedStyle(document.documentElement).getPropertyValue('--sm-stage').trim();
   const pulses = flow.pulses.map((p) => ({ pulse: p, color: colorOf(p.tint), glowColor: p.glow ? colorOf(p.glow.tint) : '', path: p.path.map(at) }));
   const span = videoSpan(flow.period, speed);
   const circle = (c: Point, r: number) => {
@@ -210,7 +198,6 @@ export async function exportVideo(content: SceneRect, flow: Flow, colorOf: (tint
         ctx.fillStyle = glowColor;
         ctx.fill();
         ctx.restore();
-        ctx.fillStyle = color;
       } else if (f.land !== null) {
         const ring = ringAt(f.land, 3, 12);
         circle(path.at(-1)!, ring.r);
@@ -270,31 +257,31 @@ export async function exportVideo(content: SceneRect, flow: Flow, colorOf: (tint
   };
   frame(0);
   const stream = out.captureStream(VIDEO.fps);
-  const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
   const chunks: Blob[] = [];
   let failure: Error | null = null;
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  recorder.onerror = () => (failure = new Error('the browser stopped recording'));
-  const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()));
   // A hidden tab stops drawing frames; say so rather than save a frozen video.
   const onHidden = () => document.hidden && (failure ??= new Error('the tab was hidden while recording'));
-  document.addEventListener('visibilitychange', onHidden);
-  recorder.start();
-  const began = performance.now();
   try {
-    await new Promise<void>((resolve) => {
-      const tick = () => {
-        const ms = (performance.now() - began) * speed;
+    const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onerror = () => (failure = new Error('the browser stopped recording'));
+    const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()));
+    recorder.start();
+    document.addEventListener('visibilitychange', onHidden);
+    const began = performance.now();
+    try {
+      let ms: number;
+      do {
+        await new Promise(requestAnimationFrame);
+        ms = (performance.now() - began) * speed;
         frame(ms);
-        if (ms < span && !failure) requestAnimationFrame(tick);
-        else resolve();
-      };
-      requestAnimationFrame(tick);
-    });
+      } while (ms < span && !failure);
+    } finally {
+      document.removeEventListener('visibilitychange', onHidden);
+      if (recorder.state !== 'inactive') recorder.stop();
+      await stopped;
+    }
   } finally {
-    document.removeEventListener('visibilitychange', onHidden);
-    if (recorder.state !== 'inactive') recorder.stop();
-    await stopped;
     stream.getTracks().forEach((t) => t.stop());
   }
   if (failure) throw failure;

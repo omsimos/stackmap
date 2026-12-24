@@ -1,11 +1,4 @@
 /* Code: inline code, JSON blocks with line numbers, and terminals, as the docs boards draw them. */
-.j-k {
-  color: var(--sm-text);
-}
-.j-s {
-  color: var(--sm-database-accent);
-}
-
 .c {
   font-family: var(--font-mono);
   font-size: 0.86em;
@@ -19,13 +12,16 @@
   box-decoration-break: clone;
 }
 /* code */
-.cb {
-  position: relative;
+.cb,
+.term {
   border-radius: 16px;
   background: var(--sm-panel);
   box-shadow: inset 0 0 0 1px var(--sm-panel-border);
   overflow: hidden;
   min-width: 0;
+}
+.cb {
+  position: relative;
 }
 .cb-h {
   display: flex;
@@ -60,8 +56,8 @@
   height: 32px;
   border-radius: 10px;
 }
-.cb-b {
-  margin: 0;
+.cb-b,
+.term-b {
   padding: 12px 0 14px;
   overflow: auto;
   font-family: var(--font-mono);
@@ -104,22 +100,9 @@
 .cl.hl .cn {
   color: var(--sm-text-muted);
 }
-.term {
-  border-radius: 16px;
-  background: var(--sm-panel);
-  box-shadow: inset 0 0 0 1px var(--sm-panel-border);
-  overflow: hidden;
-  min-width: 0;
-}
 .term-b {
-  margin: 0;
   padding: 14px 18px 16px;
-  overflow: auto;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
   line-height: 21px;
-  color: var(--sm-text-muted);
-  scrollbar-width: thin;
 }
 .term-b .tl {
   display: block;

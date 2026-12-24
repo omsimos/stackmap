@@ -1,4 +1,4 @@
-import { TYPE_LABELS, type DiagramDraft, type DiagramNode, type NodeType } from '@stackmap/core';
+import { foldCase, TYPE_LABELS, type DiagramDraft, type DiagramNode, type NodeType } from '@stackmap/core';
 import { reachable, routeBetween, type Graph } from './graph';
 import { routeOf, type ExploreState } from './state';
 
@@ -15,19 +15,18 @@ export interface Emphasis {
   edges: Map<string, EdgeEmphasis>;
 }
 
-const haystack = (n: DiagramNode) => [n.card.title, n.card.subtitle ?? '', n.id, TYPE_LABELS[n.type]].join('\n').toLowerCase();
+const haystack = (n: DiagramNode) => foldCase([n.card.title, n.card.subtitle ?? '', n.id, TYPE_LABELS[n.type]].join('\n'));
 
 /** Substring search (no regex), title-prefix matches first, then document order. */
 export function searchMatches(draft: DiagramDraft, query: string): DiagramNode[] {
-  const q = query.trim().toLowerCase();
+  const q = foldCase(query.trim());
   if (!q) return [];
-  const hits = draft.nodes.filter((n) => haystack(n).includes(q));
-  const prefix = (n: DiagramNode) => (n.card.title.toLowerCase().startsWith(q) ? 0 : 1);
-  return hits.map((n, i) => ({ n, i })).sort((a, b) => prefix(a.n) - prefix(b.n) || a.i - b.i).map((x) => x.n);
+  const prefix = (n: DiagramNode) => (foldCase(n.card.title).startsWith(q) ? 0 : 1);
+  return draft.nodes.filter((n) => haystack(n).includes(q)).sort((a, b) => prefix(a) - prefix(b));
 }
 
 /** The explorer state emphasis reads; playback fields (playing, speed) and reveal don't change what's lit. */
-export type EmphasisInput = Pick<ExploreState, 'peek' | 'view' | 'query' | 'mode' | 'selected' | 'hiddenTypes'>;
+type EmphasisInput = Pick<ExploreState, 'peek' | 'view' | 'query' | 'mode' | 'selected' | 'hiddenTypes'>;
 
 export function emphasis(draft: DiagramDraft, graph: Graph, s: EmphasisInput): Emphasis {
   if (s.peek) return peekAt(draft, s.peek);

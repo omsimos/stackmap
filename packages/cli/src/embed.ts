@@ -10,9 +10,8 @@ const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 // `<` is the only character that can end a script element or start `<!--`; U+2028/9 are escaped so the
 // block is also valid JS source should anything ever eval it.
-const [LS, PS] = [String.fromCharCode(0x2028), String.fromCharCode(0x2029)];
 const toScriptJson = (value: unknown) =>
-  JSON.stringify(value).replace(/</g, '\\u003c').replaceAll(LS, '\\u2028').replaceAll(PS, '\\u2029');
+  JSON.stringify(value).replace(/</g, '\\u003c').replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
 
 export function embedDiagram(template: string, diagram: LaidOutDiagram): string {
   const parts = template.split(EMPTY_DATA_BLOCK);
@@ -22,11 +21,10 @@ export function embedDiagram(template: string, diagram: LaidOutDiagram): string 
   // The title lives in <head>; the inlined bundle further down also contains "<title>" literals.
   const headEnd = parts[0]!.indexOf('</head>');
   const head = headEnd < 0 ? '' : parts[0]!.slice(0, headEnd);
-  const titleAt = head.search(/<title>[^<]*<\/title>/);
-  if (titleAt < 0) throw new Error('viewer template must have a <title> in its <head>');
-  const titleEnd = head.indexOf('</title>', titleAt) + '</title>'.length;
+  const placeholder = /<title>[^<]*<\/title>/.exec(head);
+  if (!placeholder) throw new Error('viewer template must have a <title> in its <head>');
   const title = `<title>${escapeHtml(diagram.draft.title)} · stackmap</title>`;
-  return keepBrands(parts[0]!.slice(0, titleAt) + title + parts[0]!.slice(titleEnd) + block + parts[1]!, diagram);
+  return keepBrands(parts[0]!.slice(0, placeholder.index) + title + parts[0]!.slice(placeholder.index + placeholder[0].length) + block + parts[1]!, diagram);
 }
 
 function keepBrands(html: string, diagram: LaidOutDiagram): string {

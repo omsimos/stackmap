@@ -1,10 +1,10 @@
-import type { Direction } from '@stackmap/core';
+import type { Direction, Rect } from '@stackmap/core';
 
 // The viewer's motion vocabulary. Custom curves: the stock CSS eases are too soft to read as intentional.
-export const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
-export const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
 const EASE_DRAW = 'cubic-bezier(0.33, 1, 0.68, 1)';
-export const DURATION = { press: 120, popover: 160, swap: 180, toast: 220, card: 340, draw: 380 } as const;
+const DURATION = { popover: 160, swap: 180, toast: 220, card: 340, draw: 380 } as const;
 /** The intro wave never takes longer than this to reach the far end of a diagram. */
 const WAVE_SPAN = 460;
 
@@ -105,8 +105,8 @@ export function revealChrome(panels: HTMLElement[]): Motion {
 }
 
 export interface RevealTargets {
-  /** cards and frames to bring in, and the position along the reading direction that orders them */
-  items: { el: HTMLElement; at: number; kind: 'card' | 'frame' }[];
+  /** cards, frames and activation bars to bring in, and the position along the reading direction that orders them */
+  items: { el: HTMLElement; at: number; kind: 'card' | 'frame' | 'bar' }[];
   edges: { el: SVGPathElement; from: number; to: number; async: boolean; label?: HTMLElement }[];
 }
 
@@ -122,11 +122,12 @@ export function revealScene({ items, edges }: RevealTargets): Motion {
   const min = Math.min(...positions);
   const range = Math.max(...positions) - min || 1;
   const wave = (at: number) => ((at - min) / range) * WAVE_SPAN;
-  const edgeDelay = (e: RevealTargets['edges'][number]) => 60 + wave(Math.max(e.from, e.to)) + DURATION.card * 0.5;
+  const lineDelay = (at: number) => 60 + wave(at) + DURATION.card * 0.5;
+  const edgeDelay = (e: RevealTargets['edges'][number]) => lineDelay(Math.max(e.from, e.to));
   return group([
     ...items.map((i) =>
-      i.kind === 'frame'
-        ? play(i.el, fade, 320, wave(i.at) * 0.6)
+      i.kind !== 'card'
+        ? play(i.el, fade, 320, i.kind === 'bar' ? lineDelay(i.at) : wave(i.at) * 0.6)
         : play(i.el, fadeUp('translateY(6px) scale(0.985)'), DURATION.card, 60 + wave(i.at)),
     ),
     // Async edges keep their dash pattern, so they fade rather than draw.
@@ -136,5 +137,5 @@ export function revealScene({ items, edges }: RevealTargets): Motion {
 }
 
 /** Where along the reading direction a rect sits (x for RIGHT, y for DOWN), for ordering the wave. */
-export const flowPosition = (direction: Direction, r: { x: number; y: number; width: number; height: number }) =>
+export const flowPosition = (direction: Direction, r: Rect) =>
   direction === 'RIGHT' ? r.x + r.width / 2 : r.y + r.height / 2;

@@ -3,7 +3,7 @@ import { measureText, type FontFace } from './text-measure';
 import type { CardData } from './types';
 
 /** A truncating text slot on a node card, with the width NodeCard gives it before the ellipsis. */
-export interface TextSlot {
+interface TextSlot {
   /** JSON pointer relative to the card, e.g. "/rows/0/value" */
   path: string;
   text: string;
@@ -27,8 +27,8 @@ const C_TILE = 28;
 const C_GAP = 10;
 const C_TEXT = COMPACT.width - 2 * C_PAD - C_TILE - C_GAP; // 114
 
-/** Text as a card shows it: white-space: nowrap collapses runs of whitespace and trims the ends. */
-export const shownText = (text: string) => text.replace(/\s+/g, ' ').trim();
+/** Text as a card shows it: `white-space: nowrap` collapses and trims these four, and keeps no-break and wide spaces. */
+export const shownText = (text: string) => text.replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '');
 
 export function cardTextSlots(card: CardData, variant: CardVariant = 'full'): TextSlot[] {
   const slots: TextSlot[] = [];

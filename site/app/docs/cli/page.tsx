@@ -1,4 +1,3 @@
-import type { Metadata } from 'next';
 import { DocsShell } from '@/components/docs/DocsShell';
 import { C, DocHead, H2, H3, P, Table } from '@/components/docs/prose';
 import { Tabs } from '@/components/docs/Tabs';
@@ -6,15 +5,13 @@ import { Cmd } from '@/components/ui/Cmd';
 import { JsonCode, Terminal } from '@/components/ui/Code';
 import { PACKAGE } from '@/lib/package';
 import { CLI_COMMANDS, CLI_OPTIONS, EXIT_CODES, FAMILIES, type Family } from '@/lib/reference';
-import { OPEN_GRAPH } from '@/lib/seo';
+import { pageMeta } from '@/lib/seo';
 import { SITE } from '@/lib/site-data';
 
-export const metadata: Metadata = {
+export const metadata = pageMeta('/docs/cli', {
   title: 'The CLI',
   description: 'stackmap validate, deliver and serve: what each command does, its options, every diagnostic code and the exit codes.',
-  alternates: { canonical: '/docs/cli' },
-  openGraph: { ...OPEN_GRAPH, url: '/docs/cli' },
-};
+});
 
 const DEMO = '.stackmap/commerce-api/diagram.json';
 const npx = `npx ${PACKAGE}@${SITE.version}`;
@@ -149,9 +146,7 @@ export default function CliPage() {
       </div>
       <Tabs
         label="Diagnostic families"
-        mono
         tabs={FAMILIES.map((f) => ({
-          id: f,
           label: f,
           panel: (
             <>

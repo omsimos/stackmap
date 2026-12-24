@@ -20,15 +20,14 @@ function buildFlowEdges(scene: Scene): Map<string, FlowEdge> {
   const radius = scene.compact ? COMPACT.radius : CARD.radius;
   return new Map(
     scene.edges.map((e) => {
-      const end = e.points.at(-1);
+      const end = e.points.at(-1)!;
       // A sequence lands on the activation bar the message opens or feeds (the innermost), else on the lifeline.
-      const bar =
-        scene.kind === 'sequence' && end
-          ? scene.activations.filter((a) => a.node === e.to && end.y >= a.rect.y - 2 && end.y <= a.rect.y + a.rect.height + 2).sort((a, b) => b.depth - a.depth)[0]
-          : undefined;
-      const target = cards.get(e.to);
-      const glow = scene.kind === 'sequence' ? (bar ? { rect: bar.rect, radius: 2, tint: bar.type } : null) : target ? { rect: target.rect, radius, tint: target.node.type } : null;
-      const tint = e.tone === 'error' ? 'failure' : (cards.get(e.from)?.node.type ?? 'external');
+      const bar = scene.activations
+        .filter((a) => a.node === e.to && end.y >= a.rect.y - 2 && end.y <= a.rect.y + a.rect.height + 2)
+        .sort((a, b) => b.depth - a.depth)[0];
+      const target = cards.get(e.to)!;
+      const glow = scene.kind !== 'sequence' ? { rect: target.rect, radius, tint: target.node.type } : bar ? { rect: bar.rect, radius: 2, tint: bar.type } : null;
+      const tint = e.tone === 'error' ? 'failure' : cards.get(e.from)!.node.type;
       return [e.id, { id: e.id, from: e.from, to: e.to, kind: e.kind, tint, path: roundedPolyline(e.points, EDGE_RADIUS), glow }];
     }),
   );
@@ -47,7 +46,7 @@ export function hasFlow(state: Pick<ExploreState, 'mode' | 'selected'>, em: Emph
  */
 export function flowOf(scene: Scene, graph: Graph, state: Pick<ExploreState, 'mode' | 'selected'>, em: Emphasis): Flow {
   const edges = flowEdges(scene);
-  const pick = (ids: string[]) => ids.flatMap((id) => edges.get(id) ?? []);
+  const pick = (ids: string[]) => ids.map((id) => edges.get(id)!);
   const lit = scene.edges.filter((e) => em.edges.get(e.id)?.tint).map((e) => e.id);
   const serial = graph.timed;
   const ends = routeOf(state.mode);
@@ -62,8 +61,8 @@ export function flowOf(scene: Scene, graph: Graph, state: Pick<ExploreState, 'mo
   if (serial) return hopFlow(pick(shown), hopRanks(graph, new Set(shown), { fallback: '' }), { serial });
   const rect = new Map(scene.cards.map((c) => [c.node.id, c.rect]));
   const at = (id: string) => {
-    const r = rect.get(id);
-    return r ? (scene.direction === 'RIGHT' ? r.x : r.y) : 0;
+    const r = rect.get(id)!;
+    return scene.direction === 'RIGHT' ? r.x : r.y;
   };
   return waveFlow(pick(shown).map((e) => ({ ...e, at: at(e.from) })));
 }

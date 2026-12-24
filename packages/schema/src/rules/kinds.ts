@@ -8,10 +8,16 @@ import {
   STATE_TYPES,
   usesCompactCards,
   type DiagramDraft,
+  type DiagramKind,
+  type DiagramNode,
+  type DiagramPhase,
   type NodeType,
 } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
+import { showsAll, takesRow } from './card-fit';
+import { lanesOfGroup, numbered, phaseCanTake, phaseLists, stagedNodes, timeBands } from './fix-limits';
+import { cycles } from './semantics';
 
 const error = (code: string, subject: string, message: string, evidence: Record<string, unknown>, allowedFixes: string[]): Diagnostic => ({
   code,
@@ -21,10 +27,13 @@ const error = (code: string, subject: string, message: string, evidence: Record<
   evidence,
   allowedFixes,
 });
+const warning = (...finding: Parameters<typeof error>): Diagnostic => ({ ...error(...finding), severity: 'warning' });
 
 // The state a component most often stands for, and back: the fix names a concrete type, not just the list.
 const STATE_FOR: Partial<Record<NodeType, NodeType>> = { client: 'start', external: 'neutral', security: 'decision', queue: 'waiting' };
 const INFRA_FOR: Partial<Record<NodeType, NodeType>> = { start: 'client', active: 'service', waiting: 'queue', decision: 'security', success: 'service', failure: 'external', neutral: 'external' };
+
+export const nodeTypes = (kind: DiagramKind): readonly NodeType[] => (kind === 'lifecycle' ? STATE_TYPES : INFRA_TYPES);
 
 const COMPACT_ONLY_SECTIONS = ['rows', 'stats', 'statsNote', 'footer', 'cta'] as const;
 
@@ -33,8 +42,13 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out: Diagnostic[] = [];
   const lanes = isLaneKind(d.kind);
   const compact = usesCompactCards(d);
-  const types: readonly NodeType[] = d.kind === 'lifecycle' ? STATE_TYPES : INFRA_TYPES;
+  const types = nodeTypes(d.kind);
   const laneIds = (d.lanes ?? []).map((l) => l.id);
+  const staged = stagedNodes(d);
+  const hasSection = (n: DiagramNode) => COMPACT_ONLY_SECTIONS.some((section) => n.card[section] !== undefined);
+  // The other density has to take every card as it is, or the fix would only trade one error for others.
+  const canBeFull = d.density === 'compact' && !isCompactKind(d.kind) && d.nodes.every((n) => n.card.tag === undefined && showsAll(n.card, 'full'));
+  const canBeCompact = !compact && d.nodes.every((n) => !hasSection(n) && showsAll(n.card, 'compact'));
 
   d.nodes.forEach((n, i) => {
     if (!types.includes(n.type)) {
@@ -46,10 +60,13 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
         ]),
       );
     }
-    if (lanes && n.lane === undefined && d.lanes?.length)
-      out.push(error('semantics/missing-lane', `/nodes/${i}`, `Node "${n.id}" has no lane`, { id: n.id, lanes: laneIds }, laneIds.slice(0, 3).map((l) => `set "lane": "${l}"`)));
+    if (lanes && n.lane === undefined && d.lanes?.length) {
+      const tied = lanesOfGroup(d, n.group);
+      const fits = tied.length ? tied : laneIds.slice(0, 3);
+      out.push(error('semantics/missing-lane', `/nodes/${i}`, `Node "${n.id}" has no lane`, { id: n.id, lanes: laneIds }, fits.map((l) => `set "lane": "${l}"`)));
+    }
     if (!lanes && n.lane !== undefined)
-      out.push(error('semantics/lane-for-kind', `/nodes/${i}/lane`, `Only workflow and lifecycle nodes sit in lanes`, { kind: d.kind }, ['remove "lane"', ...(d.kind === 'sequence' ? [] : ['use "group" instead'])]));
+      out.push(error('semantics/lane-for-kind', `/nodes/${i}/lane`, `Only workflow and lifecycle nodes sit in lanes`, { kind: d.kind }, ['remove "lane"', ...(d.kind === 'sequence' || staged.has(n.id) ? [] : ['use "group" instead'])]));
     if (compact) {
       for (const section of COMPACT_ONLY_SECTIONS) {
         if (n.card[section] !== undefined)
@@ -57,17 +74,21 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
             error('semantics/card-section-for-kind', `/nodes/${i}/card/${section}`, `${isCompactKind(d.kind) ? d.kind : 'Compact'} cards show no ${section}`, { section, kind: d.kind }, [
               `remove "${section}"`,
               'move the detail into an evidence note',
-              ...(isCompactKind(d.kind) ? [] : ['remove "density" to use full cards']),
+              ...(canBeFull ? ['remove "density" to use full cards'] : []),
             ]),
           );
       }
     } else if (n.card.tag !== undefined) {
-      out.push(error('semantics/tag-for-kind', `/nodes/${i}/card/tag`, 'Only compact cards show a tag', { kind: d.kind }, ['move it into a card row', 'remove "tag"', 'set "density": "compact"']));
+      out.push(error('semantics/tag-for-kind', `/nodes/${i}/card/tag`, 'Only compact cards show a tag', { kind: d.kind }, [
+        ...(takesRow(n.card, n.card.tag) ? ['move it into a card row'] : []),
+        'remove "tag"',
+        ...(canBeCompact ? ['set "density": "compact"'] : []),
+      ]));
     }
   });
 
   if (isCompactKind(d.kind) && d.density !== undefined)
-    out.push({ ...error('semantics/density-ignored', '/density', `${d.kind} cards are always compact`, { kind: d.kind }, ['remove "density"']), severity: 'warning' });
+    out.push(warning('semantics/density-ignored', '/density', `${d.kind} cards are always compact`, { kind: d.kind }, ['remove "density"']));
 
   // Swimlanes are routed edge by edge; past this they're slow to lay out and too dense to read anyway.
   if (lanes && d.nodes.length > LIMITS.laneNodes)
@@ -78,30 +99,39 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   if (lanes && !d.lanes?.length)
     out.push(error('semantics/missing-lanes', '', `A ${d.kind} diagram needs "lanes"`, { kind: d.kind }, ['add "lanes": [{ "id": …, "label": … }] and set each node\'s "lane"']));
   if (!lanes && d.lanes)
-    out.push(error('semantics/lanes-for-kind', '/lanes', 'Only workflow and lifecycle diagrams have lanes', { kind: d.kind }, ['remove "lanes"', ...(d.kind === 'sequence' ? [] : ['use "groups" instead'])]));
+    out.push(error('semantics/lanes-for-kind', '/lanes', 'Only workflow and lifecycle diagrams have lanes', { kind: d.kind }, [
+      'remove "lanes"',
+      ...(d.kind === 'sequence' || d.nodes.some((n) => n.lane !== undefined && staged.has(n.id)) ? [] : ['use "groups" instead']),
+    ]));
   if (lanes) {
     const used = new Set(d.nodes.map((n) => n.lane));
+    // An empty lane can take a node, and the group it is in, only from lanes with something else in them.
+    const crowded = new Set(laneIds.filter((l) => new Set(d.nodes.filter((n) => n.lane === l).map((n) => n.group ?? n)).size > 1));
+    const lanesOf = (n: DiagramNode) => (n.group === undefined ? laneIds.filter((l) => l === n.lane) : lanesOfGroup(d, n.group));
+    const spare = d.nodes.some((n) => lanesOf(n).every((l) => crowded.has(l)));
     d.lanes?.forEach((l, i) => {
       if (!used.has(l.id))
-        out.push({ ...error('semantics/empty-lane', `/lanes/${i}`, `Lane "${l.id}" has no nodes`, { id: l.id }, [`set "lane": "${l.id}" on its nodes`, 'remove the lane']), severity: 'warning' });
+        out.push(warning('semantics/empty-lane', `/lanes/${i}`, `Lane "${l.id}" has no nodes`, { id: l.id }, [
+          ...(spare ? [`set "lane": "${l.id}" on its nodes`] : []),
+          ...(laneIds.length > 1 ? ['remove the lane'] : []),
+        ]));
     });
   }
 
   if ((lanes || d.kind === 'sequence') && d.direction !== undefined)
-    out.push({
-      ...error('semantics/direction-ignored', '/direction', `${d.kind} diagrams always flow left to right${d.kind === 'sequence' ? ' and top to bottom' : ''}`, { kind: d.kind }, ['remove "direction"']),
-      severity: 'warning',
-    });
+    out.push(
+      warning('semantics/direction-ignored', '/direction', `${d.kind} diagrams always flow left to right${d.kind === 'sequence' ? ' and top to bottom' : ''}`, { kind: d.kind }, ['remove "direction"']),
+    );
 
-  if (d.kind === 'sequence' && d.groups)
-    out.push(error('semantics/groups-for-kind', '/groups', 'Sequence diagrams have no groups', { kind: d.kind }, ['remove "groups"', 'use "phases" to band messages']));
+  if (d.kind === 'sequence' && d.groups) {
+    const members = d.nodes.some((n) => n.group !== undefined) ? ' and the "group" of its nodes' : '';
+    out.push(error('semantics/groups-for-kind', '/groups', 'Sequence diagrams have no groups', { kind: d.kind }, [`remove "groups"${members}`, 'use "phases" to band messages']));
+  }
   if (lanes) {
-    const laneOf = new Map(d.nodes.map((n) => [n.id, n.lane]));
     d.groups?.forEach((g, i) => {
       if (g.parent !== undefined)
         out.push(error('semantics/nested-group-for-kind', `/groups/${i}/parent`, `Groups in a ${d.kind} diagram don't nest`, { id: g.id }, ['remove "parent"']));
-      const members = d.nodes.filter((n) => n.group === g.id);
-      const memberLanes = [...new Set(members.map((n) => laneOf.get(n.id)))];
+      const memberLanes = lanesOfGroup(d, g.id);
       if (memberLanes.length > 1)
         out.push(
           error('semantics/group-spans-lanes', `/groups/${i}`, `Group "${g.id}" spans lanes ${memberLanes.join(', ')}; a group sits inside one lane`, { id: g.id, lanes: memberLanes }, [
@@ -123,6 +153,7 @@ function sequenceDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out: Diagnostic[] = [];
   // Calls still waiting for a reply, per (caller → callee) pair.
   const waiting = new Map<string, number>();
+  const known = new Set(d.nodes.map((n) => n.id));
   d.edges.forEach((e, i) => {
     if (e.from === e.to) return;
     if (e.kind !== 'return') {
@@ -133,108 +164,124 @@ function sequenceDiagnostics(d: DiagramDraft): Diagnostic[] {
     const open = waiting.get(key) ?? 0;
     if (open > 0) waiting.set(key, open - 1);
     else
-      out.push({
-        ...error('semantics/unmatched-return', `/edges/${i}`, `Reply "${e.id}" answers no earlier call from "${e.to}" to "${e.from}"`, { id: e.id }, [
-          `add the call from "${e.to}" to "${e.from}" before it`,
+      out.push(
+        warning('semantics/unmatched-return', `/edges/${i}`, `Reply "${e.id}" answers no earlier call from "${e.to}" to "${e.from}"`, { id: e.id }, [
+          ...(known.has(e.from) && known.has(e.to) && d.edges.length < LIMITS.edges ? [`add the call from "${e.to}" to "${e.from}" before it`] : []),
           'remove "kind": "return" if it is a call of its own',
         ]),
-        severity: 'warning',
-      });
+      );
   });
 
-  const row = new Map(d.edges.map((e, i) => [e.id, i]));
-  const spans = (d.phases ?? []).flatMap((p, i) => {
-    const rows = (p.edges ?? []).flatMap((id) => (row.has(id) ? [row.get(id)!] : []));
-    return rows.length ? [{ i, id: p.id, first: Math.min(...rows), last: Math.max(...rows) }] : [];
-  });
+  const spans = timeBands(d);
   // A band spans its first to its last message: messages in between it doesn't list are in it anyway.
   for (const sp of spans) {
     const listed = new Set(d.phases![sp.i]!.edges);
     const unlisted = d.edges.slice(sp.first, sp.last + 1).filter((e) => !listed.has(e.id)).map((e) => e.id);
+    // Neither a message of another phase, nor one whose id means an earlier message.
+    const addable = unlisted.every((id) => !d.phases!.some((p) => p.edges?.includes(id)) && d.edges.findIndex((e) => e.id === id) > sp.first);
     if (unlisted.length)
-      out.push({
-        ...error('semantics/phase-gap', `/phases/${sp.i}/edges`, `Phase "${sp.id}" also covers ${unlisted.map((x) => `"${x}"`).join(', ')}, between its first and last message`, { id: sp.id, unlisted }, [
-          `add ${unlisted.map((x) => `"${x}"`).join(', ')} to the phase`,
+      out.push(
+        warning('semantics/phase-gap', `/phases/${sp.i}/edges`, `Phase "${sp.id}" also covers ${unlisted.map((x) => `"${x}"`).join(', ')}, between its first and last message`, { id: sp.id, unlisted }, [
+          ...(addable ? [`add ${unlisted.map((x) => `"${x}"`).join(', ')} to the phase`] : []),
           'reorder the messages so the band is contiguous',
         ]),
-        severity: 'warning',
-      });
-  }
-  for (let k = 1; k < spans.length; k++) {
-    const prev = spans[k - 1]!;
-    const cur = spans[k]!;
-    if (cur.first <= prev.last)
-      out.push(
-        error('semantics/phase-overlap', `/phases/${cur.i}`, `Phase "${cur.id}" starts before phase "${prev.id}" ends; time bands follow each other`, { id: cur.id, previous: prev.id }, [
-          `list only messages after "${d.edges[prev.last]!.id}" in "${cur.id}"`,
-          'reorder the phases to follow the messages',
-        ]),
       );
+  }
+  const inOrder = [...spans].sort((a, b) => a.first - b.first).every((sp, k, all) => k === 0 || all[k - 1]!.last < sp.first);
+  let prev = spans[0];
+  for (const cur of spans.slice(1)) {
+    if (cur.first <= prev!.last) {
+      const fixes = [
+        ...(cur.last > prev!.last ? [`list only messages after "${d.edges[prev!.last]!.id}" in "${cur.id}"`] : []),
+        ...(inOrder ? ['reorder the phases to follow the messages'] : []),
+      ];
+      out.push(
+        error('semantics/phase-overlap', `/phases/${cur.i}`, `Phase "${cur.id}" starts before phase "${prev!.id}" ends; time bands follow each other`, { id: cur.id, previous: prev!.id }, fixes.length ? fixes : ['remove the phase']),
+      );
+    }
+    if (cur.last > prev!.last) prev = cur;
   }
   return out;
 }
 
+/** Whether the phases can be put in an order no edge runs against: none leads to another that leads back to it. */
+function phasesCanFollowEdges(d: DiagramDraft): boolean {
+  // A phase stands for its nodes as a hub linked both ways with each. No node id has a slash.
+  const hub = (i: number) => `/${i}`;
+  const links = d.phases!.flatMap((p, i) => (p.nodes ?? []).flatMap((n): [string, string][] => [[hub(i), n], [n, hub(i)]]));
+  const flow = d.edges.filter((e) => e.kind !== 'return').map((e): [string, string] => [e.from, e.to]);
+  return cycles([...d.nodes.map((n) => n.id), ...d.phases!.map((_, i) => hub(i))], [...flow, ...links]).every((set) => set.filter((x) => x.startsWith('/')).length < 2);
+}
+
 function phaseDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out: Diagnostic[] = [];
-  if (!d.phases) return out;
+  if (!d.phases?.length) return out;
   const lanes = isLaneKind(d.kind);
-  const byNodes = d.kind !== 'sequence';
-  const want = byNodes ? 'nodes' : 'edges';
+  const want = phaseLists(d);
+  const byNodes = want === 'nodes';
   const other = byNodes ? 'edges' : 'nodes';
   const owner = new Map<string, number>();
+  const holding = (m: string) => d.phases!.filter((p) => p[want]?.includes(m));
+  /** Whether a phase still lists something once `m` is out of it. */
+  const keeps = (p: DiagramPhase, m: string) => p[want]!.some((x) => x !== m);
   d.phases.forEach((p, i) => {
-    if (p[other] !== undefined)
-      out.push(error('semantics/phase-members', `/phases/${i}/${other}`, `${d.kind} phases list ${want}, not ${other}`, { kind: d.kind }, [`replace "${other}" with the "${want}" this phase spans`]));
     const members = p[want];
+    const fillable = phaseCanTake(d, i).length > 0;
+    if (p[other] !== undefined)
+      out.push(
+        error('semantics/phase-members', `/phases/${i}/${other}`, `${d.kind} phases list ${want}, not ${other}`, { kind: d.kind }, [members?.length || fillable ? `replace "${other}" with the "${want}" this phase spans` : 'remove the phase']),
+      );
     if (!members?.length) {
-      out.push(error('semantics/phase-members', `/phases/${i}`, `Phase "${p.id}" lists no ${want}`, { id: p.id }, [`list the ${want} this phase spans in "${want}"`, 'remove the phase']));
+      out.push(error('semantics/phase-members', `/phases/${i}`, `Phase "${p.id}" lists no ${want}`, { id: p.id }, [...(fillable ? [`list the ${want} this phase spans in "${want}"`] : []), 'remove the phase']));
       return;
     }
     members.forEach((m, j) => {
       const first = owner.get(m);
-      if (first !== undefined && first !== i)
-        out.push(error('semantics/phase-overlap', `/phases/${i}/${want}/${j}`, `"${m}" is already in phase "${d.phases![first]!.id}"`, { id: m, phase: d.phases![first]!.id }, [`remove "${m}" from one of the two phases`]));
-      else owner.set(m, i);
+      if (first === undefined || first === i) return void owner.set(m, i);
+      const holders = holding(m);
+      const other = holders.length === 2 ? holders.find((x) => x !== p && keeps(x, m)) : undefined;
+      const from = keeps(p, m) ? (other ? 'one of the two phases' : `phase "${p.id}"`) : other && other.id !== p.id && `phase "${other.id}"`;
+      const fix = from ? `remove "${m}" from ${from}` : 'remove the phase';
+      out.push(error('semantics/phase-overlap', `/phases/${i}/${want}/${j}`, `"${m}" is already in phase "${d.phases![first]!.id}"`, { id: m, phase: d.phases![first]!.id }, [fix]));
     });
   });
 
   if (byNodes && !lanes) {
     // Stages are laid out as ELK partitions of the top level: a grouped node can't take part.
+    const free = new Set(phaseCanTake(d, 0));
     d.nodes.forEach((n, i) => {
       if (n.group !== undefined && owner.has(n.id))
-        out.push(error('semantics/phase-member-in-group', `/nodes/${i}/group`, `Node "${n.id}" is in a phase and a group; phases hold ungrouped nodes`, { id: n.id }, ['remove "group"', `remove "${n.id}" from its phase`]));
-      else if (!owner.has(n.id) && n.group === undefined)
-        out.push({ ...error('semantics/unphased-node', `/nodes/${i}`, `Node "${n.id}" is in no phase; it is placed in its first predecessor's`, { id: n.id }, ['add it to a phase\'s "nodes"']), severity: 'warning' });
+        out.push(error('semantics/phase-member-in-group', `/nodes/${i}/group`, `Node "${n.id}" is in a phase and a group; phases hold ungrouped nodes`, { id: n.id }, ['remove "group"', ...(holding(n.id).every((p) => keeps(p, n.id)) ? [`remove "${n.id}" from its phase`] : [])]));
+      else if (free.has(n.id))
+        out.push(warning('semantics/unphased-node', `/nodes/${i}`, `Node "${n.id}" is in no phase; it is placed in its first predecessor's`, { id: n.id }, ['add it to a phase\'s "nodes"']));
     });
     // The layout can't hold a group to a stage, so its frame lands wherever its cards do: across the bands.
     d.groups?.forEach((g, i) => {
       if (d.nodes.some((n) => n.group === g.id && !owner.has(n.id)))
-        out.push({
-          ...error('semantics/group-outside-phases', `/groups/${i}`, `Group "${g.id}" belongs to no phase; its frame can lie across the phase bands`, { id: g.id }, [
+        out.push(
+          warning('semantics/group-outside-phases', `/groups/${i}`, `Group "${g.id}" belongs to no phase; its frame can lie across the phase bands`, { id: g.id }, [
             'ungroup its nodes and add them to a phase',
             'remove "phases" and show the stages as groups',
           ]),
-          severity: 'warning',
-        });
+        );
     });
   }
 
   if (byNodes) {
     // A later phase flowing back into an earlier one (directly or through unphased steps) is laid out as a back
     // edge; say so, it's usually a mistake.
-    const back = phaseViolations(d);
+    const back = phaseViolations({ ...d, edges: numbered(d.edges) });
+    const reorderable = back.size > 0 && phasesCanFollowEdges(d);
     d.edges.forEach((e, i) => {
-      const phase = back.get(e.id);
+      const phase = back.get(String(i));
       if (phase === undefined) return;
       const into = d.phases![phase]!.id;
-      out.push({
-        ...error('semantics/phase-order', `/edges/${i}`, `Edge "${e.id}" leads back into phase "${into}" from a later phase`, { id: e.id, phase: into }, [
+      out.push(
+        warning('semantics/phase-order', `/edges/${i}`, `Edge "${e.id}" leads back into phase "${into}" from a later phase`, { id: e.id, phase: into }, [
           'mark it "kind": "return" if it loops back on purpose',
-          'reorder the phases',
-          ...(owner.has(e.from) ? [] : [`put "${e.from}" in a phase`]),
+          ...(reorderable ? ['reorder the phases'] : []),
         ]),
-        severity: 'warning',
-      });
+      );
     });
   }
   return out;
@@ -253,13 +300,12 @@ function laneGroupDiagnostics(d: DiagramDraft): Diagnostic[] {
     const [lo, hi] = [Math.min(...cs), Math.max(...cs)];
     const inside = d.nodes.filter((n) => n.group !== g.id && lanes.has(n.lane) && col.get(n.id)! >= lo && col.get(n.id)! <= hi).map((n) => n.id);
     if (inside.length)
-      out.push({
-        ...error('semantics/group-not-contiguous', `/groups/${i}`, `Group "${g.id}" would also frame ${inside.map((x) => `"${x}"`).join(', ')}, which sit between its steps`, { id: g.id, inside }, [
+      out.push(
+        warning('semantics/group-not-contiguous', `/groups/${i}`, `Group "${g.id}" would also frame ${inside.map((x) => `"${x}"`).join(', ')}, which sit between its steps`, { id: g.id, inside }, [
           `add ${inside.map((x) => `"${x}"`).join(', ')} to the group`,
           'split the group into neighbouring steps',
         ]),
-        severity: 'warning',
-      });
+      );
   });
   return out;
 }

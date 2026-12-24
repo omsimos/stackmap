@@ -32,7 +32,7 @@ export const PLACEMENTS: Record<string, Placement> = {
 /** The page's reading order, which follows the diagram's shape rather than the schema's nesting. */
 export const ORDER = ['Diagram', 'nodes[]', 'nodes[].card', 'card-parts', 'nodes[].evidence[]', 'source', 'edges[]', 'groups[]', 'lanes[]', 'phases[]', 'views[]', 'notes[]'];
 
-export type Block = { kind: 'table'; section: SchemaSection; placement: Placement } | { kind: 'card-parts' };
+type Block = { kind: 'table'; section: SchemaSection; placement: Placement } | { kind: 'card-parts' };
 
 export function blocks(sections: SchemaSection[]): Block[] {
   const byName = new Map(sections.map((s) => [s.name, s]));
@@ -44,6 +44,9 @@ export function blocks(sections: SchemaSection[]): Block[] {
   });
 }
 
+/** The space between two clauses. Backticks come in pairs, so an even number ahead means it is not inside `code`. */
+const BETWEEN_CLAUSES = /(?<=\.) (?=[a-z[`])(?=(?:[^`]*`[^`]*`)*[^`]*$)/;
+
 export type Piece = { text: string } | { code: string } | { link: string; href: string };
 
 /**
@@ -51,7 +54,7 @@ export type Piece = { text: string } | { code: string } | { link: string; href: 
  * nested section points at where the page actually puts it.
  */
 export function notePieces(field: SchemaField): Piece[] {
-  const sentences = field.notes.split(/(?<=\.) (?=[a-z[`])/).map((s) => s.replace(/^[a-z]/, (c) => c.toUpperCase()));
+  const sentences = field.notes.split(BETWEEN_CLAUSES).map((s) => s.replace(/^[a-z]/, (c) => c.toUpperCase()));
   const pieces: Piece[] = [];
   for (const [i, sentence] of sentences.entries()) {
     if (i) pieces.push({ text: ' ' });

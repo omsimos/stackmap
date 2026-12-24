@@ -8,6 +8,5 @@ export function useEnter<T extends HTMLElement>(ref: RefObject<T | null>, play: 
     const motion = play(ref.current);
     return () => motion.cancel();
     // Mount-only by design: an entrance never replays on re-render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }

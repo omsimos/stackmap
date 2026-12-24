@@ -75,6 +75,25 @@
   }
 }
 
+/* The buttons that drive the frame from beside it (useTry.ts). */
+.try-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px 0 12px;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.try-b:active {
+  transform: scale(0.96);
+}
+.try-b[aria-pressed='true'] {
+  background: var(--sm-primary);
+}
+
 @media (max-width: 1023px) {
   .ev-body {
     grid-template-columns: minmax(0, 1fr);

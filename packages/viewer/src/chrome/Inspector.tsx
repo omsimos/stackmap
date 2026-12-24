@@ -1,5 +1,5 @@
 import { ArrowDownLeft, ArrowUpRight, Copy, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { countByType, TYPE_LABELS, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence } from '@stackmap/core';
 import { focusCard } from '../canvas/SceneLayers';
 import { routeBetween } from '../explore/graph';
@@ -8,6 +8,7 @@ import { isRouting, routeOf } from '../explore/state';
 import { useViewerRoot } from '../explore/scope';
 import { useInFlight } from '../motion/inFlight';
 import { swapIn } from '../motion/motion';
+import { isShortcut } from './Toolbar';
 import { IconButton, PANEL_STYLE } from './ui';
 
 const eyebrow = 'text-[12.5px] font-medium text-fg-muted';
@@ -96,9 +97,13 @@ function Notes({ draft }: { draft: DiagramDraft }) {
   );
 }
 
+// With the u flag this matches only unpaired halves, which encodeURIComponent throws on.
+const LONE_SURROGATE = /\p{Surrogate}/gu;
 // Each path segment is encoded, so `#`, `?`, `%` or spaces in a file name can't reshape the URL.
-const evidenceHref = (base: string, e: Evidence) =>
-  `${base.replace(/\/+$/, '')}/${e.file.split('/').filter(Boolean).map(encodeURIComponent).join('/')}${e.line ? `#L${e.line}` : ''}`;
+const evidenceHref = (base: string, { file, line }: Evidence) => {
+  const path = file.replace(LONE_SURROGATE, '\ufffd').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  return `${base.replace(/\/+$/, '')}/${path}${line ? `#L${line}` : ''}`;
+};
 
 function EvidenceItem({ item, base }: { item: Evidence; base?: string }) {
   const [copied, setCopied] = useState(false);
@@ -163,9 +168,8 @@ function Connections({ node }: { node: DiagramNode }) {
   );
 }
 
-function NodeDetail({ node, toggle }: { node: DiagramNode; toggle: ReactNode }) {
-  const { draft, dispatch } = useExplore();
-  const root = useViewerRoot();
+function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () => void; toggle: ReactNode }) {
+  const { draft } = useExplore();
   const { card } = node;
   const lane = node.lane ? draft.lanes?.find((l) => l.id === node.lane)?.label : undefined;
   const H = useHeading(0);
@@ -178,13 +182,7 @@ function NodeDetail({ node, toggle }: { node: DiagramNode; toggle: ReactNode }) 
           {TYPE_LABELS[node.type]}
         </div>
         <div className="flex">
-          <IconButton
-            label="Clear selection (Esc)"
-            onClick={() => {
-              dispatch({ type: 'clear' });
-              focusCard(node.id, root()); // back where the keyboard user came from
-            }}
-          >
+          <IconButton label="Clear selection (Esc)" onClick={onClear}>
             <X size={16} strokeWidth={1.75} />
           </IconButton>
           {toggle}
@@ -247,7 +245,7 @@ function NodeDetail({ node, toggle }: { node: DiagramNode; toggle: ReactNode }) 
 }
 
 /** The route between two picked nodes: its steps along one shortest path, or why there is none. */
-function RouteDetail({ toggle }: { toggle: ReactNode }) {
+function RouteDetail({ onClear, toggle }: { onClear: () => void; toggle: ReactNode }) {
   const { draft, state, graph, dispatch } = useExplore();
   // While the flow plays, the step a pulse is heading for lights up as it travels.
   const inFlight = useInFlight();
@@ -259,7 +257,7 @@ function RouteDetail({ toggle }: { toggle: ReactNode }) {
     <div className="flex items-center justify-between">
       <div className={eyebrow}>Route</div>
       <div className="flex">
-        <IconButton label="End the route (Esc)" onClick={() => dispatch({ type: 'toggleRoute' })}>
+        <IconButton label="End the route (Esc)" onClick={onClear}>
           <X size={16} strokeWidth={1.75} />
         </IconButton>
         {toggle}
@@ -332,14 +330,6 @@ function RouteDetail({ toggle }: { toggle: ReactNode }) {
 const NARROW_COLLAPSED = '@max-2xl:absolute @max-2xl:right-[27px] @max-2xl:bottom-[27px] @max-2xl:z-20';
 const NARROW_OPEN = '@max-2xl:absolute @max-2xl:inset-x-5 @max-2xl:bottom-5 @max-2xl:z-20 @max-2xl:max-h-[min(60%,480px)] @max-2xl:w-auto';
 
-function Toggle({ collapsed, onToggle, ref }: { collapsed: boolean; onToggle: () => void; ref: Ref<HTMLButtonElement> }) {
-  return (
-    <IconButton ref={ref} label={collapsed ? 'Show inspector' : 'Hide inspector'} expanded={!collapsed} onClick={onToggle}>
-      {collapsed ? <PanelRightOpen size={17} strokeWidth={1.75} /> : <PanelRightClose size={17} strokeWidth={1.75} />}
-    </IconButton>
-  );
-}
-
 /**
  * `onToggle` adds the collapse toggle; without it the panel is always open. `placement="static"` leaves the panel
  * where its parent puts it at every width, instead of floating it over a narrow stage. `extra` follows the diagram's
@@ -358,7 +348,8 @@ export function Inspector({
   headingLevel?: 2 | 3;
   extra?: ReactNode;
 }) {
-  const { draft, state } = useExplore();
+  const { draft, state, dispatch } = useExplore();
+  const root = useViewerRoot();
   const selected = state.selected ? draft.nodes.find((n) => n.id === state.selected) : undefined;
   // The toggle re-renders as its counterpart; keep keyboard focus on it across the switch.
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -376,16 +367,26 @@ export function Inspector({
     const motion = swapIn([...(body.current?.children ?? [])] as HTMLElement[]);
     return () => motion.cancel();
   }, [state.selected]);
+  const flip = () => {
+    toggled.current = true;
+    onToggle?.();
+  };
   const toggle = onToggle && (
-    <Toggle
-      ref={toggleRef}
-      collapsed={collapsed}
-      onToggle={() => {
-        toggled.current = true;
-        onToggle();
-      }}
-    />
+    <IconButton ref={toggleRef} label={collapsed ? 'Show inspector' : 'Hide inspector'} expanded={!collapsed} onClick={flip}>
+      {collapsed ? <PanelRightOpen size={17} strokeWidth={1.75} /> : <PanelRightClose size={17} strokeWidth={1.75} />}
+    </IconButton>
   );
+  // What had focus in here goes with the selection or route: back to the card, where the keyboard user came from.
+  const cameFrom = selected?.id ?? ('from' in state.mode ? state.mode.from : undefined);
+  const clear = () => {
+    dispatch({ type: 'clear' });
+    if (cameFrom) focusCard(cameFrom, root());
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !cameFrom || !isShortcut(e.nativeEvent)) return;
+    e.preventDefault();
+    clear();
+  };
   const Title = `h${headingLevel}` as const;
   const narrow = placement === 'auto';
   if (collapsed && toggle) {
@@ -395,7 +396,7 @@ export function Inspector({
     const route = routeOf(state.mode);
     const showing = route ? `${name(route.from)} → ${name(route.to)}` : selected?.card.title;
     return (
-      <aside aria-label="Inspector" className={`shrink-0 self-start rounded-2xl bg-panel p-1.5 ${narrow ? NARROW_COLLAPSED : ''}`} style={PANEL_STYLE}>
+      <aside aria-label="Inspector" onKeyDown={onKeyDown} className={`shrink-0 self-start rounded-2xl bg-panel p-1.5 ${narrow ? NARROW_COLLAPSED : ''}`} style={PANEL_STYLE}>
         {showing ? (
           <button
             ref={toggleRef}
@@ -403,10 +404,7 @@ export function Inspector({
             aria-expanded={false}
             aria-label={`Show inspector: ${showing}`}
             title="Show inspector"
-            onClick={() => {
-              toggled.current = true;
-              onToggle();
-            }}
+            onClick={flip}
             className="sm-press flex h-9 max-w-[220px] items-center gap-2 rounded-xl px-2.5 text-[13px] text-fg hover:bg-page"
           >
             <span className="truncate">{showing}</span>
@@ -420,12 +418,12 @@ export function Inspector({
   }
   return (
     <Level.Provider value={headingLevel}>
-    <aside aria-label="Inspector" className={`relative shrink-0 overflow-y-auto rounded-[20px] bg-panel p-5 ${narrow ? `w-[300px] ${NARROW_OPEN}` : ''}`} style={PANEL_STYLE}>
+    <aside aria-label="Inspector" onKeyDown={onKeyDown} className={`relative shrink-0 overflow-y-auto rounded-[20px] bg-panel p-5 ${narrow ? `w-[300px] ${NARROW_OPEN}` : ''}`} style={PANEL_STYLE}>
       <div ref={body}>
       {isRouting(state.mode) ? (
-        <RouteDetail toggle={toggle} />
+        <RouteDetail onClear={clear} toggle={toggle} />
       ) : selected ? (
-        <NodeDetail node={selected} toggle={toggle} />
+        <NodeDetail node={selected} onClear={clear} toggle={toggle} />
       ) : (
         <>
           <div className="flex items-center justify-between">

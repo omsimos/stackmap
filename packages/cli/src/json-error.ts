@@ -6,7 +6,7 @@
 export function locateJsonError(text: string): { line: number; column: number; expected: string } {
   let i = 0;
   const fail = (expected: string): never => {
-    throw Object.assign(new Error(expected), { at: i });
+    throw new Error(expected);
   };
   const ws = () => {
     while (i < text.length && ' \t\n\r'.includes(text[i]!)) i++;
@@ -34,57 +34,58 @@ export function locateJsonError(text: string): { line: number; column: number; e
     if (!m) fail('a value');
     i += m![0].length;
   };
-  const value = (): void => {
-    ws();
+  const scalar = () => {
     const c = text[i];
-    if (c === '{') {
-      i++;
-      ws();
-      if (text[i] === '}') return void i++;
-      for (;;) {
-        ws();
-        string();
-        ws();
-        if (text[i] !== ':') fail('":"');
-        i++;
-        value();
-        ws();
-        if (text[i] === ',') {
-          i++;
-          ws();
-          if (text[i] === '}') fail('another property (no trailing commas)');
-          continue;
-        }
-        if (text[i] === '}') return void i++;
-        fail('"," or "}"');
-      }
-    }
-    if (c === '[') {
-      i++;
-      ws();
-      if (text[i] === ']') return void i++;
-      for (;;) {
-        value();
-        ws();
-        if (text[i] === ',') {
-          i++;
-          ws();
-          if (text[i] === ']') fail('another item (no trailing commas)');
-          continue;
-        }
-        if (text[i] === ']') return void i++;
-        fail('"," or "]"');
-      }
-    }
     if (c === '"') return string();
     if (c === 't') return lit('true');
     if (c === 'f') return lit('false');
     if (c === 'n') return lit('null');
     number();
   };
+  /** What closes each object and array still open, innermost last. A list, because nesting can go deeper than the call stack. */
+  const open: ('}' | ']')[] = [];
+  const key = () => {
+    string();
+    ws();
+    if (text[i] !== ':') fail('":"');
+    i++;
+  };
+  /** Closes everything that ends here, up to the next value or the end of the outermost one. */
+  const afterValue = () => {
+    for (let close = open.at(-1); close; close = open.at(-1)) {
+      ws();
+      if (text[i] === ',') {
+        i++;
+        ws();
+        if (text[i] === close) fail(`another ${close === '}' ? 'property' : 'item'} (no trailing commas)`);
+        if (close === '}') key();
+        return;
+      }
+      if (text[i] !== close) fail(`"," or "${close}"`);
+      i++;
+      open.pop();
+    }
+  };
+  const document = () => {
+    do {
+      ws();
+      const close = text[i] === '{' ? '}' : text[i] === '[' ? ']' : null;
+      if (close) {
+        i++;
+        ws();
+        if (text[i] !== close) {
+          open.push(close);
+          if (close === '}') key();
+          continue;
+        }
+        i++;
+      } else scalar();
+      afterValue();
+    } while (open.length);
+  };
   let expected = 'end of input';
   try {
-    value();
+    document();
     ws();
     if (i < text.length) fail('end of input');
   } catch (e) {

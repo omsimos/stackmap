@@ -1,7 +1,7 @@
 // The schema page's prose and samples, by section anchor. The fields themselves come from the generated schema.
 import { REPO, schemaUrl } from './package';
 
-export interface SchemaSample {
+interface SchemaSample {
   /** where the sample sits in a diagram: the label over it */
   file: string;
   value: unknown;

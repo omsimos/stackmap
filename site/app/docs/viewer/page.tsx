@@ -1,17 +1,14 @@
-import type { Metadata } from 'next';
 import { DocsShell } from '@/components/docs/DocsShell';
 import { C, DocHead, H2, Kbd, P, Table, Ul } from '@/components/docs/prose';
 import { ViewerTry } from '@/components/docs/ViewerTry';
 import { DEMO, stillOf } from '@/lib/diagrams';
 import { SHARE_PARAMS, VIEWER_KEYS } from '@/lib/reference';
-import { OPEN_GRAPH } from '@/lib/seo';
+import { pageMeta } from '@/lib/seo';
 
-export const metadata: Metadata = {
+export const metadata = pageMeta('/docs/viewer', {
   title: 'The viewer',
   description: 'What you can do in the diagram.html your agent delivers: select, trace, route, find, present, export and share a view.',
-  alternates: { canonical: '/docs/viewer' },
-  openGraph: { ...OPEN_GRAPH, url: '/docs/viewer' },
-};
+});
 
 export default function ViewerPage() {
   return (
@@ -29,7 +26,7 @@ export default function ViewerPage() {
 
       <H2 id="try">Try it</H2>
       <P muted>This is the viewer, on the diagram from the landing page. Pick a feature to see it, or use the viewer directly; every control works.</P>
-      <ViewerTry diagram={DEMO} still={stillOf('demo')} show={{ select: 'api', route: ['storefront', 'orders'], query: 'orders', view: 'checkout' }} />
+      <ViewerTry diagram={DEMO} still={stillOf('demo')} />
 
       <H2 id="share">Share a view</H2>
       <P>

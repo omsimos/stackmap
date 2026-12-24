@@ -18,10 +18,10 @@ const NodeCardBody = memo(NodeCard);
 const StepCardBody = memo(StepCard);
 
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-export const focusCard = (id: string, within: ParentNode = document) =>
+export const focusCard = (id: string, within: ParentNode) =>
   within.querySelector<HTMLElement>(`.sm-card[data-card-id="${CSS.escape(id)}"]`)?.focus();
 
-const place = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }): CSSProperties => ({
+const place = ({ x, y, width, height }: Rect): CSSProperties => ({
   left: x,
   top: y,
   width,
@@ -222,16 +222,13 @@ export const SceneLayers = memo(function SceneLayers({
   scene: Scene;
   emphasis: Emphasis;
   selected: string | null;
-  /** the flow playing, if any */
   flow?: Flow | null;
-  /** its playback speed */
   speed?: number;
 }) {
-  const typeOf = useMemo(() => new Map(scene.cards.map((c) => [c.node.id, c.node.type])), [scene]);
   const rects = useMemo(() => Object.fromEntries(scene.cards.map((c) => [c.node.id, c.rect])), [scene]);
   const [lastFocused, setLastFocused] = useState<string | null>(null);
-  // Mask ids are document-wide, and a page may embed several diagrams.
-  const maskPrefix = `sm-gaps${useId().replace(/[^\w-]/g, '')}`;
+  // Marker and mask ids are document-wide, and a page may embed several diagrams.
+  const scope = useId().replace(/[^\w-]/g, '');
   const tabStop = selected ?? (lastFocused && rects[lastFocused] ? lastFocused : scene.cards[0]?.node.id);
   return (
     <>
@@ -250,7 +247,7 @@ export const SceneLayers = memo(function SceneLayers({
         width={scene.bounds.width}
         height={scene.bounds.height}
       >
-        <ArrowMarkerDefs />
+        <ArrowMarkerDefs scope={scope} />
         {scene.lifelines.map((l) => (
           <line
             key={l.node}
@@ -270,10 +267,7 @@ export const SceneLayers = memo(function SceneLayers({
             data-activation={a.node}
             data-dim={emphasis.nodes.get(a.node) === 'dim' || undefined}
             className="sm-edge-path"
-            x={a.rect.x}
-            y={a.rect.y}
-            width={a.rect.width}
-            height={a.rect.height}
+            {...a.rect}
             rx={2}
             // The accent at low opacity rather than the tile token: exports carry only the SVG layer's accents.
             style={{ fill: `var(--sm-${a.type}-accent)`, fillOpacity: 0.16, stroke: `var(--sm-${a.type}-accent)`, strokeWidth: 1 }}
@@ -284,7 +278,7 @@ export const SceneLayers = memo(function SceneLayers({
           const look = edgeLook(e, tint);
           // Faded lines crossing over would cut a gap into a lit one for nothing.
           const gaps = e.gaps.filter((g) => g.over.some((o) => !emphasis.edges.get(o)?.dim));
-          const mask = `${maskPrefix}-${i}`;
+          const mask = `sm-gaps${scope}-${i}`;
           return (
             <Fragment key={e.id}>
               {gaps.length > 0 && <GapMask id={mask} edge={e} gaps={gaps} />}
@@ -297,7 +291,7 @@ export const SceneLayers = memo(function SceneLayers({
                 className="sm-edge-path"
                 d={e.path}
                 fill="none"
-                markerEnd={`url(#${arrowMarkerId(look.color, e.kind === 'return')})`}
+                markerEnd={`url(#${arrowMarkerId(scope, look.color, e.kind === 'return')})`}
                 mask={gaps.length > 0 ? `url(#${mask})` : undefined}
                 style={{
                   stroke: edgeStroke(look.color),
@@ -318,7 +312,7 @@ export const SceneLayers = memo(function SceneLayers({
               const dim = emphasis.nodes.get(c.node.id) === 'dim' || undefined;
               return (
                 <g key={c.node.id} data-start-mark={c.node.id} data-dim={dim} className="sm-edge-path">
-                  <line x1={c.rect.x - 22} y1={y} x2={c.rect.x} y2={y} markerEnd={`url(#${arrowMarkerId('start')})`} style={{ stroke: 'var(--sm-start-accent)', strokeWidth: 1.5 }} />
+                  <line x1={c.rect.x - 22} y1={y} x2={c.rect.x} y2={y} markerEnd={`url(#${arrowMarkerId(scope, 'start')})`} style={{ stroke: 'var(--sm-start-accent)', strokeWidth: 1.5 }} />
                   <circle cx={c.rect.x - 24} cy={y} r={5} style={{ fill: 'var(--sm-start-accent)' }} />
                 </g>
               );
@@ -336,7 +330,7 @@ export const SceneLayers = memo(function SceneLayers({
           onFocused={setLastFocused}
         />
       ))}
-      {scene.handles?.map((h) => (
+      {scene.handles.map((h) => (
         <span
           key={`${h.node}:${h.at.x},${h.at.y}`}
           aria-hidden="true"
@@ -344,7 +338,7 @@ export const SceneLayers = memo(function SceneLayers({
           data-handle={h.role}
           data-dim={emphasis.nodes.get(h.node) === 'dim' || undefined}
           className="sm-handle sm-route-handle"
-          style={{ left: h.at.x, top: h.at.y, transform: 'translate(-50%, -50%)', '--sm-handle': `var(--sm-${typeOf.get(h.node)}-accent)` } as CSSProperties}
+          style={{ left: h.at.x, top: h.at.y, transform: 'translate(-50%, -50%)', '--sm-handle': `var(--sm-${h.type}-accent)` } as CSSProperties}
         />
       ))}
       {scene.edges.map((e) =>

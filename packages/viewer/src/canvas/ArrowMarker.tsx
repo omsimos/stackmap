@@ -1,13 +1,11 @@
 import { NODE_TYPES, type NodeType } from '@stackmap/core';
 
-export const ARROW_MARKER_ID = 'sm-arrow';
-
 /** An edge's colour: the default grey, ink for the happy path, or a node-type tint (trace, selection, tones). */
 export type EdgeColor = NodeType | 'ink' | null;
 export const edgeStroke = (color: EdgeColor) => (color === null ? 'var(--sm-edge)' : color === 'ink' ? 'var(--sm-text)' : `var(--sm-${color}-accent)`);
 
-/** Marker for an edge of that colour; `open` is the reply arrowhead (a chevron, not a filled triangle). */
-export const arrowMarkerId = (color: EdgeColor, open = false) => `${ARROW_MARKER_ID}${color ? `-${color}` : ''}${open ? '-open' : ''}`;
+/** Marker for an edge of that colour in the drawing `scope` names; `open` is the reply arrowhead (a chevron, not a filled triangle). */
+export const arrowMarkerId = (scope: string, color: EdgeColor, open = false) => `sm-arrow${scope}${color ? `-${color}` : ''}${open ? '-open' : ''}`;
 
 const LENGTH = 7;
 const HEIGHT = 6;
@@ -16,14 +14,14 @@ const TIP_GAP = 4;
 const COLORS: EdgeColor[] = [null, 'ink', ...NODE_TYPES];
 
 // One marker per colour and shape: `context-stroke` would be neater but isn't reliable in every engine yet.
-export function ArrowMarkerDefs() {
+export function ArrowMarkerDefs({ scope }: { scope: string }) {
   return (
     <defs>
       {COLORS.flatMap((color) =>
         [false, true].map((open) => (
           <marker
-            key={arrowMarkerId(color, open)}
-            id={arrowMarkerId(color, open)}
+            key={arrowMarkerId(scope, color, open)}
+            id={arrowMarkerId(scope, color, open)}
             viewBox={`-1 -1 ${LENGTH + 2} ${HEIGHT + 2}`}
             markerUnits="userSpaceOnUse"
             markerWidth={LENGTH + 2}

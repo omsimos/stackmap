@@ -20,11 +20,11 @@ const near = (a: Point, b: Point) => {
 
 describe('squared', () => {
   it('snaps a near-straight run and drops the bend that no longer turns', () => {
-    expect(squared([{ x: 0, y: 10.33 }, { x: 50, y: 10 }, { x: 90, y: 10 }])).toEqual([{ x: 0, y: 10 }, { x: 90, y: 10 }]);
+    expect(squared({ e: [{ x: 0, y: 10.33 }, { x: 50, y: 10 }, { x: 90, y: 10 }] })).toEqual({ e: [{ x: 0, y: 10 }, { x: 90, y: 10 }] });
   });
 
   it('keeps a corner that comes as two points in the same place', () => {
-    expect(squared([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }])).toEqual([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]);
+    expect(squared({ e: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] })).toEqual({ e: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] });
   });
 });
 
@@ -312,7 +312,7 @@ describe('layoutDiagram', () => {
         expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
       }
     for (const e of edges) expect(out.edges[e.id]!.length).toBeGreaterThanOrEqual(2);
-  }, 30_000);
+  });
 
   it('lays out the largest diagram the schema allows without overflowing the stack', async () => {
     // 500 nodes and 2000 edges between random pairs, the schema's most: minutes with the small-diagram settings, and

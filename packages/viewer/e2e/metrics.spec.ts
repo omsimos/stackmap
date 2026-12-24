@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cardTextSlots, measureText, type FontFace } from '@stackmap/core';
+import { cardTextSlots, measureText, shownText, type FontFace } from '@stackmap/core';
 import { boundaryNodes, compactBoundaryNodes } from '../src/pages/boundary-nodes';
 import { COMPACT_SECTIONS, GALLERY_SECTIONS } from '../src/pages/gallery-nodes';
 
@@ -108,15 +108,15 @@ test('a card slot never truncates text the measure said fits, and the measure st
 test('text outside the Latin subset is never measured narrower than it renders', async ({ page }) => {
   await page.goto('/?page=gallery');
   await page.evaluate(() => document.fonts.ready);
-  const corpus = ['🚀🚀🚀 deploy', '✅ healthy', '🇩🇪 Frankfurt', '支付服务', '注文サービス', '결제 서비스', 'naïve café', 'Zürich — Ørsted', '👩‍👩‍👧‍👦 family', '❤️ loved', '👍🏽 ok', 'cafe\u0301', 'zero\u200bwidth'];
+  const corpus = ['🚀🚀🚀 deploy', '✅ healthy', '🇩🇪 Frankfurt', '支付服务', '注文サービス', '결제 서비스', 'naïve café', 'Zürich — Ørsted', '👩‍👩‍👧‍👦 family', '❤️ loved', '👍🏽 ok', 'cafe\u0301', 'zero\u200bwidth', 'no\u00a0\u00a0\u00a0break', 'em\u2003\u2003space', '支付\u3000\u3000服务', 'J\u{20022}'.repeat(8)];
   const real = await page.evaluate((corpus) => {
     const span = document.createElement('span');
-    span.style.cssText = "font:500 13.5px 'Geist';white-space:pre;position:absolute";
+    span.style.cssText = "font:500 13.5px 'Geist';white-space:nowrap;position:absolute";
     document.body.append(span);
     const w = corpus.map((t) => ((span.textContent = t), span.getBoundingClientRect().width));
     span.remove();
     return w;
   }, corpus);
-  const under = corpus.filter((t, i) => measureText(t, 'sans500', 13.5) < real[i]! - 0.25);
+  const under = corpus.filter((t, i) => measureText(shownText(t), 'sans500', 13.5) < real[i]! - 0.25);
   expect(under).toEqual([]);
 });

@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import type { DiagramDraft } from '@stackmap/core';
 import { isLarge, layoutDiagram } from '@stackmap/layout';
 import { validateDiagram, type Diagnostic, type ValidationResult } from '@stackmap/schema';
 import { embedDiagram } from './embed';
 import { formatDiagnostic, summary } from './format';
 import { CliError, readText, writeAtomic } from './io';
 import { locateJsonError } from './json-error';
+import { printable, printableJson } from './printable';
 import { plain, type Style } from './style';
 
 export interface CommandResult {
@@ -15,8 +17,9 @@ export interface CommandResult {
   stderr: string;
 }
 
-export function validateFile(path: string): ValidationResult {
-  const text = readText(path);
+const validateFile = (path: string): ValidationResult => validateText(readText(path));
+
+export function validateText(text: string): ValidationResult {
   let input: unknown;
   try {
     input = JSON.parse(text);
@@ -39,42 +42,50 @@ export function validateFile(path: string): ValidationResult {
 export const failure = (e: unknown): CommandResult => ({
   code: 2,
   stdout: '',
-  stderr: `stackmap: ${e instanceof CliError ? '' : 'internal error: '}${(e as Error).message}\n`,
+  stderr: `stackmap: ${e instanceof CliError ? '' : 'internal error: '}${printable((e as Error).message)}\n`,
 });
 
-const real = (p: string) => {
+/** Where a write to `p` lands, counting each folder that isn't there yet as the plain one it will be made as. */
+function landing(p: string): string {
   try {
     // .native also resolves the name to its case on disk: on macOS and Windows `D.JSON` can be `d.json`.
     return realpathSync.native(p);
   } catch {
-    return resolve(p);
+    const folder = dirname(p);
+    if (folder === p) return resolve(p);
+    const made = join(landing(folder), basename(p));
+    return made === p ? p : landing(made);
   }
-};
+}
 
 const report = (diagnostics: Diagnostic[]) => diagnostics.map((d) => `${formatDiagnostic(d)}\n`).join('');
+const validationReport = (diagnostics: Diagnostic[]) => `${report(diagnostics)}${summary(diagnostics)}\n`;
 
 export async function validateCommand(path: string, { json }: { json: boolean }): Promise<CommandResult> {
   try {
     const { ok, diagnostics } = validateFile(path);
-    const stdout = json ? `${JSON.stringify({ ok, diagnostics }, null, 2)}\n` : `${report(diagnostics)}${summary(diagnostics)}\n`;
+    const stdout = json ? `${printableJson({ ok, diagnostics })}\n` : validationReport(diagnostics);
     return { code: ok ? 0 : 1, stdout, stderr: '' };
   } catch (e) {
     return failure(e);
   }
 }
 
+/** Tells `progress` a large layout is starting: the result only prints once it is done, and a big diagram looks hung. */
+function announceLayout(draft: DiagramDraft, progress?: (line: string) => void): void {
+  if (progress && isLarge(draft))
+    progress(`laying out ${draft.nodes.length} nodes and ${draft.edges.length} connections; a diagram this size can take a while`);
+}
+
 /** Validate, lay out and embed: the HTML is present exactly when the diagram has no errors. */
 export async function buildHtml(
-  path: string,
+  text: string,
   template: string,
   progress?: (line: string) => void,
 ): Promise<ValidationResult & { html?: string }> {
-  const result = validateFile(path);
+  const result = validateText(text);
   if (!result.ok || !result.diagram) return result;
-  const { nodes, edges } = result.diagram;
-  // The result only prints once the layout is done; without this a big diagram looks hung for minutes.
-  if (progress && isLarge(result.diagram))
-    progress(`laying out ${nodes.length} nodes and ${edges.length} connections; a diagram this size can take a while`);
+  announceLayout(result.diagram, progress);
   return { ...result, html: embedDiagram(template, await layoutDiagram(result.diagram)) };
 }
 
@@ -98,17 +109,17 @@ export async function deliverCommand(
 ): Promise<CommandResult> {
   try {
     const target = out ?? path.slice(0, path.length - extname(path).length) + '.html';
-    if (real(target) === real(path)) throw new CliError(`refusing to overwrite the input ${path}; pass -o <out.html>`);
-    const { html, diagnostics } = await buildHtml(path, template, progress);
+    if (landing(target) === landing(path)) throw new CliError(`refusing to overwrite the input ${path}; pass -o <out.html>`);
+    const { html, diagnostics } = await buildHtml(readText(path), template, progress);
     // Diagnostics go to stderr so stdout carries only the receipt.
-    if (html === undefined) return { code: 1, stdout: '', stderr: `${report(diagnostics)}${summary(diagnostics)}\n` };
+    if (html === undefined) return { code: 1, stdout: '', stderr: validationReport(diagnostics) };
     writeAtomic(target, html);
     const bytes = Buffer.byteLength(html);
     const sha = createHash('sha256').update(html).digest('hex');
     // The file is written either way, so a browser that won't open is a warning, not a failure.
     const unopened = open ? await open(target) : null;
-    const warning = unopened ? `warning: couldn't open ${target} in a browser (${unopened})\n` : '';
-    return { code: 0, stdout: `delivered ${style.path(target)} · sha256 ${sha} · ${bytes} bytes\n`, stderr: report(diagnostics) + warning };
+    const warning = unopened ? `${printable(`warning: couldn't open ${target} in a browser (${unopened})`)}\n` : '';
+    return { code: 0, stdout: `delivered ${style.path(printable(target))} · sha256 ${sha} · ${bytes} bytes\n`, stderr: report(diagnostics) + warning };
   } catch (e) {
     return failure(e);
   }

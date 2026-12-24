@@ -20,26 +20,20 @@ function Item({ link }: { link: SiteLink }) {
 
 /** The docs' footer: one row, under pages that already carry their own navigation. */
 export function DocsFooter() {
-  const ext = [LINKS.github, LINKS.npm, LINKS.film, LINKS.contributing];
   return (
     <footer className="foot dfoot">
-      <div className="foot-in df-in">
+      <div className="wrap foot-in df-in">
         <Link className="df-id" href="/" aria-label="stackmap home">
           <Lockup height={24} />
         </Link>
         <nav className="df-l" aria-label="More">
-          <Link href={LINKS.examples.href}>{LINKS.examples.label}</Link>
-          {ext.map((l) => (
-            <a key={l.href} href={l.href} target="_blank" rel="noreferrer">
-              {l.label}
-            </a>
+          {[LINKS.examples, LINKS.github, LINKS.npm, LINKS.film, LINKS.contributing].map((l) => (
+            <Item key={l.href} link={l} />
           ))}
         </nav>
         <p className="df-c">
           A successor to{' '}
-          <a href={LINKS.archify.href} target="_blank" rel="noreferrer">
-            archify
-          </a>{' '}
+          <Item link={LINKS.archify} />{' '}
           by tt-a1i.
         </p>
         <p className="df-v mono tnum">MIT · {SITE.version}</p>
@@ -51,7 +45,7 @@ export function DocsFooter() {
 export function Footer() {
   return (
     <footer className="foot">
-      <div className="foot-in">
+      <div className="wrap foot-in">
         <div className="f-top">
           <div className="f-id">
             <Lockup height={40} />
@@ -75,9 +69,7 @@ export function Footer() {
         <div className="f-base">
           <p>
             A successor to{' '}
-            <a href={LINKS.archify.href} target="_blank" rel="noreferrer">
-              archify
-            </a>{' '}
+            <Item link={LINKS.archify} />{' '}
             by tt-a1i. Layout by Eclipse ELK, type in Geist, logos from Simple Icons.
           </p>
           <p className="mono tnum">MIT · {SITE.version}</p>

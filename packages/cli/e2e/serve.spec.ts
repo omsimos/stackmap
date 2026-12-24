@@ -51,6 +51,19 @@ test('edits reload the page; a broken edit keeps the last good version and says 
   await expect(toast).toHaveCount(0);
 });
 
+test('undoing a broken edit clears the message and leaves the page as it was', async ({ page }) => {
+  await start(commerceApi);
+  await page.goto(url);
+  await page.evaluate(() => (document.body.dataset.sameLoad = 'yes'));
+  const toast = page.getByRole('status').filter({ hasText: 'error' });
+  write('{ "kind": "architecture", ');
+  await expect(toast).toContainText('showing the last good version');
+  write(commerceApi);
+  await expect(toast).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page.locator('body')).toHaveAttribute('data-same-load', 'yes');
+});
+
 test('an HTML export of a served page is the offline file, without the live connection', async ({ page }) => {
   await start(commerceApi);
   await page.goto(url);

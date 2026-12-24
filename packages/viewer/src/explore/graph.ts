@@ -24,35 +24,19 @@ export function buildGraph(nodeIds: string[], edges: { id: string; from: string;
     inn.get(e.to)!.push(e.id);
     ends.set(e.id, { from: e.from, to: e.to });
   }
-  const known = edges.filter((e) => ends.has(e.id));
-  return { out, in: inn, ends, order: known.map((e) => e.id), returns: new Set(known.filter((e) => e.kind === 'return').map((e) => e.id)), timed };
+  const returns = new Set(edges.filter((e) => e.kind === 'return' && ends.has(e.id)).map((e) => e.id));
+  return { out, in: inn, ends, order: [...ends.keys()], returns, timed };
 }
 
 /** The node plus everything upstream of it and everything downstream of it (not sideways). */
 export function reachable(g: Graph, start: string): { nodes: Set<string>; edges: Set<string> } {
-  const nodes = new Set([start]);
-  const edges = new Set<string>();
-  const walk = (dir: 'out' | 'in') => {
-    const seen = new Set([start]);
-    const queue = [start];
-    while (queue.length) {
-      const id = queue.shift()!;
-      for (const e of g[dir].get(id) ?? []) {
-        edges.add(e);
-        const next = dir === 'out' ? g.ends.get(e)!.to : g.ends.get(e)!.from;
-        if (seen.has(next)) continue;
-        seen.add(next);
-        nodes.add(next);
-        queue.push(next);
-      }
-    }
-  };
-  walk('out');
-  walk('in');
-  return { nodes, edges };
+  const downstream = walk(g, start, 'out');
+  const upstream = walk(g, start, 'in');
+  const edges = new Set([...g.ends].filter(([, e]) => downstream.has(e.from) || upstream.has(e.to)).map(([id]) => id));
+  return { nodes: new Set([...downstream.keys(), ...upstream.keys()]), edges };
 }
 
-export interface Route {
+interface Route {
   from: string;
   to: string;
   /** every node and edge on some directed path from `from` to `to` */
@@ -64,9 +48,9 @@ export interface Route {
   reversed: boolean;
 }
 
-/** Everything reached from `start`; `stop` is reached but never walked through. */
-function walk(g: Graph, start: string, dir: 'out' | 'in', use: (e: string) => boolean, stop: string): Set<string> {
-  const seen = new Set([start]);
+/** Everything reached from `start`, each with the edge that first got there; `stop` is reached but never walked through. */
+function walk(g: Graph, start: string, dir: 'out' | 'in', use: (e: string) => boolean = () => true, stop?: string): Map<string, string | null> {
+  const via = new Map<string, string | null>([[start, null]]);
   const queue = [start];
   while (queue.length) {
     const id = queue.shift()!;
@@ -74,42 +58,29 @@ function walk(g: Graph, start: string, dir: 'out' | 'in', use: (e: string) => bo
     for (const e of g[dir].get(id) ?? []) {
       if (!use(e)) continue;
       const next = dir === 'out' ? g.ends.get(e)!.to : g.ends.get(e)!.from;
-      if (!seen.has(next)) {
-        seen.add(next);
+      if (!via.has(next)) {
+        via.set(next, e);
         queue.push(next);
       }
     }
   }
-  return seen;
+  return via;
 }
 
 type Found = Omit<Route, 'reversed'>;
 
 /** On a directed path a → b over the edges `use` allows; edges into a or out of b never count. */
 function directed(g: Graph, a: string, b: string, use: (e: string) => boolean): Found | null {
-  if (!g.out.has(a) || !g.out.has(b) || a === b) return null;
   // Neither walk passes through the other end: what only a loop back through a or b reaches isn't on the way.
   const ahead = walk(g, a, 'out', use, b);
   if (!ahead.has(b)) return null;
   const behind = walk(g, b, 'in', use, a);
-  const nodes = new Set([...ahead].filter((n) => behind.has(n)));
+  const nodes = new Set([...ahead.keys()].filter((n) => behind.has(n)));
   const edges = new Set(
     [...g.ends].filter(([id, e]) => use(id) && nodes.has(e.from) && nodes.has(e.to) && e.to !== a && e.from !== b).map(([id]) => id),
   );
-  // BFS for one shortest path, over the edges on the route only.
-  const via = new Map<string, string>();
-  const queue = [a];
-  const seen = new Set([a]);
-  while (queue.length && !seen.has(b)) {
-    const id = queue.shift()!;
-    for (const e of g.out.get(id) ?? []) {
-      const next = g.ends.get(e)!.to;
-      if (!edges.has(e) || seen.has(next)) continue;
-      seen.add(next);
-      via.set(next, e);
-      queue.push(next);
-    }
-  }
+  // Breadth first, so the way it first got to b is a shortest one.
+  const via = walk(g, a, 'out', (e) => edges.has(e), b);
   const steps: string[] = [];
   for (let at = b; at !== a; at = g.ends.get(via.get(at)!)!.from) steps.unshift(via.get(at)!);
   return { from: a, to: b, nodes, edges, steps };
@@ -120,33 +91,23 @@ function directed(g: Graph, a: string, b: string, use: (e: string) => boolean): 
  * the one before. The steps are the chain that reaches b first.
  */
 function timed(g: Graph, a: string, b: string): Found | null {
-  if (!g.out.has(a) || !g.out.has(b) || a === b) return null;
-  const at = new Map(g.order.map((e, i) => [e, i]));
+  // A chain starts at its only a and ends at its only b: what only a detour through them reaches isn't on the way.
+  const messages = g.order.map((id, t) => ({ id, t, ...g.ends.get(id)! })).filter(({ from, to }) => from !== to && to !== a && from !== b);
   // Earliest time each participant hears from a (a itself: before the first message), and how.
-  const reached = new Map<string, number>([[a, -1]]);
+  const reached = new Map([[a, -1]]);
   const how = new Map<string, string>();
-  g.order.forEach((e, t) => {
-    const { from, to } = g.ends.get(e)!;
-    if (reached.has(from) && reached.get(from)! < t && !reached.has(to) && from !== to) {
-      reached.set(to, t);
-      how.set(to, e);
-    }
-  });
+  for (const { id, t, from, to } of messages) {
+    if (!reached.has(from) || reached.has(to)) continue;
+    reached.set(to, t);
+    how.set(to, id);
+  }
   if (!reached.has(b)) return null;
   // Latest time each participant can still get word to b (b itself: after the last message).
-  const latest = new Map<string, number>([[b, Infinity]]);
-  for (let t = g.order.length - 1; t >= 0; t--) {
-    const { from, to } = g.ends.get(g.order[t]!)!;
-    if (latest.has(to) && latest.get(to)! > t && from !== to) latest.set(from, Math.max(latest.get(from) ?? -Infinity, t));
-  }
-  const edges = new Set(
-    g.order.filter((e) => {
-      const { from, to } = g.ends.get(e)!;
-      const t = at.get(e)!;
-      return from !== to && to !== a && from !== b && reached.has(from) && reached.get(from)! < t && latest.has(to) && latest.get(to)! > t;
-    }),
-  );
-  const nodes = new Set([a, b, ...[...edges].flatMap((e) => [g.ends.get(e)!.from, g.ends.get(e)!.to])]);
+  const latest = new Map([[b, Infinity]]);
+  for (const { t, from, to } of [...messages].reverse()) if (latest.has(to) && !latest.has(from)) latest.set(from, t);
+  const onTheWay = messages.filter(({ t, from, to }) => reached.has(from) && reached.get(from)! < t && latest.has(to) && latest.get(to)! > t);
+  const edges = new Set(onTheWay.map(({ id }) => id));
+  const nodes = new Set(onTheWay.flatMap(({ from, to }) => [from, to]));
   const steps: string[] = [];
   for (let node = b; node !== a; node = g.ends.get(how.get(node)!)!.from) steps.unshift(how.get(node)!);
   return { from: a, to: b, nodes, edges, steps };
@@ -159,6 +120,7 @@ function timed(g: Graph, a: string, b: string): Found | null {
  * route follows time instead. Null when no route exists.
  */
 export function routeBetween(g: Graph, a: string, b: string): Route | null {
+  if (!g.out.has(a) || !g.out.has(b) || a === b) return null;
   const tries: ((x: string, y: string) => Found | null)[] = g.timed
     ? [(x, y) => timed(g, x, y)]
     : [(x, y) => directed(g, x, y, (e) => !g.returns.has(e)), (x, y) => directed(g, x, y, () => true)];
@@ -173,23 +135,55 @@ export function routeBetween(g: Graph, a: string, b: string): Route | null {
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
+/** An offset on screen as the distance ahead in a direction, and to the right of someone facing that way. */
+const FACING: Record<Direction, (x: number, y: number) => [ahead: number, aside: number]> = {
+  right: (x, y) => [x, y],
+  down: (x, y) => [y, -x],
+  left: (x, y) => [-x, -y],
+  up: (x, y) => [-y, x],
+};
+
+/** The lowest cost wins, then the lowest tie-break; null when the card doesn't lie that way. */
+type Rank = (ahead: number, aside: number) => [cost: number, tieBreak: number] | null;
+
+/** Off-axis distance counts double, so an aligned card beats a slightly closer diagonal one. */
+const alignedFirst: Rank = (ahead, aside) => (ahead > 0 ? [ahead + 2 * Math.abs(aside), 0] : null);
+
 /**
- * Nearest card whose centre lies in the pressed direction. Off-axis distance counts double, so an
- * aligned card beats a slightly closer diagonal one.
+ * Every card lies ahead in exactly one direction, and the nearest that way is never further from it than here: going
+ * towards a card always gets there.
  */
-export function neighbourInDirection(rects: Record<string, Rect>, from: string, dir: Direction): string | undefined {
-  const c = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
-  const o = c(rects[from]!);
+const quarterOnly: Rank = (ahead, aside) => (-ahead < aside && aside <= ahead ? [ahead + Math.abs(aside), ahead] : null);
+
+function nearest(rects: Record<string, Rect>, from: string, dir: Direction, rank: Rank): string | undefined {
+  const centre = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+  const o = centre(rects[from]!);
   let best: string | undefined;
-  let bestScore = Infinity;
+  let lowest = [Infinity, Infinity];
   for (const [id, r] of Object.entries(rects)) {
-    if (id === from) continue;
-    const p = c(r);
-    const [along, across] = dir === 'left' || dir === 'right' ? [p.x - o.x, p.y - o.y] : [p.y - o.y, p.x - o.x];
-    const forward = dir === 'right' || dir === 'down' ? along : -along;
-    if (forward <= 0) continue;
-    const score = forward + 2 * Math.abs(across);
-    if (score < bestScore) [best, bestScore] = [id, score];
+    const p = centre(r);
+    const ranked = rank(...FACING[dir](p.x - o.x, p.y - o.y));
+    if (ranked && (ranked[0] < lowest[0]! || (ranked[0] === lowest[0] && ranked[1] < lowest[1]!))) [best, lowest] = [id, ranked];
   }
   return best;
+}
+
+function reachesEveryCard(rects: Record<string, Rect>, rank: Rank): boolean {
+  const ids = Object.keys(rects);
+  const moves = new Map(ids.map((id) => [id, (Object.keys(FACING) as Direction[]).map((d) => nearest(rects, id, d, rank) ?? id)]));
+  return ids.every((start) => {
+    const reached = new Set([start]);
+    for (const at of reached) for (const to of moves.get(at)!) reached.add(to);
+    return reached.size === ids.length;
+  });
+}
+
+// Kept per layout: a held arrow asks many times a second.
+const ranks = new WeakMap<Record<string, Rect>, Rank>();
+
+/** The card an arrow key moves to: the nearest in that direction, chosen so that arrows lead from any card to every other. */
+export function neighbourInDirection(rects: Record<string, Rect>, from: string, dir: Direction): string | undefined {
+  const rank = ranks.get(rects) ?? (reachesEveryCard(rects, alignedFirst) ? alignedFirst : quarterOnly);
+  ranks.set(rects, rank);
+  return nearest(rects, from, dir, rank) ?? nearest(rects, from, dir, alignedFirst);
 }

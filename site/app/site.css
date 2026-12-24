@@ -67,8 +67,18 @@ body {
   color: var(--sm-text-muted);
 }
 .ic {
-  display: block;
   flex-shrink: 0;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.j-k {
+  color: var(--sm-text);
+}
+.j-s {
+  color: var(--sm-database-accent);
 }
 
 .pnl {
@@ -79,9 +89,7 @@ body {
 .ib {
   width: 36px;
   height: 36px;
-  border: 0;
   border-radius: 12px;
-  background: transparent;
   color: var(--sm-text-muted);
   display: grid;
   place-items: center;
@@ -91,8 +99,7 @@ body {
     color 150ms ease,
     transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.ib:hover,
-.ib[aria-pressed='true'] {
+.ib:hover {
   background: var(--sm-page);
   color: var(--sm-text);
 }
@@ -102,7 +109,8 @@ body {
 .ib:focus-visible,
 .pbtn:focus-visible,
 .lnk:focus-visible,
-.pill-l:focus-visible {
+.pill-l:focus-visible,
+.pill:focus-visible {
   outline: 2px solid var(--sm-text);
   outline-offset: 2px;
 }
@@ -111,9 +119,6 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 18px;
-  border: 0;
   border-radius: 9999px;
   background: var(--sm-primary);
   color: var(--sm-primary-text);
@@ -199,6 +204,62 @@ body {
 }
 .pill-l:active {
   transform: scale(0.96);
+}
+
+/* A row of pills with one on, marked by its own fill or by a pill that slides under it. */
+.pills {
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 9999px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pills::-webkit-scrollbar {
+  display: none;
+}
+.pill {
+  border-radius: 9999px;
+  color: var(--sm-text-muted);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pill:hover {
+  color: var(--sm-text);
+}
+.pill[aria-pressed='true'],
+.pill[aria-selected='true'] {
+  color: var(--sm-primary-text);
+}
+.pill-ind {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  height: 36px;
+  border-radius: 9999px;
+  background: var(--sm-primary);
+  transition:
+    translate 180ms cubic-bezier(0.77, 0, 0.175, 1),
+    width 180ms cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* The address a delivered file shows. */
+.addr {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  box-shadow: inset 0 0 0 1px var(--sm-panel-border);
+  font-size: 12.5px;
+  color: var(--sm-text-muted);
+}
+.addr b {
+  font-weight: 400;
+  color: var(--sm-text);
 }
 
 /* A command with its copy button. */
@@ -300,9 +361,6 @@ body {
   pointer-events: none;
 }
 .nav-in {
-  max-width: 1344px;
-  margin: 0 auto;
-  padding: 0 48px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -334,7 +392,6 @@ body {
 }
 .nav-links .lnk:hover {
   background: transparent;
-  color: var(--sm-text);
 }
 .nav-links .lnk[aria-current] {
   color: var(--sm-text);
@@ -417,9 +474,8 @@ body {
   box-shadow: inset 0 1px 0 var(--sm-divider);
 }
 .foot-in {
-  max-width: 1344px;
-  margin: 0 auto;
-  padding: 72px 48px 32px;
+  padding-top: 72px;
+  padding-bottom: 32px;
 }
 .f-top {
   display: flex;
@@ -453,15 +509,6 @@ body {
   font-size: 14px;
   line-height: 21px;
 }
-.f-col a {
-  font-size: 14px;
-  color: var(--sm-text-muted);
-  text-decoration: none;
-  transition: color 150ms ease;
-}
-.f-col a:hover {
-  color: var(--sm-text);
-}
 .f-base {
   display: flex;
   justify-content: space-between;
@@ -472,26 +519,26 @@ body {
   font-size: 13px;
   color: var(--sm-text-muted);
 }
-.f-base a {
+.f-base a,
+.df-c a {
   color: var(--sm-text);
-  text-decoration: none;
-}
-.f-base a:hover {
   text-decoration: underline;
+  text-decoration-color: var(--sm-text-muted);
+  text-underline-offset: 2px;
+}
+.f-base a:hover,
+.df-c a:hover {
+  text-decoration-color: var(--sm-text);
 }
 
 @media (max-width: 1023px) {
-  .wrap,
-  .nav-in,
-  .foot-in {
+  .wrap {
     padding-left: 32px;
     padding-right: 32px;
   }
 }
 @media (max-width: 767px) {
-  .wrap,
-  .nav-in,
-  .foot-in {
+  .wrap {
     padding-left: 20px;
     padding-right: 20px;
   }
@@ -545,6 +592,7 @@ body {
   flex-wrap: wrap;
   gap: 6px 22px;
 }
+.f-col a,
 .df-l a,
 .df-c {
   font-size: 14px;
@@ -552,18 +600,14 @@ body {
   text-decoration: none;
   transition: color 150ms ease;
 }
+.f-col a:hover,
 .df-l a:hover {
   color: var(--sm-text);
-}
-.df-c a {
-  color: var(--sm-text);
-  text-decoration: none;
 }
 .df-c {
   margin: 0 0 0 auto;
 }
 .df-v {
-  margin: 0;
   font-size: 13px;
   color: var(--sm-text-muted);
 }

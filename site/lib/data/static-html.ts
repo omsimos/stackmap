@@ -13,10 +13,13 @@ export interface StaticDiagram {
   edges: number;
 }
 
-// A diagram that never changes is rendered here once, so pages ship its HTML and none of the viewer's code.
-export function staticDiagram(d: LaidOutDiagram): StaticDiagram {
+/**
+ * A diagram that never changes is rendered here once, so pages ship its HTML and none of the viewer's code.
+ * `key` tells its ids from those of the other diagrams on a page.
+ */
+export function staticDiagram(key: string, d: LaidOutDiagram): StaticDiagram {
   return {
-    html: renderToStaticMarkup(createElement(StaticScene, { diagram: d })),
+    html: renderToStaticMarkup(createElement(StaticScene, { diagram: d }), { identifierPrefix: `${key}-` }),
     box: toScene(d).content,
     title: d.draft.title,
     nodes: d.draft.nodes.length,

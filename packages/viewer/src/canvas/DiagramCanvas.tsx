@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import type { LaidOutDiagram, Rect } from '@stackmap/core';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type { LaidOutDiagram } from '@stackmap/core';
 import { ZoomBar } from '../chrome/ZoomBar';
 import { motionAllowed } from '../motion/motion';
 import { useFlow } from '../motion/useFlow';
@@ -9,13 +9,12 @@ import { useExplore } from '../explore/ExploreContext';
 import { routeOf } from '../explore/state';
 import { useInScope } from '../explore/scope';
 import { routeBetween } from '../explore/graph';
-import { inMenu } from '../chrome/Toolbar';
+import { isShortcut } from '../chrome/Toolbar';
 import { CanvasPanel } from './CanvasPanel';
 import { Minimap } from './Minimap';
-import { toScene, type Scene } from './scene';
+import { toScene, union, type Scene } from './scene';
 import { SceneLayers } from './SceneLayers';
-import { useZoom, type WheelMode } from './useZoom';
-import type { Camera } from './useZoom';
+import { useZoom, type Camera, type WheelMode } from './useZoom';
 import { LABEL_MIN_ZOOM, type Transform } from './viewport';
 import { CameraProvider, ContentProvider, SceneProvider, ViewportProvider } from './ViewportContext';
 
@@ -23,39 +22,39 @@ const PAN_STEP = 80;
 /** Past this many cards (where validation warns) emphasis changes without fading: a fade repaints them all every frame. */
 const LARGE_SCENE = 60;
 
-function union(rects: Rect[]): Rect | null {
-  if (!rects.length) return null;
-  const x = Math.min(...rects.map((r) => r.x));
-  const y = Math.min(...rects.map((r) => r.y));
-  return { x, y, width: Math.max(...rects.map((r) => r.x + r.width)) - x, height: Math.max(...rects.map((r) => r.y + r.height)) - y };
-}
-
 // Camera follows the explorer: a view fits its members (Overview fits everything, Q27); a revealing
 // selection (search, deep link) centres the node. The initial Overview needs nothing: useZoom already fit it.
-function useCameraEffects(scene: Scene, camera: Camera, restored: boolean) {
+// `layout` names the stage's size: when it changes, the current view is framed again.
+function useCameraEffects(scene: Scene, camera: Camera, restored: boolean, layout: string) {
   const { draft, state, graph } = useExplore();
   const rectOf = useMemo(() => new Map(scene.cards.map((c) => [c.node.id, c.rect])), [scene]);
+  const frameNodes = useCallback(
+    (ids: Iterable<string>) => {
+      const box = union([...ids].flatMap((id) => rectOf.get(id) ?? []));
+      if (box) camera.fitRect(box);
+      else camera.fit();
+    },
+    [rectOf, camera],
+  );
+  const frameView = useCallback(
+    () => frameNodes(draft.views?.find((v) => v.id === state.view)?.nodes ?? []),
+    [frameNodes, draft, state.view],
+  );
   // Compare against the previous view, not a "first run" flag: StrictMode re-runs effects on mount.
   const shownView = useRef<string | null | undefined>(restored ? state.view : null);
   useEffect(() => {
     if (shownView.current === state.view) return;
     shownView.current = state.view;
-    const members = state.view ? (draft.views?.find((v) => v.id === state.view)?.nodes ?? []) : [];
-    const box = union(members.flatMap((id) => rectOf.get(id) ?? []));
-    if (box) camera.fitRect(box);
-    else camera.fit();
-  }, [state.view, draft, rectOf, camera]);
+    frameView();
+  }, [state.view, frameView]);
   // A new route frames everything on it.
   const route = routeOf(state.mode);
   const shownRoute = useRef(restored ? route : null);
   useEffect(() => {
     if (shownRoute.current === route) return;
     shownRoute.current = route;
-    if (!route) return;
-    const on = routeBetween(graph, route.from, route.to)?.nodes ?? new Set([route.from, route.to]);
-    const box = union([...on].flatMap((id) => rectOf.get(id) ?? []));
-    if (box) camera.fitRect(box);
-  }, [route, graph, rectOf, camera]);
+    if (route) frameNodes(routeBetween(graph, route.from, route.to)?.nodes ?? [route.from, route.to]);
+  }, [route, graph, frameNodes]);
   // The reveal a live reload restores from the hash is already on screen.
   const restoredReveal = useRef(restored ? state.reveal : -1);
   const latest = useRef({ state, draft });
@@ -67,9 +66,17 @@ function useCameraEffects(scene: Scene, camera: Camera, restored: boolean) {
     const r = s.reveal && s.selected ? rectOf.get(s.selected) : undefined;
     if (!r) return;
     // Inside the active view the fit already shows it; centring would undo the view's zoom (Q27).
-    const inView = s.view && d.views?.find((v) => v.id === s.view)?.nodes.includes(s.selected!);
+    const inView = d.views?.find((v) => v.id === s.view)?.nodes.includes(s.selected!);
     if (!inView) camera.centerOn({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
   }, [state.reveal, rectOf, camera]);
+  const framed = useRef(layout);
+  useEffect(() => {
+    if (framed.current === layout) return;
+    framed.current = layout;
+    // The stage only has its new size after this frame's layout.
+    const id = requestAnimationFrame(frameView);
+    return () => cancelAnimationFrame(id);
+  }, [layout, frameView]);
 }
 
 const GRID = 20;
@@ -130,28 +137,12 @@ export function DiagramCanvas({
     return union([scene.content, ...points.map((p) => ({ x: p.x, y: p.y, width: 0, height: 0 }))])!;
   }, [scene]);
   const { camera } = viewport;
-  const explore = useExplore();
-  const { emphasis, dispatch, state } = explore;
+  const { emphasis, dispatch, state } = useExplore();
   const [minimap, setMinimap] = useState(false);
   const { x, y, k } = viewport.transform;
-  useCameraEffects(scene, camera, viewport.restored);
-  // The stage changes size when the chrome comes or goes: frame the current view again once it has.
-  const layout = `${chrome}|${stage ?? ''}`;
-  const framed = useRef(layout);
-  useEffect(() => {
-    if (framed.current === layout) return;
-    framed.current = layout;
-    const id = requestAnimationFrame(() => {
-      const members = state.view ? (explore.draft.views?.find((v) => v.id === state.view)?.nodes ?? []) : [];
-      const box = union(members.flatMap((m) => scene.cards.find((c) => c.node.id === m)?.rect ?? []));
-      if (box) camera.fitRect(box);
-      else camera.fit();
-    });
-    return () => cancelAnimationFrame(id);
-  }, [layout, state.view, explore.draft, scene, camera]);
+  // The stage changes size when the chrome comes or goes.
+  useCameraEffects(scene, camera, viewport.restored, `${chrome}|${stage ?? ''}`);
   // M toggles the radar from anywhere but a text field or menu; not while presenting (it's hidden then).
-  const chromeRef = useRef(chrome);
-  chromeRef.current = chrome;
   // Read when P is pressed: this renders on every pan and zoom frame, and hasFlow walks every edge.
   const shown = useRef({ state, emphasis });
   shown.current = { state, emphasis };
@@ -159,10 +150,8 @@ export function DiagramCanvas({
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      if ((key !== 'm' && key !== 'p') || !inScope(e)) return;
-      const t = e.target as HTMLElement | null;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || inMenu(t) || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
-      if (key === 'm' && (!chromeRef.current || !withMinimap)) return;
+      if ((key !== 'm' && key !== 'p') || !inScope(e) || !isShortcut(e)) return;
+      if (key === 'm' && !(chrome && withMinimap)) return;
       if (key === 'p' && (!motionAllowed() || !(shown.current.state.playing || hasFlow(shown.current.state, shown.current.emphasis)))) return;
       e.preventDefault();
       if (key === 'm') setMinimap((v) => !v);
@@ -170,7 +159,7 @@ export function DiagramCanvas({
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [dispatch, inScope, withMinimap]);
+  }, [dispatch, inScope, chrome, withMinimap]);
   const playing = state.playing && motionAllowed();
   const flow = useFlow(scene, playing);
   useSceneReveal(sceneRef, scene, viewport.restored);

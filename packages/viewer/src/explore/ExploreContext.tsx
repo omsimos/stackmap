@@ -62,7 +62,7 @@ export function ExploreProvider({
   // Deep links: the hash mirrors view/node/lens without adding history entries.
   const hash = formatHash(state);
   useEffect(() => {
-    if (!syncHash || hash === location.hash || (!hash && !location.hash)) return;
+    if (!syncHash || hash === location.hash) return;
     history.replaceState(history.state, '', hash || location.pathname + location.search);
   }, [hash, syncHash]);
   useEffect(() => {
