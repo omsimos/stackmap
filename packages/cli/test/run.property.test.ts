@@ -32,30 +32,24 @@ const cli = (argv: string[]) =>
   });
 const isUsage = (stderr: string) => stderr.includes('\n\nstackmap 1.2.3: ');
 
-const COMMANDS = ['validate', 'deliver', 'serve', 'view'] as const;
+const COMMANDS = ['validate', 'deliver', 'serve'] as const;
 const FLAGS = {
   '--json': { of: 'validate', value: false },
   '--out': { of: 'deliver', value: true },
   '--open': { of: 'deliver', value: false },
   '--port': { of: 'serve', value: true },
-  '--watch': { of: 'view', value: false },
-  '--print': { of: 'view', value: false },
-  '--theme': { of: 'view', value: true },
 } as const;
 type Flag = keyof typeof FLAGS;
 const flags = fc.uniqueArray(fc.constantFrom(...(Object.keys(FLAGS) as Flag[])), { maxLength: 3 });
 
 describe('run', () => {
-  it('refuses a flag of another command, or two that contradict, with the usage on stderr, and accepts every other mix', async () => {
+  it('refuses a flag of another command with the usage on stderr, and accepts every other mix', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...COMMANDS), flags, fc.constantFrom('auto', 'dark', 'light', 'blue', ''), fc.boolean(), async (command, given, theme, fileFirst) => {
-        const values: Partial<Record<Flag, string>> = { '--out': 'o.html', '--port': '4400', '--theme': theme };
+      fc.asyncProperty(fc.constantFrom(...COMMANDS), flags, fc.boolean(), async (command, given, fileFirst) => {
+        const values: Partial<Record<Flag, string>> = { '--out': 'o.html', '--port': '4400' };
         const options = given.flatMap((f) => (FLAGS[f].value ? [`${f}=${values[f]}`] : [f]));
         const r = await cli(fileFirst ? [command, MISSING, ...options] : [...options, command, MISSING]);
-        const foreign = given.some((f) => FLAGS[f].of !== command);
-        const contradicts = given.includes('--print') && (given.includes('--watch') || given.includes('--theme'));
-        const badTheme = given.includes('--theme') && !['auto', 'dark', 'light'].includes(theme);
-        const refused = foreign || contradicts || badTheme;
+        const refused = given.some((f) => FLAGS[f].of !== command);
         if (r === null) return void expect([command, refused]).toEqual(['serve', false]);
         expect(isUsage(r.stderr)).toBe(refused);
         expect([r.code, r.stdout]).toEqual([2, '']);
@@ -102,7 +96,7 @@ describe('run', () => {
 
   it('answers any arguments with an exit code, and exits 2 with nothing on stdout but for help and version', async () => {
     const word = fc.oneof(
-      fc.constantFrom(...COMMANDS, 'help', 'constructor', '--', '-', '-o', '-h', '-v', '--help', '--version', '--nope', '-x', '--port', '--theme', '--json=1', MISSING, ...Object.keys(FLAGS)),
+      fc.constantFrom(...COMMANDS, 'help', 'constructor', '--', '-', '-o', '-h', '-v', '--help', '--version', '--nope', '-x', '--port', '--json=1', MISSING, ...Object.keys(FLAGS)),
       fc.string({ maxLength: 5 }),
     );
     await fc.assert(

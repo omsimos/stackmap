@@ -58,7 +58,6 @@ export const DOC_PAGES: DocPage[] = [
       s('validate', 'validate'),
       s('deliver', 'deliver'),
       s('serve', 'serve'),
-      s('view', 'view'),
       s('options', 'Options'),
       s('diagnostics', 'Diagnostics'),
       s('codes', 'Diagnostic codes'),

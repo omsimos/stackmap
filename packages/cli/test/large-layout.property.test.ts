@@ -7,7 +7,6 @@ import { DIAGRAM_KINDS, isLaneKind, type DiagramDraft } from '@stackmap/core';
 import { deliverCommand } from '../src/commands';
 import { EMPTY_DATA_BLOCK } from '../src/embed';
 import { serve } from '../src/serve';
-import { node24 } from './view/node24';
 
 const layouts = vi.hoisted(() => ({ started: 0, onStart: () => {} }));
 vi.mock('@stackmap/layout', async (original) => {
@@ -19,7 +18,6 @@ vi.mock('@stackmap/layout', async (original) => {
   return {
     ...(await original<typeof import('@stackmap/layout')>()),
     layoutDiagram: (draft: DiagramDraft) => start({ draft, nodes: {}, groups: {}, edges: {}, bounds: { width: 0, height: 0 } }),
-    layoutCells: (draft: DiagramDraft) => start({ draft, width: 1, height: 1, nodes: {}, groups: {}, edges: {}, labels: {}, stages: {} }),
   };
 });
 
@@ -41,7 +39,7 @@ const sized = fc
     };
   });
 
-it('deliver, serve and view announce a large graph once, before laying it out, and never a lane or sequence diagram', async () => {
+it('deliver and serve announce a large graph once, before laying it out, and never a lane or sequence diagram', async () => {
   await fc.assert(
     fc.asyncProperty(sized, async (draft) => {
       writeFileSync(FILE, JSON.stringify(draft));
@@ -55,13 +53,6 @@ it('deliver, serve and view announce a large graph once, before laying it out, a
         deliver: () => deliverCommand(FILE, { template: TEMPLATE, progress }),
         serve: async () => (await serve(FILE, { template: TEMPLATE, port: 0, log: progress })).close(),
       };
-      if (node24 && !isLaneKind(draft.kind)) {
-        const { viewCommand } = await import('../src/view/index');
-        const options = { theme: 'dark' as const, stdin: process.stdin, stdout: process.stdout, env: {}, progress, watch: false };
-        const runner = () => ({ redraw: () => {}, stop: () => {}, done: async () => 0 });
-        commands['view --print'] = () => viewCommand(FILE, draft, { ...options, print: true });
-        commands.view = () => viewCommand(FILE, draft, { ...options, print: false, runner });
-      }
       for (const [name, command] of Object.entries(commands)) {
         lines.length = 0;
         before = [];
