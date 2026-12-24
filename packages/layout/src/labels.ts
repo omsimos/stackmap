@@ -8,32 +8,52 @@ const LABEL_H = 20;
 export const labelWidth = (text: string) => Math.ceil(measureText(text, 'sans400', 11)) + 16;
 
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-/** A route with its bounding box: most routes are nowhere near a given spot, and the box says so at once. */
-interface Line {
+/** Side of an index square: about a card, so a label's surroundings are a few of them. */
+const SQUARE = 200;
+/** Things by the squares of the plane they touch, so a spot is only checked against what is near it. */
+class Nearby<T> {
+  private squares = new Map<number, T[]>();
+  add(item: T, { x, y, width, height }: Rect) {
+    this.visit(x, y, x + width, y + height, (key) => {
+      const square = this.squares.get(key);
+      if (square) square.push(item);
+      else this.squares.set(key, [item]);
+      return false;
+    });
+  }
+  /** Whether `test` holds for anything in the squares the rectangle touches; it may be asked twice about one thing. */
+  some({ x, y, width, height }: Rect, test: (item: T) => boolean): boolean {
+    return this.visit(x, y, x + width, y + height, (key) => this.squares.get(key)?.some(test) ?? false);
+  }
+  private visit(x0: number, y0: number, x1: number, y1: number, each: (key: number) => boolean): boolean {
+    for (let i = Math.floor(x0 / SQUARE); i <= Math.floor(x1 / SQUARE); i++) for (let j = Math.floor(y0 / SQUARE); j <= Math.floor(y1 / SQUARE); j++) if (each(i * 1e6 + j)) return true;
+    return false;
+  }
+}
+/** One straight run of a route, or of a frame's border, which has no edge id. */
+interface Run {
   id?: string;
-  pts: Point[];
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
+  a: Point;
+  b: Point;
 }
-function line(pts: Point[], id?: string): Line {
-  const [xs, ys] = [pts.map((p) => p.x), pts.map((p) => p.y)];
-  return { id, pts, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+const boxOf = (a: Point, b: Point): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) });
+function indexRuns(lines: { id?: string; pts: Point[] }[]): Nearby<Run> {
+  const near = new Nearby<Run>();
+  for (const { id, pts } of lines) for (let i = 1; i < pts.length; i++) near.add({ id, a: pts[i - 1]!, b: pts[i]! }, boxOf(pts[i - 1]!, pts[i]!));
+  return near;
 }
-/** Whether any axis-aligned segment of a route (the edge's own aside) runs through the rectangle. */
-const crossed = (r: Rect, lines: Line[], own?: string) =>
-  lines.some(
-    (l) =>
-      (own === undefined || l.id !== own) &&
-      l.x1 > r.x &&
-      l.x0 < r.x + r.width &&
-      l.y1 > r.y &&
-      l.y0 < r.y + r.height &&
-      l.pts.some((b, i) => i > 0 && crosses(l.pts[i - 1]!, b, r)),
-  );
-/** Whether the route comes within `d` of the point. */
-const within = (p: Point, l: Line, d: number) => Math.hypot(Math.max(l.x0 - p.x, 0, p.x - l.x1), Math.max(l.y0 - p.y, 0, p.y - l.y1)) < d && distance(p, l.pts) < d;
+function indexRects(rects: Rect[]): Nearby<Rect> {
+  const near = new Nearby<Rect>();
+  for (const r of rects) near.add(r, r);
+  return near;
+}
+const NOTHING = new Nearby<never>();
+const claim = (taken: Nearby<Rect>, pill: Rect) => taken.add(pill, pill);
+const covers = (rects: Nearby<Rect>, pill: Rect) => rects.some(pill, (r) => overlaps(pill, r));
+/** Whether any run (the edge's own aside) goes through the rectangle. */
+const crossed = (r: Rect, runs: Nearby<Run>, own?: string) => runs.some(r, (l) => (own === undefined || l.id !== own) && crosses(l.a, l.b, r));
+/** Whether a run of another edge comes within `d` of the point. */
+const within = (p: Point, runs: Nearby<Run>, d: number, own?: string) => d > 0 && runs.some({ x: p.x - d, y: p.y - d, width: 2 * d, height: 2 * d }, (l) => l.id !== own && distance(p, [l.a, l.b]) < d);
 /** Distance from a point to the nearest segment of a polyline. */
 function distance(p: Point, pts: Point[]): number {
   let best = Infinity;
@@ -132,20 +152,21 @@ export function placeLabels(
 ): { labels: Record<string, Point>; misfit: number; unseated: number; forced: number } {
   const labelled = edges.filter((e) => e.label && routes[e.id]);
   const { lines: borders, titles } = frameObstacles(frames);
-  const cards = [...cardRects, ...titles];
+  const cards = indexRects([...cardRects, ...titles]);
   const bias = biases(edges);
-  const rivals = Object.entries(routes).map(([id, pts]) => line(pts, id));
-  const lines = [...rivals, ...borders.map((pts) => line(pts))];
-  const taken: Rect[] = [];
+  const drawn = Object.entries(routes).map(([id, pts]) => ({ id, pts }));
+  const rivals = indexRuns(drawn);
+  const lines = indexRuns([...drawn, ...borders.map((pts) => ({ pts }))]);
+  const taken = new Nearby<Rect>();
   const spots = new Map<string, Point>();
   if (keepMidpoints) {
     for (const e of labelled) {
       if (bias.get(e.id) !== 'mid') continue;
       const p = polylineMidpoint(routes[e.id]!);
       const pill = pillAt(p, labelWidth(e.label!));
-      if (offCanvas(pill) || cards.some((r) => overlaps(pill, r)) || taken.some((r) => overlaps(pill, r)) || crossed(pill, lines, e.id)) continue;
+      if (offCanvas(pill) || covers(cards, pill) || covers(taken, pill) || crossed(pill, lines, e.id)) continue;
       // Claimed now, so a later label whose midpoint lands here is the one that moves.
-      taken.push(pill);
+      claim(taken, pill);
       spots.set(e.id, { x: round(p.x), y: round(p.y) });
     }
   }
@@ -169,7 +190,7 @@ export function placeLabels(
   let forced = 0;
   for (const e of labelled) {
     if (spots.has(e.id)) continue;
-    const spot = findLabelSpot(routes[e.id]!, e.label!, cards, taken, [], bias.get(e.id));
+    const spot = findLabelSpot(routes[e.id]!, e.label!, cards, taken, NOTHING, bias.get(e.id));
     if (!spot) forced++;
     spots.set(e.id, spot ?? claimFallback(routes[e.id]!, e.label!, cards, taken));
   }
@@ -180,12 +201,12 @@ export function placeLabels(
 function findLabelSpot(
   points: Point[],
   text: string,
-  cards: Rect[],
-  taken: Rect[],
-  lines: Line[] = [],
+  cards: Nearby<Rect>,
+  taken: Nearby<Rect>,
+  lines: Nearby<Run>,
   bias: Bias = 'mid',
   /** other edges' routes: a spot nearer one of them than its own would read as naming that edge */
-  rivals: Line[] = [],
+  rivals: Nearby<Run> = NOTHING,
   /** whether the label may hang off a run a rival also takes: a trunk the edge shares */
   shared = false,
   /** the edge's id, whose own route in `lines` and `rivals` doesn't count */
@@ -215,9 +236,8 @@ function findLabelSpot(
         const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
         const p = { x: round(at.x + dx), y: round(at.y + dy) };
         const pill = pillAt(p, w);
-        if (offCanvas(pill) || cards.some((r) => overlaps(pill, r)) || taken.some((r) => overlaps(pill, r)) || crossed(pill, lines, own)) continue;
-        const mine = distance(p, points);
-        if (rivals.some((r) => r.id !== own && (within(p, r, mine) || (!shared && within(at, r, 0.5))))) continue;
+        if (offCanvas(pill) || covers(cards, pill) || covers(taken, pill) || crossed(pill, lines, own)) continue;
+        if (within(p, rivals, distance(p, points), own) || (!shared && within(at, rivals, 0.5, own))) continue;
         // Longer and horizontal runs first; off-centre and off-line spots lose a little. A biased label goes as near
         // its far end as it fits instead.
         const reach = bias === 'end' ? total - (from + t * len) : bias === 'start' ? from + t * len : null;
@@ -228,7 +248,7 @@ function findLabelSpot(
     }
   }
   if (!best) return null;
-  taken.push(pillAt(best.p, w));
+  claim(taken, pillAt(best.p, w));
   return best.p;
 }
 
@@ -236,17 +256,21 @@ function findLabelSpot(
  * No spot fits: the middle of the longest run, overlapping whatever is there. Where that is off the canvas, the
  * middle of the run where the label covers least once pushed back onto it.
  */
-function claimFallback(points: Point[], text: string, cards: Rect[], taken: Rect[]): Point {
+function claimFallback(points: Point[], text: string, cards: Nearby<Rect>, taken: Nearby<Rect>): Point {
   const w = labelWidth(text);
   const length = ([a, b]: readonly [Point, Point]) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   const runs = points.slice(1).map((b, i) => [points[i]!, b] as const);
   const middles = runs.sort((r, s) => length(s) - length(r)).map(([a, b]) => ({ x: round((a.x + b.x) / 2), y: round((a.y + b.y) / 2) }));
   let p = middles[0]!;
   if (offCanvas(pillAt(p, w))) {
-    const covered = (q: Point) => [...cards, ...taken].filter((r) => overlaps(pillAt(q, w), r)).length;
+    const covered = (q: Point) => {
+      const [pill, under] = [pillAt(q, w), new Set<Rect>()];
+      for (const rects of [cards, taken]) rects.some(pill, (r) => overlaps(pill, r) && !under.add(r));
+      return under.size;
+    };
     const inside = middles.map((q) => ({ x: Math.max(q.x, w / 2), y: Math.max(q.y, LABEL_H / 2) }));
     p = inside.reduce((best, q) => (covered(q) < covered(best) ? q : best));
   }
-  taken.push(pillAt(p, w));
+  claim(taken, pillAt(p, w));
   return p;
 }

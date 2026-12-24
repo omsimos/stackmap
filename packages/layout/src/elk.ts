@@ -2,10 +2,15 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Worker as Thread } from 'node:worker_threads';
-import ElkApi from 'elkjs/lib/elk-api.js';
-import ElkBundled from 'elkjs/lib/elk.bundled.js';
-import type { ElkNode } from 'elkjs/lib/elk-api';
+import type { ELK, ELKConstructorArguments, ElkNode } from 'elkjs/lib/elk-api';
 import { runChild, threadPort } from './elk-io';
+
+type ElkClass = new (args?: ELKConstructorArguments) => ELK;
+const require = createRequire(import.meta.url);
+// Required on first use, not imported: elkjs declares no module type, so for an import Node parses all 1.6 MB of it
+// an extra time to find out, and most commands never lay out with it.
+const elkApi = () => require('elkjs/lib/elk-api.js') as ElkClass;
+const elkBundled = () => require('elkjs/lib/elk.bundled.js') as ElkClass;
 
 /** ELK recurses along each connected run of the graph: a few hundred connected nodes overflow Node's ~1 MB stack. */
 const ELK_STACK_MB = 256;
@@ -25,10 +30,10 @@ elk.onmessage = ({ data }) => {
 parentPort.on('message', (msg) => elk.postMessage(msg));
 `;
 
-function threadElk(workerUrl: string): { elk: InstanceType<typeof ElkBundled>; dispose: () => void } {
+function threadElk(workerUrl: string): { elk: ELK; dispose: () => void } {
   const thread = new Thread(NODE_THREAD, { eval: true, workerData: workerUrl, resourceLimits: { stackSizeMb: ELK_STACK_MB } });
   const port = threadPort(thread);
-  const elk = new ElkApi({ workerFactory: () => port as never });
+  const elk = new (elkApi())({ workerFactory: () => port as never });
   return { elk, dispose: () => elk.terminateWorker() };
 }
 
@@ -36,10 +41,10 @@ function threadElk(workerUrl: string): { elk: InstanceType<typeof ElkBundled>; d
  * ELK in-process where a global `self` exists: its worker script, run with `self` hidden, exports the in-process worker
  * instead of taking over `self.onmessage`. Bun's large-graph host on Windows, where the child process (a POSIX shell with ulimit) isn't available.
  */
-function mainThreadElk(workerUrl: string): InstanceType<typeof ElkBundled> {
+function mainThreadElk(workerUrl: string): ELK {
   const mod: { exports: { Worker?: new () => unknown } } = { exports: {} };
   new Function('self', 'module', 'exports', readFileSync(workerUrl, 'utf8'))(undefined, mod, mod.exports);
-  return new ElkApi({ workerFactory: () => new mod.exports.Worker!() as never });
+  return new (elkApi())({ workerFactory: () => new mod.exports.Worker!() as never });
 }
 
 /** Bun's stack is fixed at startup by the OS limit and a JavaScriptCore option, and its workers ignore stack limits. */
@@ -63,8 +68,8 @@ process.stdin.on('data', (c) => (input += c)).on('end', () =>
 `;
 
 /** For Bun's large graphs: ELK in a child Bun started with room for its recursion (the densest need ~100 MB). */
-function childElk(workerUrl: string): { elk: InstanceType<typeof ElkBundled>; dispose: () => void } {
-  const apiUrl = createRequire(import.meta.url).resolve('elkjs/lib/elk-api.js');
+function childElk(workerUrl: string): { elk: ELK; dispose: () => void } {
+  const apiUrl = require.resolve('elkjs/lib/elk-api.js');
   // The option only when the limit rose: telling JavaScriptCore the stack is bigger than it is crashes instead of throwing.
   const script = `if ulimit -s ${BUN_STACK_KB} 2>/dev/null; then export BUN_JSC_maxPerThreadStackUsage=${BUN_STACK_KB * 1024}; fi; exec "$0" -e "$1" "$2" "$3"`;
   const live = new Set<ChildProcess>();
@@ -82,14 +87,14 @@ function childElk(workerUrl: string): { elk: InstanceType<typeof ElkBundled>; di
 // (Bun, Deno), hijacks `self.onmessage` and never exports its in-process worker. Give those runtimes
 // a real Worker instead (a roomier child process for a large graph, above). Node keeps the in-process one, except for a large graph: that gets a thread with room for
 // ELK's recursion (starting one costs more than laying out a small graph).
-export function createElk(large: boolean): { elk: InstanceType<typeof ElkBundled>; dispose: () => void } {
+export function createElk(large: boolean): { elk: ELK; dispose: () => void } {
   const g = globalThis as { self?: unknown; document?: unknown; Worker?: unknown };
   const node = g.self === undefined && g.document === undefined;
-  if (node ? !large : g.document !== undefined || g.Worker === undefined) return { elk: new ElkBundled(), dispose: () => {} };
-  const workerUrl = createRequire(import.meta.url).resolve('elkjs/lib/elk-worker.min.js');
+  if (node ? !large : g.document !== undefined || g.Worker === undefined) return { elk: new (elkBundled())(), dispose: () => {} };
+  const workerUrl = require.resolve('elkjs/lib/elk-worker.min.js');
   if (node) return threadElk(workerUrl);
   if (large) return process.platform === 'win32' ? { elk: mainThreadElk(workerUrl), dispose: () => {} } : childElk(workerUrl);
-  const elk = new ElkApi({ workerUrl });
+  const elk = new (elkApi())({ workerUrl });
   // A real Worker keeps the process alive until terminated; the in-process one has no terminate().
   return { elk, dispose: () => elk.terminateWorker() };
 }
