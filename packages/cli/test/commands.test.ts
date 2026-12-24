@@ -87,7 +87,7 @@ describe('deliver', () => {
     const r = await deliverCommand(file('big.json', big), { template: TEMPLATE, progress: (l) => lines.push(l) });
     expect(r.code).toBe(0);
     expect(lines).toEqual(['laying out 61 nodes and 60 connections; a diagram this size can take a while']);
-  }, 30_000);
+  });
 
   it('gives no slow-layout notice for kinds that never reach the slow layout', async () => {
     const lines: string[] = [];

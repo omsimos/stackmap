@@ -1,10 +1,8 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import * as fc from 'fast-check';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { commerceApiLayout } from '../samples/commerce-api.layout';
 import { ViewerShell } from './ViewerShell';
-
-vi.setConfig({ testTimeout: 20_000 });
 
 const anyCard = fc.constantFrom(...commerceApiLayout.draft.nodes.map((n) => n.id));
 const card = (id: string) => document.querySelector<HTMLElement>(`.sm-card[data-card-id="${id}"]`)!;
