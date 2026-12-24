@@ -8,8 +8,8 @@ import { embedDiagram } from './embed';
 import { formatDiagnostic, summary } from './format';
 import { CliError, readText, writeAtomic } from './io';
 import { locateJsonError } from './json-error';
+import { printable, printableJson } from './printable';
 import { plain, type Style } from './style';
-import { printable, printableJson } from './view/printable';
 
 export interface CommandResult {
   code: 0 | 1 | 2;
@@ -17,7 +17,7 @@ export interface CommandResult {
   stderr: string;
 }
 
-export const validateFile = (path: string): ValidationResult => validateText(readText(path));
+const validateFile = (path: string): ValidationResult => validateText(readText(path));
 
 export function validateText(text: string): ValidationResult {
   let input: unknown;
@@ -59,7 +59,7 @@ function landing(p: string): string {
 }
 
 const report = (diagnostics: Diagnostic[]) => diagnostics.map((d) => `${formatDiagnostic(d)}\n`).join('');
-export const validationReport = (diagnostics: Diagnostic[]) => `${report(diagnostics)}${summary(diagnostics)}\n`;
+const validationReport = (diagnostics: Diagnostic[]) => `${report(diagnostics)}${summary(diagnostics)}\n`;
 
 export async function validateCommand(path: string, { json }: { json: boolean }): Promise<CommandResult> {
   try {
@@ -72,7 +72,7 @@ export async function validateCommand(path: string, { json }: { json: boolean })
 }
 
 /** Tells `progress` a large layout is starting: the result only prints once it is done, and a big diagram looks hung. */
-export function announceLayout(draft: DiagramDraft, progress?: (line: string) => void): void {
+function announceLayout(draft: DiagramDraft, progress?: (line: string) => void): void {
   if (progress && isLarge(draft))
     progress(`laying out ${draft.nodes.length} nodes and ${draft.edges.length} connections; a diagram this size can take a while`);
 }

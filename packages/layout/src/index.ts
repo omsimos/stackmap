@@ -8,8 +8,6 @@ import { crosses, simplify } from './route';
 import { layoutSequence } from './sequence';
 
 export { isLarge } from './graph';
-export * from './cells';
-export { routeCells } from './cell-labels';
 
 /** Vertical space reserved at the top of a group for its label. */
 export const GROUP_LABEL_BAND = 48;

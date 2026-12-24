@@ -1,5 +1,5 @@
 import type { Diagnostic } from '@stackmap/schema';
-import { printable } from './view/printable';
+import { printable } from './printable';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 

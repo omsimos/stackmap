@@ -5,8 +5,7 @@ import * as fc from 'fast-check';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { DiagramDraft } from '@stackmap/core';
 import { run } from '../src/run';
-import { text } from './arbitraries';
-import { CONTROL } from './view/hostile';
+import { CONTROL, text } from './arbitraries';
 
 vi.mock('../src/open', () => ({ openInBrowser: async (file: string) => `failed (spawn ${file})` }));
 // The build puts the viewer beside the bundle; the sources have none.
@@ -37,7 +36,7 @@ beforeEach(() => {
 });
 
 const FORGED = 'FORGED';
-const hostile = fc.oneof(text({ controls: true }), text({ controls: true }).map((s) => `${s}\n${FORGED}`));
+const hostile = fc.oneof(text(), text().map((s) => `${s}\n${FORGED}`));
 const valid: DiagramDraft = { kind: 'architecture', title: 'T', nodes: [{ id: 'a', type: 'service', card: { title: 'A' } }], edges: [] };
 const [node] = valid.nodes;
 const PLACES: Record<string, (words: string) => unknown> = {
@@ -55,7 +54,6 @@ const COMMANDS: Record<string, (file: string) => string[]> = {
   'validate as JSON': (file) => ['validate', file, '--json'],
   deliver: (file) => ['deliver', file, '--open'],
   serve: (file) => ['serve', file, '--port=0'],
-  view: (file) => ['view', file, '--print'],
   'no command': (file) => [file],
   'an unknown option': (file) => ['validate', `--${file}`],
 };
