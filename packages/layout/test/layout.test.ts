@@ -312,7 +312,7 @@ describe('layoutDiagram', () => {
         expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
       }
     for (const e of edges) expect(out.edges[e.id]!.length).toBeGreaterThanOrEqual(2);
-  }, 30_000);
+  });
 
   it('lays out the largest diagram the schema allows without overflowing the stack', async () => {
     // 500 nodes and 2000 edges between random pairs, the schema's most: minutes with the small-diagram settings, and

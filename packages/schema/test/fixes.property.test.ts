@@ -32,17 +32,26 @@ type Finding = ReturnType<typeof findings>[number];
 const REVEALS = new Set(['remove the group', 'reorder the messages so the band is contiguous']);
 const everyId = (value: unknown) => places(value).flatMap((p) => (p.path.at(-1) === 'id' ? [p.value] : []));
 
+interface Before {
+  value: unknown;
+  found: Finding[];
+  taken: Set<string>;
+  ids: unknown[];
+}
+const stateOf = (value: unknown): Before => {
+  const found = findings(value);
+  return { value, found, taken: new Set(found.map((d) => d.byPlace)), ids: everyId(value) };
+};
+
 /** What is wrong with `after`, reached by taking `fix` for `finding`: the finding itself, or what the fix brought with it. */
-function trouble(value: unknown, finding: Finding, fix: string, after: unknown): string[] {
-  const before = findings(value);
+function trouble({ value, found: before, taken, ids }: Before, finding: Finding, fix: string, after: unknown): string[] {
   const left = findings(after);
   const times = (ds: Finding[], { byId }: Finding) => ds.filter((d) => d.byId === byId).length;
-  const taken = new Set(before.map((d) => d.byPlace));
-  const idAt = ({ path }: Finding) => everyId(value).filter((id) => id === valueAt(value, [...path.slice(0, 2), 'id']));
+  const idAt = ({ path }: Finding) => ids.filter((id) => id === valueAt(value, [...path.slice(0, 2), 'id']));
   // While the schema rejects a diagram the later rules say nothing, so what they find then was there all along,
   // unless it is about the very value the fix proposed.
   const unread = before.some((d) => d.code.startsWith('schema/'));
-  const proposed = fix.startsWith('use one of') || (fix.startsWith('use a lowercase id') && everyId(value).includes(finding.evidence.received));
+  const proposed = fix.startsWith('use one of') || (fix.startsWith('use a lowercase id') && ids.includes(finding.evidence.received));
   // A list or an object that moves is read only once it is in place.
   const movedTo = /^(?:move|rename) "/.test(fix) ? [...fix.matchAll(/"(\w+)"/g)].map((m) => m[1]!) : [];
   const brought = left.filter((d) => {
@@ -60,12 +69,12 @@ function trouble(value: unknown, finding: Finding, fix: string, after: unknown):
 }
 
 function expectFixesToWork(value: unknown, family: string) {
-  const before = findings(value);
-  const each = new Map(before.filter((d) => d.code.startsWith(family)).map((d) => [d.byId, d]));
+  const before = stateOf(value);
+  const each = new Map(before.found.filter((d) => d.code.startsWith(family)).map((d) => [d.byId, d]));
   for (const finding of each.values()) {
     expect(finding.allowedFixes, finding.byId).not.toEqual([]);
     for (const fix of finding.allowedFixes) {
-      const outcomes = applyFix(value, finding, fix)?.map((after) => trouble(value, finding, fix, after));
+      const outcomes = applyFix(value, finding, fix)?.map((after) => trouble(before, finding, fix, after));
       if (!outcomes) continue;
       const works = leavesChoice(fix) ? outcomes.some((t) => !t.length) : outcomes.every((t) => !t.length);
       expect(works, `${finding.byId}: ${fix}\n${outcomes.flat().join('\n')}`).toBe(true);
@@ -79,7 +88,7 @@ describe('taking a suggested fix as written clears its finding and brings no new
       fc.property(family === 'schema/' ? nearlyValid : input, (value) => expectFixesToWork(value, family)),
       { numRuns: 400 },
     );
-  }, 20_000);
+  });
 });
 
 const step = (id: string, rest: object = {}) => ({ id, type: 'service', card: { title: id }, ...rest });

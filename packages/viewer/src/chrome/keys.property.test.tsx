@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import * as fc from 'fast-check';
 import { useRef } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { DiagramCanvas } from '../canvas/DiagramCanvas';
 import { ExploreProvider } from '../explore/ExploreContext';
 import { ViewerScope } from '../explore/scope';
@@ -9,8 +9,6 @@ import { commerceApiLayout } from '../samples/commerce-api.layout';
 import { Inspector } from './Inspector';
 import { Toolbar } from './Toolbar';
 import { ViewerShell } from './ViewerShell';
-
-vi.setConfig({ testTimeout: 30_000 });
 
 const runs = { numRuns: 40 };
 

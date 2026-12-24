@@ -8,8 +8,6 @@ import { isRouting, type ExploreAction } from '../explore/state';
 import { HELD, isHeld } from './keys.arbitrary';
 import { Toolbar } from './Toolbar';
 
-vi.setConfig({ testTimeout: 20_000 });
-
 const entrances = vi.hoisted(() => [] as boolean[]);
 vi.mock('../motion/useEnter', async () => {
   const { useState } = await import('react');

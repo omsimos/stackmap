@@ -6,8 +6,6 @@ import { drafts } from '../explore/draft.arbitrary';
 import { ExploreProvider, useExplore, type Explore } from '../explore/ExploreContext';
 import { PresentBar } from './Presentation';
 
-vi.setConfig({ testTimeout: 20_000 });
-
 const runs = { numRuns: 60 };
 const STEP_KEYS = ['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', ' ', 'Home', 'End'] as const;
 

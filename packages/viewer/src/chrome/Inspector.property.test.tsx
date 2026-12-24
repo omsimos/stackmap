@@ -1,15 +1,13 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import * as fc from 'fast-check';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CardData, DiagramDraft, DiagramNode } from '@stackmap/core';
 import { sessions } from '../explore/draft.arbitrary';
 import { ExploreProvider, useExplore, type Explore } from '../explore/ExploreContext';
 import type { ExploreAction } from '../explore/state';
 import { commerceApiLayout } from '../samples/commerce-api.layout';
 import { Inspector } from './Inspector';
-
-vi.setConfig({ testTimeout: 20_000 });
 
 function open(draft: DiagramDraft) {
   cleanup();

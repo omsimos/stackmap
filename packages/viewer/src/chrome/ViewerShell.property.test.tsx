@@ -10,8 +10,6 @@ import { commerceApiLayout } from '../samples/commerce-api.layout';
 import { HELD, isHeld } from './keys.arbitrary';
 import { ViewerShell } from './ViewerShell';
 
-vi.setConfig({ testTimeout: 20_000 });
-
 const seen = vi.hoisted(() => ({ stages: [] as string[], chromeEntrances: 0 }));
 vi.mock('../canvas/DiagramCanvas', () => ({
   DiagramCanvas: ({ stage, chrome, children }: { stage: string; chrome: boolean; children: ReactNode }) => {
