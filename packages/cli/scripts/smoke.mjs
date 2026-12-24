@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GALLERY } from '../../core/src/samples/gallery.ts';
 import { commerceApi, groupedPlatform } from '../../core/src/samples/index.ts';
 
@@ -26,4 +26,13 @@ for (const [name, draft] of Object.entries({ 'commerce-api': commerceApi, 'group
   check(a.equals(b), `${name} is byte-identical across runs`);
   check(receipts[0].includes(`sha256 ${createHash('sha256').update(a).digest('hex')}`), `${name} receipt hash`);
 }
+
+// Loading either of these at start-up doubles the time of every command that doesn't need it.
+const probe = `
+  import { createRequire } from 'node:module';
+  await import(${JSON.stringify(pathToFileURL(cli).href)});
+  console.log(JSON.stringify([...process.moduleLoadList, ...Object.keys(createRequire(import.meta.url).cache)]));
+`;
+const loaded = execFileSync('node', ['--input-type=module', '-e', probe, 'cli', 'validate', join(dir, 'commerce-api.json')], { encoding: 'utf8' });
+for (const [what, module] of Object.entries({ 'the layout engine': 'elkjs', "Node's web client": 'undici' })) check(!loaded.includes(module), `validate loads ${what}`);
 console.log(`✓ smoke: deliver is deterministic (${dir})`);

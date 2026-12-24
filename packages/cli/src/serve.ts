@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createServer, type ServerResponse } from 'node:http';
+import type { Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename } from 'node:path';
 import type { Diagnostic } from '@stackmap/schema';
@@ -47,7 +47,7 @@ export function isLocalHost(host: string | undefined, port: number): boolean {
   return suffixes.some((s) => host === `127.0.0.1${s}` || host === `localhost${s}`);
 }
 
-function listen(server: ReturnType<typeof createServer>, port: number): Promise<number> {
+function listen(server: Server, port: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const tryPort = (p: number, left: number) => {
       const onError = (e: NodeJS.ErrnoException) => {
@@ -120,6 +120,8 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
   await watcher.ready;
 
   let bound = 0;
+  // Not a static import: that makes Node load its whole web client, 20 ms on every command.
+  const { createServer } = await import('node:http');
   const server = createServer((req, res) => {
     if (!isLocalHost(req.headers.host, bound)) {
       res.writeHead(403, { 'content-type': 'text/plain' });
