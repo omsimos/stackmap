@@ -7,6 +7,18 @@ import { flowPosition, revealScene, type RevealTargets } from './motion';
 const keysOf = (scene: Scene) =>
   new Set([...scene.frames.map((f) => `f:${f.id}`), ...scene.cards.map((c) => `n:${c.node.id}`), ...scene.edges.map((e) => `e:${e.id}`)]);
 
+/** Everything under `root` that matches `selector`, by what `keyOf` reads from it: one search instead of one per id. */
+function elementsBy<T extends HTMLElement | SVGElement>(root: HTMLElement, selector: string, keyOf: (data: DOMStringMap) => string | undefined): Map<string, T[]> {
+  const found = new Map<string, T[]>();
+  for (const el of root.querySelectorAll<T>(selector)) {
+    const key = keyOf(el.dataset)!;
+    const same = found.get(key);
+    if (same) same.push(el);
+    else found.set(key, [el]);
+  }
+  return found;
+}
+
 /**
  * Plays the intro wave the first time a diagram is on screen; afterwards only what is new animates in. That holds
  * for a new `scene` on the same canvas and across `stackmap serve`'s live reload, which restores the camera
@@ -27,7 +39,11 @@ export function useSceneReveal(root: RefObject<HTMLElement | null>, scene: Scene
     if (readLiveConfig(document)) storeShown(ids);
 
     const fresh = (key: string) => !prev?.has(key);
-    const q = <T extends Element = HTMLElement>(sel: string) => el.querySelector<T>(sel);
+    const frames = elementsBy<HTMLElement>(el, '[data-frame-id]', (d) => d.frameId);
+    const cards = elementsBy<HTMLElement>(el, '.sm-card[data-card-id]', (d) => d.cardId);
+    const marks = elementsBy<HTMLElement>(el, '[data-handle-of], [data-start-mark]', (d) => d.handleOf ?? d.startMark);
+    const paths = elementsBy<SVGPathElement>(el, 'path[data-edge-id]', (d) => d.edgeId);
+    const labels = elementsBy<HTMLElement>(el, '[data-edge-label]', (d) => d.edgeLabel);
     // A sequence reads in time: participants arrive together, then messages draw top to bottom.
     const sequence = scene.kind === 'sequence';
     const pos = (r: Rect) => (sequence ? 0 : flowPosition(scene.direction, r));
@@ -36,21 +52,20 @@ export function useSceneReveal(root: RefObject<HTMLElement | null>, scene: Scene
 
     const targets: RevealTargets = { items: [], edges: [] };
     for (const f of scene.frames) {
-      const node = fresh(`f:${f.id}`) && q(`[data-frame-id="${CSS.escape(f.id)}"]`);
+      const node = fresh(`f:${f.id}`) && frames.get(f.id)?.[0];
       if (node) targets.items.push({ el: node, at: start(f.rect), kind: 'frame' });
     }
     for (const c of scene.cards) {
       if (!fresh(`n:${c.node.id}`)) continue;
-      const node = q(`.sm-card[data-card-id="${CSS.escape(c.node.id)}"]`);
+      const node = cards.get(c.node.id)?.[0];
       if (node) targets.items.push({ el: node, at: pos(c.rect), kind: 'card' });
       // Route-end dots and a start marker belong to their card: they arrive with it, not before.
-      for (const mark of el.querySelectorAll<HTMLElement>(`[data-handle-of="${CSS.escape(c.node.id)}"], [data-start-mark="${CSS.escape(c.node.id)}"]`))
-        targets.items.push({ el: mark, at: pos(c.rect), kind: 'card' });
+      for (const mark of marks.get(c.node.id) ?? []) targets.items.push({ el: mark, at: pos(c.rect), kind: 'card' });
     }
     for (const e of scene.edges) {
-      const path = fresh(`e:${e.id}`) && q<SVGPathElement>(`path[data-edge-id="${CSS.escape(e.id)}"]`);
+      const path = fresh(`e:${e.id}`) && paths.get(e.id)?.[0];
       if (!path) continue;
-      const label = q(`[data-edge-label="${CSS.escape(e.id)}"]`) ?? undefined;
+      const label = labels.get(e.id)?.[0];
       // Dashed and dotted connections fade in: drawing them would show a solid line that snaps to dashes.
       const at = sequence ? e.points[0]!.y : undefined;
       targets.edges.push({ el: path, from: at ?? centre.get(e.from) ?? 0, to: at ?? centre.get(e.to) ?? 0, async: e.kind !== 'sync', label });
