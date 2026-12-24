@@ -2,7 +2,7 @@ import { runApp, type Frame, type Key } from 'tui';
 import { isLaneKind, type DiagramDraft } from '@stackmap/core';
 import { layoutCells } from '@stackmap/layout';
 import { announceLayout, validateFile, type CommandResult } from '../commands';
-import { formatDiagnostic, summary } from '../format';
+import { formatDiagnostic } from '../format';
 import { undrawnKind } from '../view-gate';
 import { watchFile } from '../watch';
 import { createViewApp, type ViewApp } from './app';
@@ -47,8 +47,8 @@ async function reload(file: string, app: ViewApp): Promise<string | null> {
     return (e as Error).message;
   }
   if (!result.ok || !result.diagram) {
-    const error = result.diagnostics.find((d) => d.severity === 'error');
-    return error ? formatDiagnostic(error).split('\n').map((line) => line.trim()).join(' · ') : summary(result.diagnostics);
+    const error = result.diagnostics.find((d) => d.severity === 'error')!;
+    return formatDiagnostic(error).split('\n').map((line) => line.trim()).join(' · ');
   }
   if (isLaneKind(result.diagram.kind)) return undrawnKind(result.diagram.kind);
   app.show(await layoutCells(result.diagram, tuiMetrics));

@@ -1,5 +1,4 @@
 import { memo, useRef, type PointerEvent } from 'react';
-import type { Rect } from '@stackmap/core';
 import { PANEL_CLASS, PANEL_STYLE } from '../chrome/ui';
 import type { Emphasis } from '../explore/emphasis';
 import { edgeStroke } from './ArrowMarker';
@@ -10,14 +9,12 @@ import { useViewport } from './ViewportContext';
 const WIDTH = 200;
 const PAD = 24;
 
-const attrs = (r: Rect) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
-
 // Everything but the viewport box, memoised: the radar re-renders on every pan/zoom frame, the diagram doesn't change.
 const RadarLayer = memo(function RadarLayer({ scene, emphasis }: { scene: Scene; emphasis: Emphasis }) {
   return (
     <>
         {[...scene.lanes, ...(scene.phaseStyle === 'band' ? scene.phases : [])].map((l) => (
-          <rect key={`l:${l.id}`} {...attrs(l.rect)} rx={16} style={{ fill: 'var(--sm-group-fill)', stroke: 'var(--sm-panel-border)' }} vectorEffect="non-scaling-stroke" />
+          <rect key={`l:${l.id}`} {...l.rect} rx={16} style={{ fill: 'var(--sm-group-fill)', stroke: 'var(--sm-panel-border)' }} vectorEffect="non-scaling-stroke" />
         ))}
         {scene.lifelines.map((l) => (
           <line key={`ll:${l.node}`} x1={l.x} x2={l.x} y1={l.top} y2={l.bottom} vectorEffect="non-scaling-stroke" style={{ stroke: 'var(--sm-group-border)', strokeWidth: 1 }} />
@@ -25,7 +22,7 @@ const RadarLayer = memo(function RadarLayer({ scene, emphasis }: { scene: Scene;
         {scene.frames.map((f) => (
           <rect
             key={f.id}
-            {...attrs(f.rect)}
+            {...f.rect}
             rx={18}
             vectorEffect="non-scaling-stroke"
             style={{ fill: 'none', stroke: 'var(--sm-group-border)', strokeWidth: 1, strokeDasharray: '3 2' }}
@@ -48,7 +45,7 @@ const RadarLayer = memo(function RadarLayer({ scene, emphasis }: { scene: Scene;
             key={card.node.id}
             className="sm-minimap-card"
             data-dim={emphasis.nodes.get(card.node.id) === 'dim' || undefined}
-            {...attrs(card.rect)}
+            {...card.rect}
             rx={14}
             style={{ fill: `var(--sm-${card.node.type}-accent)`, opacity: emphasis.nodes.get(card.node.id) === 'dim' ? 0.2 : 0.8 }}
           />
@@ -85,11 +82,11 @@ export function Minimap({ scene, emphasis }: { scene: Scene; emphasis: Emphasis 
     if (!p) return;
     dragging.current = true;
     e.currentTarget.setPointerCapture(e.pointerId);
-    centerOn({ x: p.x, y: p.y });
+    centerOn(p);
   };
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
     const p = dragging.current && toDiagram(e);
-    if (p) centerOn({ x: p.x, y: p.y }, { instant: true });
+    if (p) centerOn(p, { instant: true });
   };
   const stop = () => void (dragging.current = false);
 
@@ -112,7 +109,7 @@ export function Minimap({ scene, emphasis }: { scene: Scene; emphasis: Emphasis 
         {/* --sm-text instead of a fixed translucent black: the React Flow mask vanished on dark panels. */}
         <rect
           className="sm-minimap-viewport"
-          {...attrs(view)}
+          {...view}
           vectorEffect="non-scaling-stroke"
           style={{ fill: 'var(--sm-text)', fillOpacity: 0.06, stroke: 'var(--sm-text)', strokeOpacity: 0.7, strokeWidth: 1.5 }}
         />

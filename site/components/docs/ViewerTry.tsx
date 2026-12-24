@@ -1,12 +1,11 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Link2, MousePointerClick, PanelsTopLeft, Play, Route, Search, Waypoints } from 'lucide-react';
+import { MousePointerClick, PanelsTopLeft, Play, Route, Search, Waypoints } from 'lucide-react';
 import { KIND_LABELS, type LaidOutDiagram } from '@stackmap/core';
-import { formatHash } from '@stackmap/viewer/src/explore/state';
 import type { StaticDiagram } from '@/lib/data/static-html';
-import { EmbeddedViewer } from '@/components/viewer/EmbeddedViewer';
-import { useTry, type Showcase, type Try } from '@/components/viewer/useTry';
+import { Address, EmbeddedViewer } from '@/components/viewer/EmbeddedViewer';
+import { useTry, type Try } from '@/components/viewer/useTry';
 
 const icon = (I: typeof Play) => <I size={16} strokeWidth={1.75} aria-hidden="true" />;
 
@@ -71,14 +70,14 @@ const FEATURES: { id: Try; label: string; icon: ReactNode; title: string; desc: 
   },
 ];
 
-function Features({ show }: { show: Showcase }) {
-  const { on, go, shown, state } = useTry(show);
+function Features() {
+  const { on, go, shown } = useTry();
   const f = FEATURES.find((x) => x.id === (shown ?? 'select'))!;
   return (
     <div className="vf">
-      <div className="vf-g pnl" role="group" aria-label="Show a feature">
+      <div className="pills pnl" role="group" aria-label="Show a feature">
         {FEATURES.map((x) => (
-          <button key={x.id} type="button" className="vf-b" aria-pressed={on(x.id)} onClick={() => go(x.id)}>
+          <button key={x.id} type="button" className="pill try-b" aria-pressed={on(x.id)} onClick={() => go(x.id)}>
             {x.icon}
             <span>{x.label}</span>
           </button>
@@ -96,24 +95,17 @@ function Features({ show }: { show: Showcase }) {
           ))}
         </p>
       </div>
-      <p className="vf-url">
-        <span className="u mono">
-          <Link2 size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span>
-            diagram.html<b>{formatHash(state) || '#'}</b>
-          </span>
-        </span>
-      </p>
+      <Address className="vf-url" />
     </div>
   );
 }
 
 /** The docs' viewer: the landing's diagram in the real viewer, with buttons that show each feature and the link it makes. */
-export function ViewerTry({ diagram, still, show }: { diagram: LaidOutDiagram; still: StaticDiagram; show: Showcase }) {
+export function ViewerTry({ diagram, still }: { diagram: LaidOutDiagram; still: StaticDiagram }) {
   return (
     <div className="vd">
       <EmbeddedViewer diagram={diagram} still={still} crumb={`stackmap › ${KIND_LABELS[diagram.draft.kind]}`}>
-        <Features show={show} />
+        <Features />
       </EmbeddedViewer>
     </div>
   );

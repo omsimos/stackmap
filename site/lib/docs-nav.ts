@@ -1,6 +1,6 @@
 import { DIAGRAM_KINDS, KIND_LABELS, type DiagramKind } from '@stackmap/core';
 
-export interface DocSection {
+interface DocSection {
   id: string;
   label: string;
 }
@@ -12,7 +12,7 @@ export interface DocPage {
   sections: DocSection[];
 }
 
-export type DocGroup = 'Get started' | 'Diagram kinds' | 'Reference';
+type DocGroup = 'Get started' | 'Diagram kinds' | 'Reference';
 
 const s = (id: string, label: string): DocSection => ({ id, label });
 
@@ -88,14 +88,8 @@ export const DOC_PAGES: DocPage[] = [
 
 export const DOC_GROUPS: DocGroup[] = ['Get started', 'Diagram kinds', 'Reference'];
 
-export function docPage(href: string): DocPage {
-  const page = DOC_PAGES.find((p) => p.href === href);
-  if (!page) throw new Error(`no docs page ${href}`);
-  return page;
-}
-
 /** The pages either side; the last page leads on to the examples. */
-export function neighbours(href: string): { prev?: { href: string; title: string }; next?: { href: string; title: string } } {
+export function neighbours(href: string): { prev?: { href: string; title: string }; next: { href: string; title: string } } {
   const i = DOC_PAGES.findIndex((p) => p.href === href);
   const prev = DOC_PAGES[i - 1];
   const next = DOC_PAGES[i + 1] ?? { href: '/examples', title: 'Examples' };

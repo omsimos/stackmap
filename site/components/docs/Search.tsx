@@ -164,7 +164,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
                 <span className="pal-ic" aria-hidden="true">
                   <Icon size={16} strokeWidth={1.75} />
                 </span>
-                <span className="pal-tx">
+                <span className="col">
                   <span className="pal-t">{r.entry.title}</span>
                   <span className="pal-s">{r.entry.context}</span>
                 </span>

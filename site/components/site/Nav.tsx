@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { GitHubIcon } from '@/components/ui/icons';
+import { useMarker } from '@/components/ui/useMarker';
 import { LINKS } from './links';
 import { Lockup } from './Lockup';
 import { ThemeButton } from './theme';
@@ -49,8 +50,7 @@ export function Nav() {
   const [open, setOpen] = useState(false);
   const header = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const links = useRef<HTMLElement>(null);
-  const marker = useRef<HTMLElement>(null);
+  const marker = useMarker('[aria-current="true"]', spy);
 
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -69,23 +69,6 @@ export function Nav() {
     };
   }, [open]);
 
-  // The marker slides under the section's link; it is placed by measuring, so web fonts and resizes re-place it.
-  useLayoutEffect(() => {
-    const place = () => {
-      const m = marker.current;
-      const a = spy && links.current?.querySelector<HTMLElement>(`[data-spy-link="${spy}"]`);
-      if (!m) return;
-      if (!a) return void (m.style.opacity = '0');
-      m.style.opacity = '1';
-      m.style.width = `${a.offsetWidth}px`;
-      m.style.translate = `${a.offsetLeft}px 0`;
-    };
-    place();
-    void document.fonts?.ready.then(place);
-    addEventListener('resize', place);
-    return () => removeEventListener('resize', place);
-  }, [spy]);
-
   const current = (i: (typeof ITEMS)[number]) => {
     if ('page' in i) return i.page(path) ? ('page' as const) : undefined;
     return landing && spy === i.spy ? ('true' as const) : undefined;
@@ -93,14 +76,14 @@ export function Nav() {
 
   return (
     <header ref={header} className="nav">
-      <div className="nav-in">
+      <div className="wrap nav-in">
         <Link href="/" aria-label="stackmap home" className="nav-id pnl">
           <Lockup height={24} />
         </Link>
-        <nav ref={links} aria-label="Site" className="nav-links pnl">
+        <nav aria-label="Site" className="nav-links pnl">
           <i ref={marker} className="nav-ind" aria-hidden="true" style={{ opacity: 0 }} />
           {ITEMS.map((i) => (
-            <Link key={i.href} href={i.href} className="lnk" aria-current={current(i)} data-spy-link={'spy' in i ? i.spy : undefined}>
+            <Link key={i.href} href={i.href} className="lnk" aria-current={current(i)}>
               {i.label}
             </Link>
           ))}

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { CopyButton } from '@/components/ui/CopyButton';
 import '@/components/ui/code.css';
 
@@ -30,12 +31,8 @@ export function H2({ id, children, sub = false }: { id: string; children: ReactN
   );
 }
 
-export function H3({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <h3 className="d-h3" id={id}>
-      {children}
-    </h3>
-  );
+export function H3({ children }: { children: ReactNode }) {
+  return <h3 className="d-h3">{children}</h3>;
 }
 
 export function P({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
@@ -98,9 +95,7 @@ export function DocHead({ crumb, title, lede }: { crumb: string; title: string; 
     <header className="d-head">
       <p className="d-crumb">
         Docs
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m9 18 6-6-6-6" />
-        </svg>
+        <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
         {crumb}
       </p>
       <h1 className="d-h1">{title}</h1>

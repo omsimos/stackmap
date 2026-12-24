@@ -1,5 +1,5 @@
 // The wordmark is never typeset (Type rule 06): these are the outlined lockup files.
-export function Lockup({ height = 24 }: { height?: number }) {
+export function Lockup({ height }: { height: number }) {
   const width = Math.round((height * 219) / 48);
   return (
     <>

@@ -13,7 +13,6 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@gsap/react": "^2.1.2",
     "@stackmap/core": "workspace:*",
     "@stackmap/viewer": "workspace:*",
     "geist": "^1.7.2",

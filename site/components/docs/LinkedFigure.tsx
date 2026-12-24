@@ -50,13 +50,13 @@ export function LinkedFigure({ still, url, code, split = true }: { still: Static
 
   return (
     <figure ref={root} className={`lf ${split ? 'split' : ''}`} onPointerLeave={() => light(null)}>
-      <div className="lf-view">
+      <div className="col">
         <div className="lf-bar">
           <Globe size={14} strokeWidth={1.75} aria-hidden="true" />
           <span className="mono">{url}</span>
         </div>
         <div className="lf-stage" onPointerMove={onStage}>
-          <FitDiagram still={still} width={560} height={420} pad={32} fill />
+          <FitDiagram still={still} width={560} height={420} pad={32} />
         </div>
       </div>
       <div className="lf-code" onPointerMove={onCode}>

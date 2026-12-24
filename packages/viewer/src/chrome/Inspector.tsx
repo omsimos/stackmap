@@ -1,5 +1,5 @@
 import { ArrowDownLeft, ArrowUpRight, Copy, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { countByType, TYPE_LABELS, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence } from '@stackmap/core';
 import { focusCard } from '../canvas/SceneLayers';
 import { routeBetween } from '../explore/graph';
@@ -332,14 +332,6 @@ function RouteDetail({ toggle }: { toggle: ReactNode }) {
 const NARROW_COLLAPSED = '@max-2xl:absolute @max-2xl:right-[27px] @max-2xl:bottom-[27px] @max-2xl:z-20';
 const NARROW_OPEN = '@max-2xl:absolute @max-2xl:inset-x-5 @max-2xl:bottom-5 @max-2xl:z-20 @max-2xl:max-h-[min(60%,480px)] @max-2xl:w-auto';
 
-function Toggle({ collapsed, onToggle, ref }: { collapsed: boolean; onToggle: () => void; ref: Ref<HTMLButtonElement> }) {
-  return (
-    <IconButton ref={ref} label={collapsed ? 'Show inspector' : 'Hide inspector'} expanded={!collapsed} onClick={onToggle}>
-      {collapsed ? <PanelRightOpen size={17} strokeWidth={1.75} /> : <PanelRightClose size={17} strokeWidth={1.75} />}
-    </IconButton>
-  );
-}
-
 /**
  * `onToggle` adds the collapse toggle; without it the panel is always open. `placement="static"` leaves the panel
  * where its parent puts it at every width, instead of floating it over a narrow stage. `extra` follows the diagram's
@@ -376,15 +368,14 @@ export function Inspector({
     const motion = swapIn([...(body.current?.children ?? [])] as HTMLElement[]);
     return () => motion.cancel();
   }, [state.selected]);
+  const flip = () => {
+    toggled.current = true;
+    onToggle?.();
+  };
   const toggle = onToggle && (
-    <Toggle
-      ref={toggleRef}
-      collapsed={collapsed}
-      onToggle={() => {
-        toggled.current = true;
-        onToggle();
-      }}
-    />
+    <IconButton ref={toggleRef} label={collapsed ? 'Show inspector' : 'Hide inspector'} expanded={!collapsed} onClick={flip}>
+      {collapsed ? <PanelRightOpen size={17} strokeWidth={1.75} /> : <PanelRightClose size={17} strokeWidth={1.75} />}
+    </IconButton>
   );
   const Title = `h${headingLevel}` as const;
   const narrow = placement === 'auto';
@@ -403,10 +394,7 @@ export function Inspector({
             aria-expanded={false}
             aria-label={`Show inspector: ${showing}`}
             title="Show inspector"
-            onClick={() => {
-              toggled.current = true;
-              onToggle();
-            }}
+            onClick={flip}
             className="sm-press flex h-9 max-w-[220px] items-center gap-2 rounded-xl px-2.5 text-[13px] text-fg hover:bg-page"
           >
             <span className="truncate">{showing}</span>

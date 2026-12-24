@@ -26,7 +26,6 @@ export function NodeCard({ node }: { node: DiagramNode }) {
   const { type, card } = node;
   const tint = (key: 'fill' | 'border' | 'tile' | 'accent') => `var(--sm-${type}-${key})`;
   const { height } = cardSize(card);
-  const hasStats = !!card.stats?.length;
 
   return (
     <div
@@ -70,7 +69,7 @@ export function NodeCard({ node }: { node: DiagramNode }) {
         </div>
       )}
 
-      {hasStats && (
+      {!!card.stats?.length && (
         <div className="shrink-0 px-3" style={{ marginBottom: CARD.statsGap }}>
           <div
             data-testid="card-stats"
@@ -83,9 +82,9 @@ export function NodeCard({ node }: { node: DiagramNode }) {
           >
             <div
               className="grid gap-1.5 p-1.5"
-              style={{ height: CARD.statsTiles, gridTemplateColumns: `repeat(${card.stats!.length}, minmax(0, 1fr))` }}
+              style={{ height: CARD.statsTiles, gridTemplateColumns: `repeat(${card.stats.length}, minmax(0, 1fr))` }}
             >
-              {card.stats!.map((stat, i) => (
+              {card.stats.map((stat, i) => (
                 <div key={i} className="flex min-w-0 flex-col justify-center rounded-lg bg-stage px-2.5">
                   <span className="truncate text-[15px] leading-5 font-medium text-fg tabular-nums" title={stat.value}>
                     {stat.value}

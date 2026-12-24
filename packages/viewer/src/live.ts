@@ -40,11 +40,12 @@ export function readLiveConfig(doc: Document): LiveConfig | null {
 /** A page is stale when the server has a good build other than the one it was served with. */
 export const isStale = (cfg: LiveConfig, s: LiveStatus) => !!s.build && s.build !== 'none' && s.build !== cfg.build;
 
-const session = (): Storage | undefined => {
+/** Null when the browser blocks session storage, or it is full or holds junk: a reload then keeps less, and nothing breaks. */
+const inSession = <T>(use: (s: Storage) => T): T | null => {
   try {
-    return globalThis.sessionStorage;
+    return use(globalThis.sessionStorage);
   } catch {
-    return undefined;
+    return null;
   }
 };
 
@@ -53,20 +54,12 @@ const VIEWPORT_TTL_MS = 10_000;
 
 /** Survives the live reload: the hash keeps selection/view/lens, this keeps the camera. */
 export function storeViewport(t: Transform, now = Date.now()): void {
-  try {
-    session()?.setItem(VIEWPORT_KEY, JSON.stringify({ ...t, at: now }));
-  } catch {
-    // best effort
-  }
+  inSession((s) => s.setItem(VIEWPORT_KEY, JSON.stringify({ ...t, at: now })));
 }
 
 /** Called once the stored camera is applied, so a manual refresh later starts from a fresh fit. */
 export function clearStoredViewport(): void {
-  try {
-    session()?.removeItem(VIEWPORT_KEY);
-  } catch {
-    // best effort
-  }
+  inSession((s) => s.removeItem(VIEWPORT_KEY));
 }
 
 /**
@@ -74,35 +67,26 @@ export function clearStoredViewport(): void {
  * StrictMode (and a re-mount) may call it twice for one page load.
  */
 export function readStoredViewport(now = Date.now()): Transform | null {
-  try {
-    const raw = session()?.getItem(VIEWPORT_KEY);
+  return inSession((s) => {
+    const raw = s.getItem(VIEWPORT_KEY);
     if (!raw) return null;
     const t = JSON.parse(raw) as Transform & { at?: number };
     const fresh = typeof t.at === 'number' && now - t.at >= 0 && now - t.at < VIEWPORT_TTL_MS;
     const valid = [t.x, t.y, t.k].every((n) => typeof n === 'number' && Number.isFinite(n)) && t.k > 0;
     return fresh && valid ? { x: t.x, y: t.y, k: t.k } : null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 /** Ids on screen in a live session, so after the next reload only what is new animates in. */
 export function storeShown(ids: Iterable<string>): void {
-  try {
-    session()?.setItem(SHOWN_KEY, JSON.stringify([...ids]));
-  } catch {
-    // best effort
-  }
+  inSession((s) => s.setItem(SHOWN_KEY, JSON.stringify([...ids])));
 }
 
 export function readShown(): Set<string> | null {
-  try {
-    const raw = session()?.getItem(SHOWN_KEY);
-    const ids: unknown = raw ? JSON.parse(raw) : null;
+  return inSession((s) => {
+    const ids: unknown = JSON.parse(s.getItem(SHOWN_KEY) ?? 'null');
     return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? new Set(ids) : null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 const currentViewport = (doc: Document): Transform | null => {

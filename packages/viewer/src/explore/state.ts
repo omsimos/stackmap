@@ -1,4 +1,4 @@
-import { NODE_TYPES, type NodeType } from '@stackmap/core';
+import type { NodeType } from '@stackmap/core';
 
 export interface ExploreState {
   selected: string | null;
@@ -37,7 +37,7 @@ export type Mode =
   | { kind: 'pickEnd'; from: string }
   | { kind: 'route'; from: string; to: string };
 
-export type ShownRoute = Extract<Mode, { kind: 'route' }>;
+type ShownRoute = Extract<Mode, { kind: 'route' }>;
 
 const NEIGHBOURS: Mode = { kind: 'neighbours' };
 
@@ -134,9 +134,7 @@ export function parseHash(hash: string, known: Known): ExploreState {
   const node = params.get('node');
   const [from, to] = (params.get('route') ?? '').split('~');
   const mode: Mode = from && to && from !== to && known.nodes.has(from) && known.nodes.has(to) ? { kind: 'route', from, to } : NEIGHBOURS;
-  const lens = (params.get('lens') ?? '')
-    .split(',')
-    .filter((t): t is NodeType => (NODE_TYPES as readonly string[]).includes(t) && known.types.has(t as NodeType));
+  const lens = (params.get('lens') ?? '').split(',').filter((t): t is NodeType => (known.types as ReadonlySet<string>).has(t));
   return {
     ...INITIAL,
     view: view && known.views.has(view) ? view : null,

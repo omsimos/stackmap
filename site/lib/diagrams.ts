@@ -16,7 +16,6 @@ export function diagramOf(e: Pick<Entry, 'source' | 'key'>): LaidOutDiagram {
   return d;
 }
 
-export const QUICK_START: LaidOutDiagram = DIAGRAMS.quickStart;
 export const DEMO: LaidOutDiagram = DIAGRAMS.demo;
 export const CHECKOUT: Record<string, LaidOutDiagram> = DIAGRAMS.checkout;
 

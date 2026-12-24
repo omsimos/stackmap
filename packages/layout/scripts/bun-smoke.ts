@@ -1,13 +1,7 @@
 import { deepStrictEqual } from 'node:assert';
-import { commerceApi, groupedPlatform } from '@stackmap/core/samples';
-import { GALLERY } from '@stackmap/core/gallery';
-import { galleryLayouts } from '../../viewer/src/samples/gallery.layout';
-import { commerceApiLayout } from '../../viewer/src/samples/commerce-api.layout';
-import { groupedPlatformLayout } from '../../viewer/src/samples/grouped-platform.layout';
-import { layoutDiagram } from '../src/index';
+import digests from '../test/samples.digest.json';
+import { sampleDigests } from './sample-digests';
 
-// Runs under the Bun runtime (vitest runs under Node), and doubles as a drift check on the baked samples.
-deepStrictEqual(await layoutDiagram(commerceApi), commerceApiLayout);
-deepStrictEqual(await layoutDiagram(groupedPlatform), groupedPlatformLayout);
-for (const [name, draft] of Object.entries(GALLERY)) deepStrictEqual(await layoutDiagram(draft), galleryLayouts[name]);
-console.log('✓ bun runtime: layouts match the baked samples');
+// vitest makes the same check under Node, so together they hold both runtimes to one layout.
+deepStrictEqual(await sampleDigests(), digests);
+console.log('✓ bun runtime: sample layouts match their digests');

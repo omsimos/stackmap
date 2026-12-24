@@ -16,14 +16,14 @@ export const MAX_ZOOM = 2;
 export const ZOOM_STEP = 1.2;
 /** Below this an 11px edge label renders under ~5.5px: unreadable, so the viewer fades labels out. */
 export const LABEL_MIN_ZOOM = 0.5;
-export const FIT_PADDING = 0.15;
+const FIT_PADDING = 0.15;
 const OVERFLOW_GUTTER = 24;
 /** Phone-width stages: fitting a big diagram there lands on the zoom floor, a smear no one can read. */
 export const NARROW_STAGE = 640;
 
 export const clampZoom = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
 
-export interface Inset {
+interface Inset {
   top: number;
   bottom: number;
 }
@@ -41,20 +41,19 @@ export function fitTransform(
   stage: Size,
   {
     inset = { top: 0, bottom: 0 },
-    padding = FIT_PADDING,
     minZoom = MIN_ZOOM,
-  }: { inset?: Inset; padding?: number; minZoom?: number } = {},
+  }: { inset?: Inset; minZoom?: number } = {},
 ): Transform {
   if (stage.width <= 0 || stage.height <= 0 || content.width <= 0 || content.height <= 0) return { x: 0, y: 0, k: 1 };
   const { width: W, height: H } = stage;
   const { width: w, height: h } = content;
-  const half = padding / 2;
+  const half = FIT_PADDING / 2;
   const k = clampZoom(
     Math.max(
       minZoom,
       Math.min(
-        W / (w * (1 + padding)),
-        H / (h * (1 + padding)),
+        W / (w * (1 + FIT_PADDING)),
+        H / (h * (1 + FIT_PADDING)),
         (H - inset.top) / (h * (1 + half)),
         (H - inset.bottom) / (h * (1 + half)),
         (H - inset.top - inset.bottom) / h,

@@ -1,12 +1,12 @@
-import { drawBox, type Frame, Input, type Key, matchesShortcut, type Mouse, type Rect, type StyleInput, text, wrap } from 'tui';
+import { center, drawBox, type Frame, Input, type Key, matchesShortcut, type Mouse, type Rect, type StyleInput, text, wrap } from 'tui';
 import type { DiagramDraft, DiagramEdge, DiagramNode, Evidence, ThemeName } from '@stackmap/core';
 import type { CellLayout, TextMetrics } from '@stackmap/layout';
 import { paletteFor, type CellStyle } from './palette';
 import { printable, urlPath, urlWithoutControls } from './printable';
 import { NO_FOCUS, rasterize, type Focus, type Raster } from './raster';
 
-export interface ViewAppOptions { theme: ThemeName; metrics: TextMetrics; quit: () => void }
-export interface ViewSnapshot {
+interface ViewAppOptions { theme: ThemeName; metrics: TextMetrics; quit: () => void }
+interface ViewSnapshot {
   selected: string | null;
   trace: boolean;
   view: number | null;
@@ -38,7 +38,6 @@ export function evidenceUrl(source: { url: string } | undefined, ev: { file: str
 interface Graph {
   draft: DiagramDraft;
   nodes: Map<string, DiagramNode>;
-  edges: Map<string, DiagramEdge>;
   out: Map<string, DiagramEdge[]>;
   into: Map<string, DiagramEdge[]>;
 }
@@ -50,7 +49,7 @@ function indexGraph(draft: DiagramDraft): Graph {
     out.set(e.from, [...(out.get(e.from) ?? []), e]);
     into.set(e.to, [...(into.get(e.to) ?? []), e]);
   }
-  return { draft, nodes: new Map(draft.nodes.map((n) => [n.id, n])), edges: new Map(draft.edges.map((e) => [e.id, e])), out, into };
+  return { draft, nodes: new Map(draft.nodes.map((n) => [n.id, n])), out, into };
 }
 
 function neighbourhood(graph: Graph, id: string): Focus {
@@ -93,10 +92,9 @@ function viewFocus(graph: Graph, members: string[]): Focus {
 }
 
 const isHex = (color: string | undefined): color is `#${string}` => color?.startsWith('#') === true;
-const styleOf = ({ fg, bg, ...rest }: CellStyle): StyleInput => ({
+const styleOf = ({ fg, ...rest }: CellStyle): StyleInput => ({
   ...rest,
   fg: isHex(fg) ? fg : undefined,
-  bg: isHex(bg) ? bg : undefined,
 });
 const inside = (rect: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
   x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
@@ -114,7 +112,6 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   let layout: CellLayout | null = null;
   let graph: Graph | null = null;
-  let version = 0;
   let selected: string | null = null;
   let trace = false;
   let view: number | null = null;
@@ -125,7 +122,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   let drag: { x: number; y: number; camera: { x: number; y: number }; moved: boolean } | null = null;
   let status: string | null = null;
   let map: Rect = { x: 0, y: 0, columns: 0, rows: 0 };
-  let centring = { x: 0, y: 0 };
+  let shown: Rect = map;
   let cache: { key: string; raster: Raster } | null = null;
 
   const views = () => graph?.draft.views ?? [];
@@ -139,7 +136,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function raster(): Raster | null {
     if (!layout) return null;
-    const key = `${selected}|${trace}|${view}|${version}`;
+    const key = `${selected}|${trace}|${view}`;
     if (cache?.key !== key) cache = { key, raster: rasterize(layout, palette, focus(), metrics) };
     return cache.raster;
   }
@@ -173,9 +170,9 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   }
 
   function cycle(step: 1 | -1) {
-    if (!graph || !layout) return;
+    if (!graph) return;
     const members = view === null ? undefined : new Set(views()[view]?.nodes);
-    const pool = graph.draft.nodes.map((n) => n.id).filter((id) => layout?.nodes[id] && (!members || members.has(id)));
+    const pool = graph.draft.nodes.map((n) => n.id).filter((id) => !members || members.has(id));
     if (!pool.length) return;
     const at = selected ? pool.indexOf(selected) : -1;
     const next = at < 0 ? (step > 0 ? 0 : pool.length - 1) : (at + step + pool.length) % pool.length;
@@ -184,7 +181,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
 
   function nodeAt(x: number, y: number): string | null {
     if (!layout || !inside(area(map), x, y)) return null;
-    const [cx, cy] = [x - map.x - centring.x + camera.x, y - map.y - centring.y + camera.y];
+    const [cx, cy] = [x - shown.x + camera.x, y - shown.y + camera.y];
     return Object.entries(layout.nodes).find(([, card]) => inside(card, cx, cy))?.[0] ?? null;
   }
 
@@ -286,19 +283,17 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
   function drawMap(frame: Frame) {
     const r = raster();
     if (!r) return;
-    const centre = (room: number, size: number) => Math.max(0, Math.floor((room - size) / 2));
-    centring = { x: centre(map.columns, r.w), y: centre(map.rows, r.h) };
-    const columns = Math.min(map.columns, r.w);
-    for (let row = 0; row < Math.min(map.rows, r.h); row++) {
+    shown = center(map, r.w, r.h);
+    for (let row = 0; row < shown.rows; row++) {
       const base = (camera.y + row) * r.w + camera.x;
-      for (let start = 0, end = 0; start < columns; start = end) {
+      for (let start = 0, end = 0; start < shown.columns; start = end) {
         const style = r.st[base + start] ?? null;
         let run = '';
         // A wide character cut by the left edge leaves its second half, `''`, which must still take a column.
-        for (end = start; end < columns && (r.st[base + end] ?? null) === style; end++) {
+        for (end = start; end < shown.columns && (r.st[base + end] ?? null) === style; end++) {
           run += r.ch[base + end] || (end === 0 ? ' ' : '');
         }
-        put(frame, map.x + centring.x + start, map.y + centring.y + row, run, style, map);
+        put(frame, shown.x + start, shown.y + row, run, style, map);
       }
     }
   }
@@ -438,7 +433,7 @@ export function createViewApp(options: ViewAppOptions): ViewApp {
     const openId = view === null ? undefined : views()[view]?.id;
     layout = next;
     graph = indexGraph(next.draft);
-    version++;
+    cache = null;
     const exists = (id: string | null) => (id && graph?.nodes.has(id) ? id : null);
     selected = exists(selected);
     beforeSearch = exists(beforeSearch);

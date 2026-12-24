@@ -41,10 +41,10 @@ export function toggleTheme() {
 }
 
 /** Both icons are in the markup and CSS shows the right one, so the server's render is already correct. */
-export function ThemeButton({ className = 'ib' }: { className?: string }) {
+export function ThemeButton() {
   const theme = useTheme();
   return (
-    <button type="button" className={className} onClick={toggleTheme} aria-label={theme ? `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme` : 'Switch theme'}>
+    <button type="button" className="ib" onClick={toggleTheme} aria-label={theme ? `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme` : 'Switch theme'}>
       <Sun size={17} strokeWidth={1.75} aria-hidden="true" className="on-dark" />
       <Moon size={17} strokeWidth={1.75} aria-hidden="true" className="on-light" />
     </button>

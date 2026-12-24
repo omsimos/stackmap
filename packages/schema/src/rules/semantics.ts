@@ -26,52 +26,29 @@ function duplicates(items: { id: string }[] | undefined, collection: string): Di
   return out;
 }
 
-/** Tarjan's strongly connected components; returns components with more than one node, in discovery order. */
+/** Sets of nodes that all reach each other, each in `nodes` order, a set before those that lead into it (Kosaraju). */
 function cycles(nodes: string[], edges: [string, string][]): string[][] {
-  const adj = new Map(nodes.map((n) => [n, [] as string[]]));
-  for (const [a, b] of edges) if (a !== b && adj.has(a) && adj.has(b)) adj.get(a)!.push(b);
-  let index = 0;
-  const idx = new Map<string, number>();
-  const low = new Map<string, number>();
-  const stack: string[] = [];
-  const on = new Set<string>();
-  const out: string[][] = [];
-  const visit = (v: string) => {
-    idx.set(v, index);
-    low.set(v, index++);
-    stack.push(v);
-    on.add(v);
-    for (const w of adj.get(v)!) {
-      if (!idx.has(w)) {
-        visit(w);
-        low.set(v, Math.min(low.get(v)!, low.get(w)!));
-      } else if (on.has(w)) low.set(v, Math.min(low.get(v)!, idx.get(w)!));
-    }
-    if (low.get(v) === idx.get(v)) {
-      const comp: string[] = [];
-      let w: string;
-      do {
-        w = stack.pop()!;
-        on.delete(w);
-        comp.push(w);
-      } while (w !== v);
-      if (comp.length > 1) out.push(comp.sort((a, b) => nodes.indexOf(a) - nodes.indexOf(b)));
-    }
+  const linked = (pairs: [string, string][]) => {
+    const to = new Map(nodes.map((n) => [n, [] as string[]]));
+    for (const [a, b] of pairs) if (to.has(b)) to.get(a)?.push(b);
+    return to;
   };
-  for (const n of nodes) if (!idx.has(n)) visit(n);
-  return out;
+  /** What `n` reaches outside `seen`, itself last. */
+  const walk = (n: string, next: Map<string, string[]>, seen: Set<string>): string[] => {
+    if (seen.has(n)) return [];
+    seen.add(n);
+    return [...next.get(n)!.flatMap((m) => walk(m, next, seen)), n];
+  };
+  const [visited, placed] = [new Set<string>(), new Set<string>()];
+  const [next, prev] = [linked(edges), linked(edges.map(([a, b]) => [b, a]))];
+  const finished = nodes.flatMap((n) => walk(n, next, visited));
+  const sets = finished.reverse().map((n) => walk(n, prev, placed));
+  return sets.reverse().filter((set) => set.length > 1).map((set) => set.sort((a, b) => nodes.indexOf(a) - nodes.indexOf(b)));
 }
 
 /** Size, duplicate ids and row labels, orphans, self-loops, parallel edges, dataflow cycles, empty views and groups. */
 export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
-  const out: Diagnostic[] = [
-    ...duplicates(d.nodes, 'nodes'),
-    ...duplicates(d.edges, 'edges'),
-    ...duplicates(d.groups, 'groups'),
-    ...duplicates(d.views, 'views'),
-    ...duplicates(d.lanes, 'lanes'),
-    ...duplicates(d.phases, 'phases'),
-  ];
+  const out = (['nodes', 'edges', 'groups', 'views', 'lanes', 'phases'] as const).flatMap((collection) => duplicates(d[collection], collection));
 
   // Two rows under one label read as a typo, or as one fact split in two; the reader can't tell which.
   d.nodes.forEach((n, i) => {

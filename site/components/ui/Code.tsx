@@ -28,10 +28,10 @@ export function highlight(line: string): ReactNode[] {
  * A JSON file with line numbers, under its name, length and a copy button. `owners` tags each line with the
  * node, edge or group it belongs to, for a figure that links lines and cards.
  */
-export function JsonCode({ file, code, owners, label, className = '' }: { file: string; code: string; owners?: (Owner | null)[]; label?: string; className?: string }) {
+export function JsonCode({ file, code, owners, label }: { file: string; code: string; owners?: (Owner | null)[]; label?: string }) {
   const lines = code.split('\n');
   return (
-    <figure className={`cb ${className}`}>
+    <figure className="cb">
       <figcaption className="cb-h">
         <span className="cb-f">
           <FileJson size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -92,9 +92,9 @@ function TermLine({ line }: { line: string }) {
 }
 
 /** A terminal session: `lines` holds commands (`$ …`) and their output. */
-export function Terminal({ title, lines, className = '' }: { title: string; lines: string[]; className?: string }) {
+export function Terminal({ title, lines }: { title: string; lines: string[] }) {
   return (
-    <figure className={`term ${className}`}>
+    <figure className="term">
       <figcaption className="cb-h">
         <span className="cb-f">
           <SquareTerminal size={15} strokeWidth={1.75} aria-hidden="true" />

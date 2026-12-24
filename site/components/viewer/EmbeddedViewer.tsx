@@ -1,6 +1,6 @@
 'use client';
 
-import { Workflow } from 'lucide-react';
+import { Link2, Workflow } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { KIND_LABELS, type LaidOutDiagram } from '@stackmap/core';
 import { CanvasPanel } from '@stackmap/viewer/src/canvas/CanvasPanel';
@@ -9,6 +9,7 @@ import { Inspector } from '@stackmap/viewer/src/chrome/Inspector';
 import { Toolbar } from '@stackmap/viewer/src/chrome/Toolbar';
 import { ViewTabs } from '@stackmap/viewer/src/chrome/ViewTabs';
 import { ExploreProvider, useExplore } from '@stackmap/viewer/src/explore/ExploreContext';
+import { formatHash } from '@stackmap/viewer/src/explore/state';
 import { ViewerScope } from '@stackmap/viewer/src/explore/scope';
 import { motionAllowed } from '@stackmap/viewer/src/motion/motion';
 import type { StaticDiagram } from '@/lib/data/static-html';
@@ -18,11 +19,13 @@ import './viewer.css';
 
 const typing = (t: EventTarget) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
+const INTRO_MS = 1100;
+
 /**
  * Starts the flow once the intro has played, unless the reader got there first; stops it while the frame is off
  * screen and picks it up again on return, so a page of diagrams never animates out of sight.
  */
-function useAutoplay(frame: RefObject<HTMLElement | null>, live: boolean, delay: number) {
+function useAutoplay(frame: RefObject<HTMLElement | null>, live: boolean) {
   const { state, dispatch } = useExplore();
   const playing = useRef(state.playing);
   playing.current = state.playing;
@@ -35,9 +38,9 @@ function useAutoplay(frame: RefObject<HTMLElement | null>, live: boolean, delay:
       // Off screen the start is left to the observer, as if it had paused a running flow.
       if (onScreen.current) dispatch({ type: 'togglePlay' });
       else paused.current = true;
-    }, delay);
+    }, INTRO_MS);
     return () => clearTimeout(t);
-  }, [live, delay, dispatch]);
+  }, [live, dispatch]);
   useEffect(() => {
     const el = frame.current;
     if (!live || !el) return;
@@ -64,7 +67,7 @@ function onTraceKey(e: KeyboardEvent, selected: string | null, trace: () => void
   trace();
 }
 
-function Stage({ id, diagram, still, live, children }: { id: string; diagram: LaidOutDiagram; still?: StaticDiagram; live: boolean; children?: ReactNode }) {
+function Stage({ id, diagram, still, live, children }: { id: string; diagram: LaidOutDiagram; still: StaticDiagram; live: boolean; children?: ReactNode }) {
   return (
     <section id={id} role="tabpanel" aria-label="Diagram" className="ev-stage @container/stage">
       {live ? (
@@ -72,17 +75,15 @@ function Stage({ id, diagram, still, live, children }: { id: string; diagram: La
           {children}
         </DiagramCanvas>
       ) : (
-        still && (
-          <div className="ev-still">
-            <FitDiagram still={still} width={936} height={686} pad={48} fill className="bg-transparent" />
-          </div>
-        )
+        <div className="ev-still">
+          <FitDiagram still={still} width={936} height={686} pad={48} className="bg-transparent" />
+        </div>
       )}
     </section>
   );
 }
 
-function HeroFrame({ diagram, still, crumb, live }: { diagram: LaidOutDiagram; still?: StaticDiagram; crumb?: string; live: boolean }) {
+function HeroFrame({ diagram, still, crumb, live }: { diagram: LaidOutDiagram; still: StaticDiagram; crumb?: string; live: boolean }) {
   const { draft } = diagram;
   const theme = useTheme() ?? 'light';
   const stage = useId();
@@ -116,19 +117,19 @@ function HeroFrame({ diagram, still, crumb, live }: { diagram: LaidOutDiagram; s
   );
 }
 
-function Frame({ diagram, still, crumb, label, children }: { diagram: LaidOutDiagram; still?: StaticDiagram; crumb?: string; label: string; children?: ReactNode }) {
+function Frame({ diagram, still, crumb, label, children }: { diagram: LaidOutDiagram; still: StaticDiagram; crumb?: string; label: string; children?: ReactNode }) {
   const { state, dispatch } = useExplore();
   const root = useRef<HTMLDivElement>(null);
   // The viewer reads the window (its size, pointer and motion settings), so it takes over from the still once mounted.
   const [live, setLive] = useState(false);
   useEffect(() => setLive(true), []);
-  useAutoplay(root, live, 1100);
+  useAutoplay(root, live);
   return (
     <>
       <ViewerScope value={root}>
         <div
           ref={root}
-          className="ev ev-hero @container"
+          className="ev @container"
           data-live={live || undefined}
           role="group"
           aria-label={label}
@@ -149,7 +150,7 @@ function Frame({ diagram, still, crumb, label, children }: { diagram: LaidOutDia
  * inside its explorer, so controls beside the frame can drive it. Before it mounts, and without script, the frame
  * shows `still`.
  */
-export function EmbeddedViewer({ diagram, still, crumb, children }: { diagram: LaidOutDiagram; still?: StaticDiagram; crumb?: string; children?: ReactNode }) {
+export function EmbeddedViewer({ diagram, still, crumb, children }: { diagram: LaidOutDiagram; still: StaticDiagram; crumb?: string; children?: ReactNode }) {
   const label = `The stackmap viewer, showing ${diagram.draft.title}. Keys while it has focus: T trace, R route, slash to search, P play, Escape clears.`;
   return (
     <ExploreProvider draft={diagram.draft} syncHash={false}>
@@ -157,5 +158,21 @@ export function EmbeddedViewer({ diagram, still, crumb, children }: { diagram: L
         {children}
       </Frame>
     </ExploreProvider>
+  );
+}
+
+/** For the viewer's `children`: the address a delivered file would show for what is open. */
+export function Address({ className, children }: { className: string; children?: ReactNode }) {
+  const { state } = useExplore();
+  return (
+    <p className={className}>
+      <span className="addr mono">
+        <Link2 size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span>
+          diagram.html<b>{formatHash(state) || '#'}</b>
+        </span>
+      </span>
+      {children}
+    </p>
   );
 }

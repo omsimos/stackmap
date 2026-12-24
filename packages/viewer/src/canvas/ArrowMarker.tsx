@@ -1,13 +1,11 @@
 import { NODE_TYPES, type NodeType } from '@stackmap/core';
 
-export const ARROW_MARKER_ID = 'sm-arrow';
-
 /** An edge's colour: the default grey, ink for the happy path, or a node-type tint (trace, selection, tones). */
 export type EdgeColor = NodeType | 'ink' | null;
 export const edgeStroke = (color: EdgeColor) => (color === null ? 'var(--sm-edge)' : color === 'ink' ? 'var(--sm-text)' : `var(--sm-${color}-accent)`);
 
 /** Marker for an edge of that colour; `open` is the reply arrowhead (a chevron, not a filled triangle). */
-export const arrowMarkerId = (color: EdgeColor, open = false) => `${ARROW_MARKER_ID}${color ? `-${color}` : ''}${open ? '-open' : ''}`;
+export const arrowMarkerId = (color: EdgeColor, open = false) => `sm-arrow${color ? `-${color}` : ''}${open ? '-open' : ''}`;
 
 const LENGTH = 7;
 const HEIGHT = 6;

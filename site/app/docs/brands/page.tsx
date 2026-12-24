@@ -1,18 +1,15 @@
-import type { Metadata } from 'next';
 import { Check } from 'lucide-react';
 import { BRAND_SLUGS } from '@stackmap/core';
 import { BRANDS } from '@stackmap/viewer/src/icons/brands.gen';
 import { BrandGrid } from '@/components/docs/BrandGrid';
 import { DocsShell } from '@/components/docs/DocsShell';
 import { C, DocHead, P } from '@/components/docs/prose';
-import { OPEN_GRAPH } from '@/lib/seo';
+import { pageMeta } from '@/lib/seo';
 
-export const metadata: Metadata = {
+export const metadata = pageMeta('/docs/brands', {
   title: 'Brand slugs',
   description: 'Every logo a stackmap card can show: the Simple Icons slugs nodes[].card.brand accepts.',
-  alternates: { canonical: '/docs/brands' },
-  openGraph: { ...OPEN_GRAPH, url: '/docs/brands' },
-};
+});
 
 export default function BrandsPage() {
   return (
@@ -37,7 +34,7 @@ export default function BrandsPage() {
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d={b.path} />
                 </svg>
-                <span className="br-t">
+                <span className="col">
                   <span className="mono">{slug}</span>
                   <span className="br-n2">{b.title}</span>
                 </span>

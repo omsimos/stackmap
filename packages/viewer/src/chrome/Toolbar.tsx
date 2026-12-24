@@ -11,7 +11,9 @@ import { SearchPanel } from './SearchPanel';
 import { IconButton, PANEL_CLASS, PANEL_STYLE, ToolbarDivider } from './ui';
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-export const inMenu = (t: EventTarget | null) => t instanceof Element && !!t.closest('[role="menu"]');
+const inMenu = (t: EventTarget | null) => t instanceof Element && !!t.closest('[role="menu"]');
+/** Whether a key may act as a single-key shortcut: not while typing, from an open menu, in a chord, or on key repeat. */
+export const isShortcut = (e: KeyboardEvent) => !(typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || inMenu(e.target));
 
 export function Toolbar({
   theme,
@@ -67,19 +69,17 @@ export function Toolbar({
   }, [searchOpen]);
   const picking = state.mode.kind === 'pickStart' || state.mode.kind === 'pickEnd' ? state.mode : null;
 
-  // "/" opens search from anywhere except a text field; Escape from the page body clears the selection
-  // (cards, the stage and the popovers handle their own Escape and stop it).
+  // Escape from the page body clears the selection (cards, the stage and the popovers handle their own and stop it);
+  // while a route is picked or shown it ends the route from any control too.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!inScope(e)) return;
       const onPage = e.target === document.body || e.target === document.documentElement;
-      // Escape from the page body clears; while a route is picked or shown it ends it from any control too.
       if (e.key === 'Escape' && !e.defaultPrevented && !typing(e.target) && (onPage || routingRef.current)) {
         dispatch({ type: 'clear' });
         return;
       }
-      // Single-key shortcuts: not while typing, from an open menu, or on key repeat.
-      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || inMenu(e.target)) return;
+      if (!isShortcut(e)) return;
       if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         dispatch({ type: 'toggleRoute' });
@@ -94,7 +94,6 @@ export function Toolbar({
     return () => removeEventListener('keydown', onKey);
   }, [dispatch, inScope]);
 
-  // Clicking outside closes the popovers.
   useEffect(() => {
     if (!searchOpen && !lensShown) return;
     const onDown = (e: PointerEvent) => {
@@ -184,7 +183,7 @@ export function Toolbar({
       {/* Always mounted, so screen readers announce the hint when its text arrives. */}
       <p
         role="status"
-        className={`${picking ? `${PANEL_CLASS} absolute top-full left-0 mt-2 w-max px-3 py-2 text-[12.5px] text-fg` : 'sr-only'}`}
+        className={picking ? `${PANEL_CLASS} absolute top-full left-0 mt-2 w-max px-3 py-2 text-[12.5px] text-fg` : 'sr-only'}
         style={picking ? PANEL_STYLE : undefined}
       >
         {picking && (

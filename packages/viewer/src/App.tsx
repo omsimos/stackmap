@@ -2,10 +2,7 @@ import type { LaidOutDiagram } from '@stackmap/core';
 import { isLive, LiveToast, useLiveStatus } from './chrome/LiveToast';
 import { ViewerShell } from './chrome/ViewerShell';
 import { readEmbeddedDiagram } from './data';
-import { GalleryPage } from './pages/GalleryPage';
-import { commerceApiLayout } from './samples/commerce-api.layout';
-import { galleryLayouts } from './samples/gallery.layout';
-import { groupedPlatformLayout } from './samples/grouped-platform.layout';
+import DevPages from './pages/DevPages';
 import { useTheme } from './theme/theme';
 
 type Loaded = { diagram: LaidOutDiagram } | { error: string } | null;
@@ -28,14 +25,6 @@ function Notice({ children }: { children: string }) {
       <p role="status">{children}</p>
     </main>
   );
-}
-
-// Dev server only: samples and the card gallery. The built template renders only embedded data.
-function DevPages({ theme, toggle }: ReturnType<typeof useTheme>) {
-  const page = new URLSearchParams(location.search).get('page');
-  if (page === 'gallery') return <GalleryPage theme={theme} onToggleTheme={toggle} />;
-  const diagram = page === 'grouped' ? groupedPlatformLayout : ((page ? galleryLayouts[page] : undefined) ?? commerceApiLayout);
-  return <ViewerShell diagram={diagram} theme={theme} onToggleTheme={toggle} />;
 }
 
 function Page() {

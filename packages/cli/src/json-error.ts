@@ -6,7 +6,7 @@
 export function locateJsonError(text: string): { line: number; column: number; expected: string } {
   let i = 0;
   const fail = (expected: string): never => {
-    throw Object.assign(new Error(expected), { at: i });
+    throw new Error(expected);
   };
   const ws = () => {
     while (i < text.length && ' \t\n\r'.includes(text[i]!)) i++;
@@ -42,7 +42,6 @@ export function locateJsonError(text: string): { line: number; column: number; e
       ws();
       if (text[i] === '}') return void i++;
       for (;;) {
-        ws();
         string();
         ws();
         if (text[i] !== ':') fail('":"');

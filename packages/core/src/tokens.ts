@@ -2,7 +2,7 @@ import type { InfraType, NodeType, StateType } from './types';
 
 export type ThemeName = 'light' | 'dark';
 
-export interface Tint {
+interface Tint {
   /** card background */
   fill: string;
   /** card outline, in-card dividers, stats panel outline */

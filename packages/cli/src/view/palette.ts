@@ -1,6 +1,6 @@
 import { tokens, type EdgeTone, type NodeType, type ThemeName } from '@stackmap/core';
 
-export interface CellStyle { fg?: string; bg?: string; bold?: boolean; dim?: boolean; underline?: boolean; link?: string }
+export interface CellStyle { fg?: string; bold?: boolean; dim?: boolean; underline?: boolean; link?: string }
 export interface Palette {
   text: CellStyle;
   muted: CellStyle;
@@ -12,7 +12,7 @@ export interface Palette {
   accent(type: NodeType): string;
 }
 
-/** No role sets `bg`: the terminal's own background shows through, so the theme must match it. */
+/** Foregrounds only: the terminal's own background shows through, so the theme must match it. */
 export function paletteFor(theme: ThemeName): Palette {
   const t = tokens[theme];
   return {

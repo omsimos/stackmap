@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { basename } from 'node:path';
 import type { Diagnostic } from '@stackmap/schema';
 import { buildHtml } from './commands';
-import { CliError } from './io';
+import { CliError, reason } from './io';
 import { watchFile } from './watch';
 
 /** Present only in served pages: the viewer opens an EventSource when it finds this block. */
@@ -18,10 +18,10 @@ export interface ServeHandle {
   close(): Promise<void>;
 }
 
-export interface ServeOptions {
+interface ServeOptions {
   template: string;
   /** 0 = any free port */
-  port?: number;
+  port: number;
   log?: (line: string) => void;
 }
 
@@ -53,7 +53,7 @@ function listen(server: ReturnType<typeof createServer>, port: number): Promise<
       const onError = (e: NodeJS.ErrnoException) => {
         server.off('listening', onListening);
         if (e.code === 'EADDRINUSE' && port !== 0 && left > 1 && p < 65535) tryPort(p + 1, left - 1);
-        else reject(new CliError(`cannot listen on 127.0.0.1:${p}: ${e.code ?? e.message}`));
+        else reject(new CliError(`cannot listen on 127.0.0.1:${p}: ${reason(e)}`));
       };
       const onListening = () => {
         server.off('error', onError);
@@ -68,7 +68,7 @@ function listen(server: ReturnType<typeof createServer>, port: number): Promise<
   });
 }
 
-export async function serve(path: string, { template, port = 4400, log = () => {} }: ServeOptions): Promise<ServeHandle> {
+export async function serve(path: string, { template, port, log = () => {} }: ServeOptions): Promise<ServeHandle> {
   let build = 'none';
   let page = withLive(template, build);
   let state: { ok: boolean; diagnostics: Diagnostic[]; build: string } = { ok: false, diagnostics: [], build };
@@ -82,6 +82,7 @@ export async function serve(path: string, { template, port = 4400, log = () => {
     const key = createHash('sha256').update(JSON.stringify(next)).update(html ?? '').digest('hex');
     if (key === lastInput) return; // a save that changed nothing
     lastInput = key;
+    const first = build === 'none';
     if (html !== undefined) {
       build = createHash('sha256').update(html).digest('hex').slice(0, 16);
       page = withLive(html, build);
@@ -90,15 +91,13 @@ export async function serve(path: string, { template, port = 4400, log = () => {
     broadcast('diagnostics', JSON.stringify(state));
     if (html !== undefined) {
       broadcast('reload', '');
-      log(`✓ ${basename(path)} ${built ? 'reloaded' : 'ready'}`);
-      built = true;
+      log(`✓ ${basename(path)} ${first ? 'ready' : 'reloaded'}`);
     } else {
       const errors = state.diagnostics.filter((d) => d.severity === 'error').length;
       log(`✗ ${basename(path)}: ${errors} error${errors === 1 ? '' : 's'}; keeping the last good version`);
     }
   };
 
-  let built = false;
   const rebuild = async () => {
     try {
       const result = await buildHtml(path, template, log);

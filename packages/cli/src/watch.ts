@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, watch } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { CliError } from './io';
+import { CliError, reason } from './io';
 
 const DEBOUNCE_MS = 100;
 
@@ -57,7 +57,7 @@ export function watchFile(path: string, rebuild: () => Promise<void>, onError: (
       timer = setTimeout(schedule, DEBOUNCE_MS);
     });
   } catch (e) {
-    throw new CliError(`cannot watch ${dirname(path)}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
+    throw new CliError(`cannot watch ${dirname(path)}: ${reason(e)}`);
   }
   // e.g. the directory was deleted (EPERM on Windows): report it instead of crashing.
   watcher.on('error', (e) => onError(new Error(`stopped watching: ${e.message}`)));

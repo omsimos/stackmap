@@ -1,10 +1,10 @@
-import type { Direction } from '@stackmap/core';
+import type { Direction, Rect } from '@stackmap/core';
 
 // The viewer's motion vocabulary. Custom curves: the stock CSS eases are too soft to read as intentional.
-export const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
-export const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
 const EASE_DRAW = 'cubic-bezier(0.33, 1, 0.68, 1)';
-export const DURATION = { press: 120, popover: 160, swap: 180, toast: 220, card: 340, draw: 380 } as const;
+const DURATION = { popover: 160, swap: 180, toast: 220, card: 340, draw: 380 } as const;
 /** The intro wave never takes longer than this to reach the far end of a diagram. */
 const WAVE_SPAN = 460;
 
@@ -136,5 +136,5 @@ export function revealScene({ items, edges }: RevealTargets): Motion {
 }
 
 /** Where along the reading direction a rect sits (x for RIGHT, y for DOWN), for ordering the wave. */
-export const flowPosition = (direction: Direction, r: { x: number; y: number; width: number; height: number }) =>
+export const flowPosition = (direction: Direction, r: Rect) =>
   direction === 'RIGHT' ? r.x + r.width / 2 : r.y + r.height / 2;

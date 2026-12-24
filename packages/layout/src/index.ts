@@ -4,12 +4,10 @@ import { createElk } from './elk';
 import { isLarge, LARGE_LAYOUT, reversedEdges, stagePartitions } from './graph';
 import { boundsWithLabels, placeLabels } from './labels';
 import { layoutLanes } from './lanes';
-import { simplify } from './route';
+import { crosses, simplify } from './route';
 import { layoutSequence } from './sequence';
 
-export { layoutLanes } from './lanes';
-export { layoutSequence } from './sequence';
-export { isLarge, reversedEdges } from './graph';
+export { isLarge } from './graph';
 export * from './cells';
 export { routeCells } from './cell-labels';
 
@@ -75,26 +73,18 @@ const wrapOptions: Record<string, string> = {
  */
 function leastAlong(draft: DiagramDraft, direction: Direction, variant: 'compact' | 'full', gap: number, reversed: Set<string>): number {
   const size = new Map(draft.nodes.map((n) => [n.id, along(direction, cardSize(n.card, variant))]));
-  const out = new Map<string, string[]>(draft.nodes.map((n) => [n.id, []]));
-  const waiting = new Map<string, number>(draft.nodes.map((n) => [n.id, 0]));
+  const into = new Map<string, string[]>(draft.nodes.map((n) => [n.id, []]));
   for (const e of draft.edges) {
     if (e.from === e.to) continue;
     const [a, b] = reversed.has(e.id) ? [e.to, e.from] : [e.from, e.to];
-    out.get(a)!.push(b);
-    waiting.set(b, waiting.get(b)! + 1);
+    into.get(b)!.push(a);
   }
-  const reach = new Map<string, number>(draft.nodes.map((n) => [n.id, size.get(n.id)!]));
-  const ready = draft.nodes.filter((n) => waiting.get(n.id) === 0).map((n) => n.id);
-  let longest = 0;
-  for (let id = ready.pop(); id !== undefined; id = ready.pop()) {
-    longest = Math.max(longest, reach.get(id)!);
-    for (const next of out.get(id)!) {
-      reach.set(next, Math.max(reach.get(next)!, reach.get(id)! + gap + size.get(next)!));
-      waiting.set(next, waiting.get(next)! - 1);
-      if (waiting.get(next) === 0) ready.push(next);
-    }
-  }
-  return longest + 80;
+  const reach = new Map<string, number>();
+  const end = (id: string): number => {
+    if (!reach.has(id)) reach.set(id, Math.max(0, ...into.get(id)!.map((from) => end(from) + gap)) + size.get(id)!);
+    return reach.get(id)!;
+  };
+  return Math.max(...draft.nodes.map((n) => end(n.id))) + 80;
 }
 
 /**
@@ -106,7 +96,6 @@ function leastAlong(draft: DiagramDraft, direction: Direction, variant: 'compact
 function portKey(e: DiagramDraft['edges'][number], node: string, role: 'out' | 'in', flipped: boolean): string {
   return `${node}:${role}:${flipped ? 'flipped' : 'flow'}:${e.tone ?? ''}:${e.kind ?? 'sync'}`;
 }
-
 
 export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram> {
   if (isLaneKind(draft.kind)) return layoutLanes(draft);
@@ -149,20 +138,20 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
 
   for (const g of draft.groups ?? []) containerOf(g.parent, `Group '${g.id}'`).children!.push(groupNodes.get(g.id)!);
 
-  const nodeIds = new Set<string>();
+  const cards = new Map<string, ElkNode>();
   for (const n of draft.nodes) {
-    nodeIds.add(n.id);
     const { width, height } = cardSize(n.card, variant);
     const partition = stages?.get(n.id);
-    containerOf(n.group, `Node '${n.id}'`).children!.push({
+    const card: ElkNode = {
       id: n.id,
       width,
       height,
       // ELK orders and spaces the ports along the side to keep crossings down. Top-down, a short card would sit
       // centred on a taller neighbour's row; aligning tops keeps the row's titles on one line.
       layoutOptions: { 'elk.portConstraints': 'FIXED_SIDE', ...(direction === 'DOWN' ? { 'elk.alignment': 'TOP' } : {}), ...(partition === undefined ? {} : { 'elk.partitioning.partition': String(partition) }) },
-      ports: [],
-    });
+    };
+    cards.set(n.id, card);
+    containerOf(n.group, `Node '${n.id}'`).children!.push(card);
   }
 
   // ELK sizes a container round its children; with none it is a 0×0 node. Give an empty group room for its title.
@@ -173,17 +162,14 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
 
   for (const e of draft.edges) {
     for (const end of [e.from, e.to]) {
-      if (!nodeIds.has(end)) throw new Error(`Edge '${e.id}' references unknown node '${end}'`);
+      if (!cards.has(end)) throw new Error(`Edge '${e.id}' references unknown node '${end}'`);
     }
   }
-  const elkNodes = new Map<string, ElkNode>();
-  const index = (c: ElkNode) => c.children?.forEach((k) => (elkNodes.set(k.id, k), index(k)));
-  index(root);
   const wire = (reversed: Set<string>) => {
-    for (const n of elkNodes.values()) if (n.ports) n.ports = [];
+    for (const card of cards.values()) card.ports = [];
     root.edges = [];
     const portOf = (node: string, role: 'out' | 'in', key: string) => {
-      const owner = elkNodes.get(node)!;
+      const owner = cards.get(node)!;
       if (!owner.ports!.some((p) => p.id === key)) {
         const side = direction === 'RIGHT' ? (role === 'out' ? 'EAST' : 'WEST') : role === 'out' ? 'SOUTH' : 'NORTH';
         owner.ports!.push({ id: key, width: 0, height: 0, layoutOptions: { 'elk.port.side': side } });
@@ -358,38 +344,32 @@ function straightenSteps(draft: DiagramDraft, nodes: Record<string, Rect>, edges
     const pts = edges[e.id];
     if (e.from === e.to || pts?.length !== 4) continue;
     const [a, b, c, d] = pts as [Point, Point, Point, Point];
-    const vertical = a.x === b.x;
-    const step = vertical ? Math.abs(c.x - b.x) : Math.abs(c.y - b.y);
+    const [run, across, size] = a.x === b.x ? (['y', 'x', 'width'] as const) : (['x', 'y', 'height'] as const);
+    const step = Math.abs(c[across] - b[across]);
     // A Z, not a U: both ends run the same way, so the straight line still leaves and enters by the same sides.
-    const z = vertical ? Math.sign(b.y - a.y) === Math.sign(d.y - c.y) : Math.sign(b.x - a.x) === Math.sign(d.x - c.x);
+    const z = Math.sign(b[run] - a[run]) === Math.sign(d[run] - c[run]);
     if (!z || step === 0 || step >= STEP_MAX) continue;
     for (const [end, card, other] of [
       [a, nodes[e.from]!, d],
       [d, nodes[e.to]!, a],
     ] as const) {
-      const moved = vertical ? { x: other.x, y: end.y } : { x: end.x, y: other.y };
-      const along = vertical ? moved.x - card.x : moved.y - card.y;
-      if (along < SIDE_INSET || along > (vertical ? card.width : card.height) - SIDE_INSET) continue;
+      const moved = { ...end, [across]: other[across] };
+      const at = moved[across];
+      if (at - card[across] < SIDE_INSET || at - card[across] > card[size] - SIDE_INSET) continue;
       const rest = ends().filter((n) => n.id !== e.id);
       if (rest.some((n) => near(n.p, end, 0.5) || near(n.p, moved, PORT_GAP))) continue;
-      const line = end === a ? [moved, d] : [a, moved];
-      const [lo, hi] = vertical ? [Math.min(line[0]!.y, line[1]!.y), Math.max(line[0]!.y, line[1]!.y)] : [Math.min(line[0]!.x, line[1]!.x), Math.max(line[0]!.x, line[1]!.x)];
-      const at = vertical ? moved.x : moved.y;
-      const meetsCard = Object.entries(nodes).some(
-        ([id, r]) => id !== e.from && id !== e.to && (vertical ? r.x < at && at < r.x + r.width && r.y < hi && lo < r.y + r.height : r.y < at && at < r.y + r.height && r.x < hi && lo < r.x + r.width),
-      );
+      const [lo, hi] = [Math.min(moved[run], other[run]), Math.max(moved[run], other[run])];
+      const meetsCard = Object.entries(nodes).some(([id, r]) => id !== e.from && id !== e.to && crosses(moved, other, r));
       const runsAlong = Object.entries(edges).some(
         ([id, q]) =>
           id !== e.id &&
           q.slice(1).some((v, i) => {
             const u = q[i]!;
-            return vertical
-              ? u.x === at && v.x === at && Math.min(u.y, v.y) < hi && lo < Math.max(u.y, v.y)
-              : u.y === at && v.y === at && Math.min(u.x, v.x) < hi && lo < Math.max(u.x, v.x);
+            return u[across] === at && v[across] === at && Math.min(u[run], v[run]) < hi && lo < Math.max(u[run], v[run]);
           }),
       );
       if (meetsCard || runsAlong) continue;
-      edges[e.id] = line;
+      edges[e.id] = end === a ? [moved, d] : [a, moved];
       break;
     }
   }
@@ -413,7 +393,6 @@ function groupMembers(draft: DiagramDraft): Map<string, string[]> {
  */
 function stageBands(draft: DiagramDraft, nodes: Record<string, Rect>, groups: Record<string, Rect>, direction: Direction): Record<string, Rect> {
   const out: Record<string, Rect> = {};
-  if (!Object.keys(nodes).length) return out;
   const all = [...Object.values(nodes), ...Object.values(groups)];
   const members = [...groupMembers(draft)];
   const top = Math.min(...all.map((r) => r.y));
@@ -421,8 +400,7 @@ function stageBands(draft: DiagramDraft, nodes: Record<string, Rect>, groups: Re
   const left = Math.min(...all.map((r) => r.x));
   const right = Math.max(...all.map((r) => r.x + r.width));
   for (const p of draft.phases ?? []) {
-    const cards = (p.nodes ?? []).flatMap((id) => nodes[id] ?? []);
-    if (!cards.length) continue;
+    const cards = p.nodes!.map((id) => nodes[id]!);
     const own = new Set(p.nodes);
     const frames = members.flatMap(([id, ns]) => (ns.length && ns.every((n) => own.has(n)) && groups[id] ? [groups[id]] : []));
     const inside = [...cards, ...frames];

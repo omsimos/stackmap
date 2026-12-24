@@ -18,10 +18,10 @@ const NodeCardBody = memo(NodeCard);
 const StepCardBody = memo(StepCard);
 
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-export const focusCard = (id: string, within: ParentNode = document) =>
+export const focusCard = (id: string, within: ParentNode) =>
   within.querySelector<HTMLElement>(`.sm-card[data-card-id="${CSS.escape(id)}"]`)?.focus();
 
-const place = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }): CSSProperties => ({
+const place = ({ x, y, width, height }: Rect): CSSProperties => ({
   left: x,
   top: y,
   width,
@@ -222,12 +222,9 @@ export const SceneLayers = memo(function SceneLayers({
   scene: Scene;
   emphasis: Emphasis;
   selected: string | null;
-  /** the flow playing, if any */
   flow?: Flow | null;
-  /** its playback speed */
   speed?: number;
 }) {
-  const typeOf = useMemo(() => new Map(scene.cards.map((c) => [c.node.id, c.node.type])), [scene]);
   const rects = useMemo(() => Object.fromEntries(scene.cards.map((c) => [c.node.id, c.rect])), [scene]);
   const [lastFocused, setLastFocused] = useState<string | null>(null);
   // Mask ids are document-wide, and a page may embed several diagrams.
@@ -270,10 +267,7 @@ export const SceneLayers = memo(function SceneLayers({
             data-activation={a.node}
             data-dim={emphasis.nodes.get(a.node) === 'dim' || undefined}
             className="sm-edge-path"
-            x={a.rect.x}
-            y={a.rect.y}
-            width={a.rect.width}
-            height={a.rect.height}
+            {...a.rect}
             rx={2}
             // The accent at low opacity rather than the tile token: exports carry only the SVG layer's accents.
             style={{ fill: `var(--sm-${a.type}-accent)`, fillOpacity: 0.16, stroke: `var(--sm-${a.type}-accent)`, strokeWidth: 1 }}
@@ -336,7 +330,7 @@ export const SceneLayers = memo(function SceneLayers({
           onFocused={setLastFocused}
         />
       ))}
-      {scene.handles?.map((h) => (
+      {scene.handles.map((h) => (
         <span
           key={`${h.node}:${h.at.x},${h.at.y}`}
           aria-hidden="true"
@@ -344,7 +338,7 @@ export const SceneLayers = memo(function SceneLayers({
           data-handle={h.role}
           data-dim={emphasis.nodes.get(h.node) === 'dim' || undefined}
           className="sm-handle sm-route-handle"
-          style={{ left: h.at.x, top: h.at.y, transform: 'translate(-50%, -50%)', '--sm-handle': `var(--sm-${typeOf.get(h.node)}-accent)` } as CSSProperties}
+          style={{ left: h.at.x, top: h.at.y, transform: 'translate(-50%, -50%)', '--sm-handle': `var(--sm-${h.type}-accent)` } as CSSProperties}
         />
       ))}
       {scene.edges.map((e) =>

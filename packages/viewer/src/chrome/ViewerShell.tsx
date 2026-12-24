@@ -10,8 +10,7 @@ import type { ThemeChoice } from '../theme/theme';
 import { Inspector } from './Inspector';
 import { PresentBar } from './Presentation';
 import { shell as shellReducer, SHELL } from './shell';
-import { inMenu } from './Toolbar';
-import { Toolbar } from './Toolbar';
+import { isShortcut, Toolbar } from './Toolbar';
 import { IconButton, PANEL_CLASS, PANEL_STYLE } from './ui';
 import { ViewTabs } from './ViewTabs';
 
@@ -71,10 +70,9 @@ export function ViewerShell({
     else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   }, []);
   useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      if ((key !== 'f' && key !== 'z' && key !== 'h') || e.metaKey || e.ctrlKey || e.altKey || e.repeat || inMenu(t) || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
+      if ((key !== 'f' && key !== 'z' && key !== 'h') || !isShortcut(e)) return;
       // Z and H do nothing while presenting, so they leave the key to the page too.
       if (key !== 'f' && latest.current.presenting) return;
       e.preventDefault();

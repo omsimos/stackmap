@@ -13,6 +13,7 @@
   "scripts": {
     "test": "bun run --filter './packages/*' test",
     "typecheck": "bun run --filter './packages/*' typecheck",
+    "verify": "node scripts/verify.mjs",
     "build": "bun run --filter @stackmap/viewer build && bun run --filter @omsimos/stackmap build"
   },
   "devDependencies": {
@@ -25,7 +26,9 @@
     "@semantic-release/release-notes-generator": "14.1.1",
     "@types/node": "^26.6.3",
     "conventional-changelog-conventionalcommits": "^9.3.1",
+    "fast-check": "5.0.1",
     "semantic-release": "^25.0.9",
+    "tla": "0.0.24",
     "typescript": "5.9.3",
     "vitest": "^5.0.2"
   }

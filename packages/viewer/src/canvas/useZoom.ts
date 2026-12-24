@@ -1,17 +1,17 @@
 import { select } from 'd3-selection';
 import 'd3-transition';
 import { zoom, zoomIdentity, type D3ZoomEvent, type ZoomBehavior } from 'd3-zoom';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Point, Rect } from '@stackmap/core';
 import { clearStoredViewport, readStoredViewport } from '../live';
 import { CHROME_INSET, fitTransform, MAX_ZOOM, MIN_ZOOM, openingTransform, viewportRect, ZOOM_STEP, type Size, type Transform } from './viewport';
 
-/** Camera moves. Stable across renders, so consumers don't re-render on every pan/zoom frame. */
 /** `instant` skips the animation: drags and key auto-repeat would otherwise interrupt it every frame. */
-export interface MoveOptions {
+interface MoveOptions {
   instant?: boolean;
 }
 
+/** Camera moves. Stable across renders, so consumers don't re-render on every pan/zoom frame. */
 export interface Camera {
   zoomIn(): void;
   zoomOut(): void;
@@ -48,6 +48,7 @@ const zoomFilter = (wheel: WheelMode) => (event: WheelEvent & TouchEvent & Mouse
 };
 
 const duration = (opts?: MoveOptions) => (opts?.instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150);
+const sizeOf = (el: HTMLElement): Size => ({ width: el.clientWidth, height: el.clientHeight });
 const toZoom = (t: Transform) => zoomIdentity.translate(t.x, t.y).scale(t.k);
 
 export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rect, wheel: WheelMode = 'zoom'): ViewportApi {
@@ -83,7 +84,7 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
     if (wheel === 'modifier') el.style.touchAction = 'pan-x pan-y';
     behavior.current = z;
 
-    const size = { width: el.clientWidth, height: el.clientHeight };
+    const size = sizeOf(el);
     setStage(size);
     sel.call(z.transform, toZoom(stored ?? openingTransform(content, size, CHROME_INSET)));
     if (stored) clearStoredViewport();
@@ -94,7 +95,7 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
       typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver(() => {
-            const next = { width: el.clientWidth, height: el.clientHeight };
+            const next = sizeOf(el);
             setStage(next);
             if (!fitted && next.width > 0 && next.height > 0) {
               fitted = true;
@@ -109,109 +110,83 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
     };
   }, [stageRef, content, stored, wheel]);
 
-  const animate = useCallback(
-    (apply: (z: ZoomBehavior<HTMLDivElement, unknown>, el: HTMLDivElement) => void) => {
+  const camera = useMemo<Camera>(() => {
+    const move = (by: (z: ZoomBehavior<HTMLDivElement, unknown>, el: HTMLDivElement, size: Size) => void) => {
       const el = stageRef.current;
       const z = behavior.current;
+      if (!el || !z) return;
+      const size = sizeOf(el);
       // A 0×0 stage has nothing to show, and d3's zoom interpolation divides by its size (NaN transform).
-      if (el && z && el.clientWidth > 0 && el.clientHeight > 0) apply(z, el);
-    },
-    [stageRef],
-  );
+      if (size.width > 0 && size.height > 0) by(z, el, size);
+    };
+    const zoomBy = (factor: number) => move((z, el) => select(el).transition().duration(duration()).call(z.scaleBy, factor));
+    const head = (z: ZoomBehavior<HTMLDivElement, unknown>, el: HTMLDivElement, next: Transform) => {
+      pending.current = next;
+      select(el)
+        .transition()
+        .duration(duration())
+        .call(z.transform, toZoom(next))
+        // Cut short by another move (a zoom, a drag) it is no longer where the camera is heading.
+        .on('end interrupt cancel', () => {
+          if (pending.current === next) pending.current = null;
+        });
+    };
+    return {
+      zoomIn: () => zoomBy(ZOOM_STEP),
+      zoomOut: () => zoomBy(1 / ZOOM_STEP),
+      fit: () => move((z, el, size) => head(z, el, fitTransform(content, size, { inset: CHROME_INSET }))),
+      // Centre between the chrome bands, not on the raw stage, so the node doesn't sit under the toolbar.
+      centerOn: (p, opts) =>
+        move((z, el, size) => {
+          const anchor: [number, number] = [size.width / 2, (size.height + CHROME_INSET.top - CHROME_INSET.bottom) / 2];
+          // A 0ms transition still lands a frame later, so rapid instant moves would cancel each other.
+          if (opts?.instant) {
+            pending.current = null;
+            select(el).interrupt().call(z.translateTo, p.x, p.y, anchor);
+            return;
+          }
+          const { k } = pending.current ?? current.current;
+          head(z, el, { x: anchor[0] - p.x * k, y: anchor[1] - p.y * k, k });
+        }),
+      fitRect: (r) =>
+        move((z, el, size) => {
+          const t = fitTransform(r, size, { inset: CHROME_INSET });
+          // A view of two cards shouldn't blow up to 200%; cap at 100% and centre between the chrome bands.
+          const band = size.height - CHROME_INSET.top - CHROME_INSET.bottom;
+          const next =
+            t.k <= 1
+              ? t
+              : { x: (size.width - r.width) / 2 - r.x, y: CHROME_INSET.top + (band - r.height) / 2 - r.y, k: 1 };
+          head(z, el, next);
+        }),
+      panBy: (dx, dy, opts) =>
+        move((z, el) => {
+          const base = pending.current ?? current.current;
+          const next = { x: base.x + dx, y: base.y + dy, k: base.k };
+          if (duration(opts) === 0) {
+            pending.current = null;
+            select(el).interrupt().call(z.transform, toZoom(next));
+            return;
+          }
+          head(z, el, next);
+        }),
+      ensureVisible: (r) =>
+        move((z, el, size) => {
+          // Against where the camera will be: a reveal centring this card may have only just set off.
+          const base = pending.current ?? current.current;
+          const { k } = base;
+          const margin = 24 / k;
+          const full = viewportRect(base, size);
+          // Treat the overlay bands as off-screen so a focused card never ends up under the chrome.
+          const v = { ...full, y: full.y + CHROME_INSET.top / k, height: full.height - (CHROME_INSET.top + CHROME_INSET.bottom) / k };
+          const shift = (lo: number, length: number, vlo: number, vlength: number) =>
+            lo - margin < vlo ? lo - margin - vlo : lo + length + margin > vlo + vlength ? lo + length + margin - (vlo + vlength) : 0;
+          const dx = shift(r.x, r.width, v.x, v.width);
+          const dy = shift(r.y, r.height, v.y, v.height);
+          if (dx || dy) head(z, el, { x: base.x - dx * k, y: base.y - dy * k, k });
+        }),
+    };
+  }, [stageRef, content]);
 
-  const head = useCallback((z: ZoomBehavior<HTMLDivElement, unknown>, el: HTMLDivElement, next: Transform) => {
-    pending.current = next;
-    select(el)
-      .transition()
-      .duration(duration())
-      .call(z.transform, toZoom(next))
-      // Cut short by another move (a zoom, a drag) it is no longer where the camera is heading.
-      .on('end interrupt cancel', () => {
-        if (pending.current === next) pending.current = null;
-      });
-  }, []);
-
-  const zoomIn = useCallback(
-    () => animate((z, el) => select(el).transition().duration(duration()).call(z.scaleBy, ZOOM_STEP)),
-    [animate],
-  );
-  const zoomOut = useCallback(
-    () => animate((z, el) => select(el).transition().duration(duration()).call(z.scaleBy, 1 / ZOOM_STEP)),
-    [animate],
-  );
-  const fit = useCallback(
-    () =>
-      animate((z, el) => head(z, el, fitTransform(content, { width: el.clientWidth, height: el.clientHeight }, { inset: CHROME_INSET }))),
-    [animate, head, content],
-  );
-  // Centre between the chrome bands, not on the raw stage, so the node doesn't sit under the toolbar.
-  const centerOn = useCallback(
-    (p: Point, opts?: MoveOptions) =>
-      animate((z, el) => {
-        const anchor: [number, number] = [el.clientWidth / 2, (el.clientHeight + CHROME_INSET.top - CHROME_INSET.bottom) / 2];
-        // A 0ms transition still lands a frame later, so rapid instant moves would cancel each other.
-        if (opts?.instant) {
-          pending.current = null;
-          select(el).interrupt().call(z.translateTo, p.x, p.y, anchor);
-          return;
-        }
-        const { k } = pending.current ?? current.current;
-        head(z, el, { x: anchor[0] - p.x * k, y: anchor[1] - p.y * k, k });
-      }),
-    [animate, head],
-  );
-
-  const fitRect = useCallback(
-    (r: Rect) =>
-      animate((z, el) => {
-        const size = { width: el.clientWidth, height: el.clientHeight };
-        const t = fitTransform(r, size, { inset: CHROME_INSET });
-        // A view of two cards shouldn't blow up to 200%; cap at 100% and centre between the chrome bands.
-        const band = size.height - CHROME_INSET.top - CHROME_INSET.bottom;
-        const next =
-          t.k <= 1
-            ? t
-            : { x: (size.width - r.width) / 2 - r.x, y: CHROME_INSET.top + (band - r.height) / 2 - r.y, k: 1 };
-        head(z, el, next);
-      }),
-    [animate, head],
-  );
-  const panBy = useCallback(
-    (dx: number, dy: number, opts?: MoveOptions) =>
-      animate((z, el) => {
-        const base = pending.current ?? current.current;
-        const next = { x: base.x + dx, y: base.y + dy, k: base.k };
-        if (duration(opts) === 0) {
-          pending.current = null;
-          select(el).interrupt().call(z.transform, toZoom(next));
-          return;
-        }
-        head(z, el, next);
-      }),
-    [animate, head],
-  );
-  const ensureVisible = useCallback(
-    (r: Rect) =>
-      animate((z, el) => {
-        // Against where the camera will be: a reveal centring this card may have only just set off.
-        const base = pending.current ?? current.current;
-        const { k } = base;
-        const margin = 24 / k;
-        const full = viewportRect(base, { width: el.clientWidth, height: el.clientHeight });
-        // Treat the overlay bands as off-screen so a focused card never ends up under the chrome.
-        const v = { ...full, y: full.y + CHROME_INSET.top / k, height: full.height - (CHROME_INSET.top + CHROME_INSET.bottom) / k };
-        const shift = (lo: number, size: number, vlo: number, vsize: number) =>
-          lo - margin < vlo ? lo - margin - vlo : lo + size + margin > vlo + vsize ? lo + size + margin - (vlo + vsize) : 0;
-        const dx = shift(r.x, r.width, v.x, v.width);
-        const dy = shift(r.y, r.height, v.y, v.height);
-        if (dx || dy) head(z, el, { x: base.x - dx * k, y: base.y - dy * k, k });
-      }),
-    [animate, head],
-  );
-
-  const camera = useMemo<Camera>(
-    () => ({ zoomIn, zoomOut, fit, centerOn, fitRect, panBy, ensureVisible }),
-    [zoomIn, zoomOut, fit, centerOn, fitRect, panBy, ensureVisible],
-  );
   return { transform, stage, camera, restored: stored !== null, ...camera };
 }

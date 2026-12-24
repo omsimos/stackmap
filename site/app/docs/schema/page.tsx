@@ -1,4 +1,3 @@
-import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Fragment, type ReactNode } from 'react';
 import { FileJson, Hash } from 'lucide-react';
@@ -14,15 +13,13 @@ import { diagramOf } from '@/lib/diagrams';
 import { schemaUrl } from '@/lib/package';
 import { INTROS, SAMPLE_CARD, SAMPLES, diagramOutline } from '@/lib/schema-docs';
 import { blocks, notePieces, type Placement } from '@/lib/schema-page';
-import { OPEN_GRAPH } from '@/lib/seo';
+import { pageMeta } from '@/lib/seo';
 import { SITE } from '@/lib/site-data';
 
-export const metadata: Metadata = {
+export const metadata = pageMeta('/docs/schema', {
   title: 'Schema reference',
   description: 'Every field of the diagram JSON your coding agent writes: nodes, cards, connections, groups, lanes, phases, views and notes.',
-  alternates: { canonical: '/docs/schema' },
-  openGraph: { ...OPEN_GRAPH, url: '/docs/schema' },
-};
+});
 
 const SECTIONS = schema as SchemaSection[];
 const section = (name: string) => SECTIONS.find((s) => s.name === name)!;
@@ -90,10 +87,10 @@ function Section({ placement, intro, children, aside }: { placement: Placement; 
 }
 
 const PARTS = [
-  { title: 'rows[]', names: ['nodes[].card.rows[]'] },
-  { title: 'stats[]', names: ['nodes[].card.stats[]'] },
-  { title: 'footer.left and footer.right', names: ['nodes[].card.footer.left'] },
-  { title: 'cta', names: ['nodes[].card.cta'] },
+  { title: 'rows[]', name: 'nodes[].card.rows[]' },
+  { title: 'stats[]', name: 'nodes[].card.stats[]' },
+  { title: 'footer.left and footer.right', name: 'nodes[].card.footer.left' },
+  { title: 'cta', name: 'nodes[].card.cta' },
 ];
 
 const bookshop = diagramOf({ source: 'examples', key: 'bookshop' }).draft;
@@ -139,7 +136,7 @@ export default function SchemaPage() {
                 {PARTS.map((p) => (
                   <div key={p.title} className="cpt">
                     <h4 className="fl-g mono">{p.title}</h4>
-                    <Fields fields={p.names.flatMap((n) => section(n).fields)} />
+                    <Fields fields={section(p.name).fields} />
                   </div>
                 ))}
               </div>
