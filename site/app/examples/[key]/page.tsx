@@ -92,10 +92,10 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
           }}
         />
         <div className="exp-cols">
-          <section className="exp-ask" id="ask">
+          <section className="exp-ask">
             {e.prompt ? (
               <>
-                <h2 className="exp-h2">What the agent was asked</h2>
+                <h2 className="exp-h2" id="ask">What the agent was asked</h2>
                 <Request text={e.prompt} quoted />
                 <p className="exp-note">Written by a coding agent in the skill’s eval: it read the request, wrote the JSON, validated it and delivered the file.</p>
               </>
@@ -103,7 +103,7 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
               <>
                 <h2 className="exp-h2">About this diagram</h2>
                 <p className="exp-p">{kind.lede}</p>
-                <h3 className="exp-h3">Ask for one like it</h3>
+                <h3 className="exp-h3" id="ask">Ask for one like it</h3>
                 <Request text={kind.ask} />
               </>
             )}
@@ -111,8 +111,8 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
               Read about {label.toLowerCase()} diagrams
             </ArrowLink>
           </section>
-          <section className="exp-json" id="json">
-            <h2 className="exp-h2">The JSON</h2>
+          <section className="exp-json">
+            <h2 className="exp-h2" id="json">The JSON</h2>
             <JsonCode file={`${e.key}/diagram.json`} code={code} />
           </section>
         </div>
