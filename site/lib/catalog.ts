@@ -48,6 +48,7 @@ export const EXAMPLES: Entry[] = [
   gallery('cache-miss', 'sequence'),
   gallery('async-job', 'sequence'),
   gallery('shop-tables', 'database'),
+  gallery('checkout-trace', 'waterfall'),
   agent('production-vpc', 'architecture', 'Turn this Mermaid into a stackmap diagram.'),
   agent(
     'bookshop',
@@ -64,4 +65,5 @@ export const SKILL_EXAMPLE: Record<DiagramKind, string> = {
   lifecycle: 'job.lifecycle',
   sequence: 'checkout.sequence',
   database: 'issue-tracker.database',
+  waterfall: 'ci-run.waterfall',
 };

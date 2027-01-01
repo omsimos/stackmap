@@ -54,6 +54,7 @@ describe('example pages', () => {
       'A lifecycle',
       'A sequence',
       'A database',
+      'A waterfall',
     ]);
   });
 });

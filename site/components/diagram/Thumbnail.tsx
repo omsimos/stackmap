@@ -4,7 +4,7 @@ import { toScene } from '@stackmap/viewer/src/canvas/scene';
 const PAD = 40;
 const box = (r: Rect) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
 
-/** The diagram in miniature, drawn like the viewer's radar: lanes, frames, routes, and cards in their type accent. */
+/** The diagram in miniature, drawn like the viewer's radar: lanes, frames, routes, and cards (a waterfall's bars) in their type accent. */
 export function Thumbnail({ diagram }: { diagram: LaidOutDiagram }) {
   const scene = toScene(diagram);
   const { x, y, width, height } = scene.content;
@@ -28,7 +28,7 @@ export function Thumbnail({ diagram }: { diagram: LaidOutDiagram }) {
         <polyline key={e.id} points={e.points.map((p) => `${p.x},${p.y}`).join(' ')} vectorEffect="non-scaling-stroke" style={{ fill: 'none', stroke: 'var(--sm-edge)' }} />
       ))}
       {scene.cards.map((c) => (
-        <rect key={c.node.id} {...box(c.rect)} rx={14} style={{ fill: `var(--sm-${c.node.type}-accent)`, fillOpacity: 0.55 }} />
+        <rect key={c.node.id} {...box(c.span?.bar ?? c.rect)} rx={c.span ? 5 : 14} style={{ fill: `var(--sm-${c.node.type}-accent)`, fillOpacity: 0.55 }} />
       ))}
     </svg>
   );

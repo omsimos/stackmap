@@ -169,4 +169,24 @@ export const KIND_PAGES: Record<DiagramKind, KindPage> = {
       { title: 'Line ends', text: 'One, zero or one, zero or many.' },
     ],
   },
+  waterfall: {
+    lede: 'What ran when, and for how long: a trace of one request, a CI run, a page load.',
+    use: 'Spans are the nodes, each with a start and a duration; the edges say which span started which. Every span gets a row under the one that started it, and a bar on a shared time axis.',
+    ask: 'Draw the slowest checkout request from this trace export as a waterfall, and say where the time goes.',
+    rules: [
+      'Use measured times from one real run: a trace, a CI log, a network panel. Without times, draw a sequence.',
+      'Count every `start` from the start of the whole, and give all times in one `unit` (`ms` unless you set it).',
+      'Draw each edge from the span that starts or waits to the one it starts. A span has at most one edge into it.',
+      'Mark a span that nothing waits for `async`, such as an email after the reply. Any other span that outlasts the one that started it is a warning.',
+      'Fold a loop of the same call into one span, with the count in its `tag`.',
+      'There are no labels, replies, groups, lanes, phases or `direction`.',
+    ],
+    split: false,
+    parts: [
+      { title: 'One time axis', text: 'Every bar drawn to the same scale.' },
+      { title: 'Nesting', text: 'Each span under the one that started it.' },
+      { title: 'Time and tag', text: 'How long it ran, and what to notice.' },
+      { title: 'Before and after', text: 'In a comparison, a dashed outline shows the earlier time.' },
+    ],
+  },
 };

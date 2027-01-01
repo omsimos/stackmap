@@ -12,10 +12,10 @@ const jsonStems = (dir: string) =>
 
 describe('example catalog', () => {
   it('holds every gallery sample and every agent-written example', () => {
-    expect(EXAMPLES).toHaveLength(17);
+    expect(EXAMPLES).toHaveLength(18);
     expect(EXAMPLES.filter((e) => e.source === 'gallery').map((e) => e.key).sort()).toEqual(Object.keys(GALLERY).sort());
     expect(EXAMPLES.filter((e) => e.source === 'examples').map((e) => e.key).sort()).toEqual(jsonStems('../content/examples/').sort());
-    expect(new Set(EXAMPLES.map(id)).size).toBe(17);
+    expect(new Set(EXAMPLES.map(id)).size).toBe(18);
   });
 
   it('files each diagram under the kind it declares', () => {
