@@ -40,6 +40,11 @@ describe('database rules', () => {
     expect(found({ ...d, density: 'compact', nodes: d.nodes.map((n) => ({ ...n, card: { title: n.id } })) })).toEqual([]);
   });
 
+  it('lets an overview keep the columns its relations follow from', () => {
+    expect(found(draft({}, { density: 'compact' }))).toEqual([]);
+    expect(codes(draft({}, { density: 'compact', kind: 'architecture', nodes: draft().nodes.map((n) => ({ ...n, type: 'database' as const })) }))).toContain('semantics/card-section-for-kind@/nodes/0/card/columns');
+  });
+
   it('suggests only a table that has the named column', () => {
     expect(found(draft({ from: 'order' }))[0]!.allowedFixes[0]).toBe('use "orders"');
     expect(found(draft({ from: 'order', fromColumn: 'sku' }))[0]!.allowedFixes[0]).toMatch(/^add node "order"/);

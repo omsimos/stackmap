@@ -75,7 +75,7 @@ Base URL for evidence links: `<url>/<file>#L<line>`.
 | `subtitle` | string | no | non-blank |
 | `brand` | string | no | simple-icons slug shown in the icon tile, e.g. "postgresql" |
 | `rows` | array | no | Key/value rows. `mono` renders the value in Geist Mono (ports, IPs). at most 6. see [nodes[].card.rows[]](#nodescardrows) |
-| `columns` | array | no | Database only: the table's columns, in order. at most 30. see [nodes[].card.columns[]](#nodescardcolumns) |
+| `columns` | array | no | Database only: the table's columns, in order. Compact cards don't draw them; the inspector lists them. at most 30. see [nodes[].card.columns[]](#nodescardcolumns) |
 | `stats` | array | no | Stat tiles, e.g. replica counts. at most 3. see [nodes[].card.stats[]](#nodescardstats) |
 | `statsNote` | string | no | Line under the stat tiles; only shown with stats. non-blank |
 | `footer` | object | no | see [nodes[].card.footer](#nodescardfooter) |

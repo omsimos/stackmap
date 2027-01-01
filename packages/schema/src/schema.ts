@@ -49,7 +49,7 @@ const Card = z.strictObject({
     )
     .max(LIMITS.columns)
     .optional()
-    .meta({ description: "Database only: the table's columns, in order." }),
+    .meta({ description: "Database only: the table's columns, in order. Compact cards don't draw them; the inspector lists them." }),
   stats: z
     .array(z.strictObject({ value: text, label: text }))
     .max(LIMITS.stats)
