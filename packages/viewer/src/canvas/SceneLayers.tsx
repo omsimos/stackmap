@@ -1,6 +1,6 @@
 import { Fragment, memo, useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ShieldCheck, TriangleAlert } from 'lucide-react';
-import { CARD_RADIUS, CHANGE_LABELS, TYPE_LABELS, type CardVariant, type Rect, type TimeUnit } from '@stackmap/core';
+import { CARD_RADIUS, CHANGE_LABELS, DEFAULT_TIME_UNIT, formatTime, TYPE_LABELS, type CardVariant, type Rect, type TimeUnit } from '@stackmap/core';
 import { CardChange, changeColor } from '../card/ChangeMark';
 import { NodeCard } from '../card/NodeCard';
 import { SpanRow } from '../card/SpanRow';
@@ -171,7 +171,7 @@ const Card = memo(function Card({
   tabbable: boolean;
   onFocused: (id: string) => void;
 }) {
-  const { node, rect, final, change, span } = card;
+  const { node, rect, name = rect, final, change, span } = card;
   const dispatch = useExploreDispatch();
   const camera = useCamera();
   const root = useViewerRoot();
@@ -198,7 +198,7 @@ const Card = memo(function Card({
       role="button"
       tabIndex={tabbable ? 0 : -1}
       aria-pressed={state === 'focus'}
-      aria-label={[node.card.title, TYPE_LABELS[node.type], change && CHANGE_LABELS[change.status].toLowerCase()].filter(Boolean).join(', ')}
+      aria-label={[node.card.title, TYPE_LABELS[node.type], span && `${formatTime(node.duration!, unit ?? DEFAULT_TIME_UNIT)} from ${formatTime(node.start!, unit ?? DEFAULT_TIME_UNIT)}`, change && CHANGE_LABELS[change.status].toLowerCase()].filter(Boolean).join(', ')}
       data-change={change?.status}
       className="sm-card absolute cursor-pointer"
       style={{ ...place(rect), ...accent, borderRadius: span && CARD_RADIUS[variant] }}
@@ -210,7 +210,7 @@ const Card = memo(function Card({
       onFocus={(e) => {
         onFocused(node.id);
         // Keyboard focus only: a mouse-down focus would start a pan that fights the user's drag.
-        if (e.currentTarget.matches(':focus-visible')) camera.ensureVisible(rect);
+        if (e.currentTarget.matches(':focus-visible')) camera.ensureVisible(name);
       }}
       onKeyDown={onKeyDown}
     >
@@ -370,6 +370,7 @@ export const SceneLayers = memo(function SceneLayers({
       {scene.axis?.ticks.map((t) => (
         <div
           key={t.x}
+          aria-hidden="true"
           className="pointer-events-none absolute text-[11.5px] whitespace-nowrap text-fg-muted tabular-nums"
           style={{ left: t.x, top: scene.axis!.top - AXIS_LABEL.above, lineHeight: `${AXIS_LABEL.height}px`, transform: 'translateX(-50%)' }}
         >

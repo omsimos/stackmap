@@ -12,6 +12,7 @@ import { ViewerShell } from './ViewerShell';
 
 const show = (diagram: LaidOutDiagram) => render(<ViewerShell diagram={diagram} theme="light" onToggleTheme={() => {}} />).container;
 const platform = comparisonLayouts['platform-change']!;
+const trace = comparisonLayouts['checkout-trace-change']!;
 const tables = comparisonLayouts['shop-tables-change']!;
 const cardOf = (root: Element, id: string) => root.querySelector<HTMLElement>(`[data-card-id="${id}"]`)!;
 const edgeOf = (root: Element, id: string) => root.querySelector(`path[data-edge-id="${id}"]`)!;
@@ -32,6 +33,16 @@ describe('a comparison', () => {
     expect(root.querySelector('[data-edge-label="e5"]')).toHaveTextContent('~ publish');
     expect(root.querySelector('[data-edge-label="e10"]')).toHaveTextContent('−');
     expect(root.querySelector('[data-edge-label="e2"]')).toBeNull();
+  });
+
+  it('tells of a span when it ran, and what it was of its own version once removed', () => {
+    const root = show(trace);
+    expect(cardOf(root, 'cart')).toHaveAccessibleName(/^GET cart, .+, 9 ms from \d+ ms$/);
+    expect(screen.getByRole('list', { name: 'Bars' })).toHaveTextContent('When it ran before');
+    fireEvent.click(cardOf(root, 'products'));
+    const timing = screen.getByRole('heading', { name: 'Timing' }).parentElement!;
+    expect(timing).toHaveTextContent('Duration420 ms');
+    expect(timing).toHaveTextContent('Share of the whole30%');
   });
 
   it('counts the diagram as it is now, and the changes beside it', () => {

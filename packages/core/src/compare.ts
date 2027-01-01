@@ -2,7 +2,7 @@ import { cardVariant } from './card-metrics';
 import { columnBadges, NULLABLE_MARK } from './card-text';
 import { TYPE_LABELS } from './diagram-stats';
 import { relationOf, type Relation } from './relations';
-import { convertTime, exactTime, timeUnit, type SpanTimes } from './spans';
+import { convertTime, exactTime, settled, spanPart, spanTimes, timeUnit, type SpanPart, type SpanTimes } from './spans';
 import { isLaneKind, type CardData, type DiagramDraft, type DiagramEdge, type DiagramGroup, type DiagramLane, type DiagramNode, type DiagramPhase, type DiagramView, type TableColumn } from './types';
 
 export const CHANGE_STATUSES = ['added', 'removed', 'changed'] as const;
@@ -27,6 +27,8 @@ export interface Change {
   columns?: { name: string; status: ChangeStatus }[];
   /** waterfall: when a span whose times differ ran before, in the later version's unit */
   was?: SpanTimes;
+  /** waterfall: what a removed span was of the earlier version */
+  part?: SpanPart;
 }
 
 /** How a diagram differs from an earlier version; nodes and edges left out are the same in both. */
@@ -164,18 +166,25 @@ function nodeFields({ type, card }: DiagramNode, eachColumn: boolean): Fields {
 
 const columnsOf = (n: DiagramNode) => n.card.columns!.map(({ name }) => ({ id: name, label: name }));
 
-/** The title of the span that started this one. */
-const startedBy = (d: DiagramDraft, id: string): { id: string; title: string } | undefined => {
-  const parent = d.nodes.find((n) => n.id === d.edges.find((e) => e.to === id)?.from);
-  return parent && { id: parent.id, title: parent.card.title };
+/** The edge that started a span, and the title of the span it comes from. */
+const startOf = (d: DiagramDraft, id: string) => {
+  const edge = d.edges.find((e) => e.to === id);
+  return edge && { id: edge.from, title: d.nodes.find((n) => n.id === edge.from)!.card.title, waited: edge.kind === 'async' ? 'no' : 'yes', tone: edge.tone };
 };
 
 function spanChanges(before: DiagramDraft, after: DiagramDraft, was: DiagramNode, is: DiagramNode): FieldChange[] {
   if (after.kind !== 'waterfall') return [];
   const unit = timeUnit(after);
   const times = (n: DiagramNode) => fieldsOf([['Start', exactTime(n.start!, unit)], ['Duration', exactTime(n.duration!, unit)]]);
-  const [from, to] = [startedBy(before, was.id), startedBy(after, is.id)];
-  return [...differences(times(was), times(is)), ...(from?.id === to?.id ? [] : [{ field: 'Started by', before: from?.title, after: to?.title }])];
+  const [from, to] = [startOf(before, was.id), startOf(after, is.id)];
+  const told = (x: typeof from) => x && (from?.title === to?.title ? `${x.title} (${x.id})` : x.title);
+  // The line from its parent is a short one in the rail of names: a span says what differs about it as well.
+  const line = (x: typeof from) => fieldsOf([['Waited for', x?.waited], ['Line tone', x?.tone]]);
+  return [
+    ...differences(times(was), times(is)),
+    ...(from?.id === to?.id ? [] : [{ field: 'Started by', before: told(from), after: told(to) }]),
+    ...(from && to ? differences(line(from), line(to)) : []),
+  ];
 }
 
 function nodeChanges(before: DiagramDraft, after: DiagramDraft, was: DiagramNode, is: DiagramNode): FieldChange[] {
@@ -382,7 +391,7 @@ export function compareDiagrams(earlierVersion: DiagramDraft, after: DiagramDraf
   const nodes = weave(before.nodes, after.nodes, (n) => n.id).map((n): DiagramNode => {
     const was = earlier.get(n.id);
     if (!later.has(n.id)) {
-      nodeStatus[n.id] = { status: 'removed' };
+      nodeStatus[n.id] = { status: 'removed', ...(after.kind === 'waterfall' ? { part: spanPart(before, n.id) } : {}) };
       // A group sits in one lane: one that has moved to another can't take back what it held here.
       const astray = lanes && n.group !== undefined && laneOfGroup.has(n.group) && laneOfGroup.get(n.group) !== n.lane;
       const { group: _group, ...loose } = n;
@@ -396,8 +405,8 @@ export function compareDiagrams(earlierVersion: DiagramDraft, after: DiagramDraf
     const fields = nodeChanges(before, after, was, n);
     if (!fields.length) return n;
     const { columns, changed } = bothListColumns(was, n) ? columnChanges(was, n) : { columns: [], changed: [] };
-    const retimed = after.kind === 'waterfall' && (was.start !== n.start || was.duration !== n.duration);
-    nodeStatus[n.id] = { status: 'changed', fields, ...(changed.length ? { columns: changed } : {}), ...(retimed ? { was: { start: was.start!, duration: was.duration! } } : {}) };
+    const retimed = after.kind === 'waterfall' && (settled(was.start!) !== settled(n.start!) || settled(was.duration!) !== settled(n.duration!));
+    nodeStatus[n.id] = { status: 'changed', fields, ...(changed.length ? { columns: changed } : {}), ...(retimed ? { was: spanTimes(was) } : {}) };
     return changed.length ? { ...n, card: { ...n.card, columns } } : n;
   });
 

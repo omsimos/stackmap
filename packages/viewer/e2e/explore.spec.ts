@@ -276,6 +276,34 @@ test('focusing an off-screen card pans it into view', async ({ page }) => {
   expect(c.y + c.height).toBeLessThanOrEqual(stage.y + stage.height);
 });
 
+test('the camera keeps the names of a waterfall’s rows on stage, and still from one row to the next', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?page=checkout-trace');
+  await settle(page);
+  const nameOnStage = async (title: string) => {
+    const stage = (await page.locator('.sm-stage').boundingBox())!;
+    const name = (await page.getByTestId('span-row').getByText(title, { exact: true }).boundingBox())!;
+    expect(name.x).toBeGreaterThanOrEqual(stage.x);
+    expect(name.x).toBeLessThan(stage.x + stage.width / 2);
+  };
+  await page.evaluate(() => (location.hash = '#node=prices'));
+  await settle(page);
+  await nameOnStage('Price the cart');
+  await page.setViewportSize({ width: 1100, height: 844 });
+  await page.goto('/?page=checkout-trace&wide');
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  await settle(page);
+  await card(page, 'checkout').focus();
+  const seen: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('ArrowDown');
+    await settle(page);
+    seen.push((await viewportOf(page)).x);
+  }
+  expect(new Set(seen.map(Math.round)).size).toBe(1);
+  await nameOnStage('SELECT product');
+});
+
 test('the focused stage pans with arrows and zooms with + / - / 0', async ({ page }) => {
   const start = await viewportOf(page);
   await page.locator('.sm-stage').focus();

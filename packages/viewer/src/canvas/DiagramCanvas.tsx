@@ -28,6 +28,7 @@ const LARGE_SCENE = 60;
 function useCameraEffects(scene: Scene, camera: Camera, restored: boolean, layout: string) {
   const { draft, state, graph } = useExplore();
   const rectOf = useMemo(() => new Map(scene.cards.map((c) => [c.node.id, c.rect])), [scene]);
+  const nameOf = useMemo(() => new Map(scene.cards.map((c) => [c.node.id, c.name])), [scene]);
   const frameNodes = useCallback(
     (ids: Iterable<string>) => {
       const box = union([...ids].flatMap((id) => rectOf.get(id) ?? []));
@@ -67,8 +68,8 @@ function useCameraEffects(scene: Scene, camera: Camera, restored: boolean, layou
     if (!r) return;
     // Inside the active view the fit already shows it; centring would undo the view's zoom (Q27).
     const inView = d.views?.find((v) => v.id === s.view)?.nodes.includes(s.selected!);
-    if (!inView) camera.centerOn({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
-  }, [state.reveal, rectOf, camera]);
+    if (!inView) camera.centerOn({ x: r.x + r.width / 2, y: r.y + r.height / 2 }, { keep: nameOf.get(s.selected!) });
+  }, [state.reveal, rectOf, nameOf, camera]);
   const framed = useRef(layout);
   useEffect(() => {
     if (framed.current === layout) return;

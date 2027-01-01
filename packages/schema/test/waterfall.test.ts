@@ -54,6 +54,20 @@ describe('waterfall rules', () => {
     expect(found(draft([span('a', 0, 0.3), span('b', 0.1, 0.2)], [starts('a', 'b')]))).toEqual([]);
   });
 
+  it('reads starts as written, without what adding them up leaves behind', () => {
+    expect(found(draft([span('a', 0, 2), span('p', 0.8, 1), span('b', 0.7 + 0.1, 0.5)], [starts('a', 'p'), starts('p', 'b')]))).toEqual([]);
+  });
+
+  it('keeps the distances between starts read off a clock in microseconds', () => {
+    const clock = 1_767_312_000_123_456;
+    const allowedFixes = [`subtract ${clock} from every "start"`];
+    expect(found(draft([span('a', clock + 900, 20), span('b', clock, 1000)], [starts('b', 'a')], { unit: 'us' }))).toEqual([
+      { code: 'schema/too_big', subject: '/nodes/0/start', allowedFixes },
+      { code: 'schema/too_big', subject: '/nodes/1/start', allowedFixes },
+    ]);
+    expect(found(draft([span('a', 0, 20), span('b', clock, 1000)]))[0]!.allowedFixes).toEqual(['make "start" at most 1000000000000000']);
+  });
+
   it('tells times counted from elsewhere, such as a clock, to start at zero', () => {
     const clock = 1_767_225_600_000;
     expect(found(draft([span('a', clock, 100), span('b', clock + 5, 20)], [starts('a', 'b')]))).toEqual([{ code: 'semantics/late-start', subject: '/nodes', allowedFixes: [`subtract ${clock} from every "start"`] }]);

@@ -27,7 +27,7 @@ bun run test && bun run typecheck && bun run build   # unit tests, types, viewer
 |---|---|
 | `packages/core` | types, theme tokens, card metrics, headless text measurement (generated Geist metrics), samples |
 | `packages/schema` | Zod schema → `stackmap.schema.json`, the validator and its diagnostics |
-| `packages/layout` | ELK wrapper and stackmap's own lane and sequence layout: diagram → absolute geometry |
+| `packages/layout` | ELK wrapper and stackmap's own lane, sequence and waterfall layout: diagram → absolute geometry |
 | `packages/viewer` | React viewer, built into one self-contained HTML template |
 | `packages/cli` | `@omsimos/stackmap`: validate · deliver · serve (the only published package) |
 | `skill/` | the agent skill that `npx skills add` installs: `SKILL.md`, the schema reference, examples |

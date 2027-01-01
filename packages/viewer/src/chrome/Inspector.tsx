@@ -1,6 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, Copy, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { CHANGE_LABELS, CHANGE_STATUSES, changeOf, columnBadges, countByType, countChanges, exactTime, isRemoved, NULLABLE_MARK, ownTime, relationOf, spanEnd, timeUnit, TYPE_LABELS, type Cardinality, type Change, type DiagramChanges, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence, type FieldChange, type RelationEnd, type TableColumn } from '@stackmap/core';
+import { CHANGE_LABELS, CHANGE_STATUSES, changeOf, columnBadges, countByType, countChanges, exactTime, isRemoved, NULLABLE_MARK, relationOf, spanEnd, spanPart, spanTimes, timeUnit, TYPE_LABELS, type Cardinality, type Change, type DiagramChanges, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence, type FieldChange, type RelationEnd, type TableColumn } from '@stackmap/core';
 import { ChangePill, ChangeSign } from '../card/ChangeMark';
 import { RELATION_ENDS, RelationGlyph } from '../canvas/RelationEnd';
 import { focusCard } from '../canvas/SceneLayers';
@@ -118,6 +118,14 @@ function Legend({ draft }: { draft: DiagramDraft }) {
         </ul>
       )}
       {draft.kind === 'database' && <TableLegend draft={draft} />}
+      {Object.values(changes?.nodes ?? {}).some((c) => c.was) && (
+        <ul aria-label="Bars" className="mt-4">
+          <li className="flex items-center gap-2.5 text-[13px] text-fg">
+            <span aria-hidden="true" className="h-2.5 w-[18px] shrink-0 rounded-[3px] border border-dashed" style={{ borderColor: 'var(--sm-text-muted)' }} />
+            When it ran before
+          </li>
+        </ul>
+      )}
     </>
   );
 }
@@ -342,17 +350,16 @@ function Connections({ node }: { node: DiagramNode }) {
 function SpanTiming({ node }: { node: DiagramNode }) {
   const { draft, changes } = useExplore();
   const unit = timeUnit(draft);
-  const present = { ...draft, nodes: draft.nodes.filter((n) => !isRemoved(changes?.nodes, n.id) || n.id === node.id) };
-  const ids = new Set(present.nodes.map((n) => n.id));
-  present.edges = draft.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
-  const [start, duration] = [node.start!, node.duration!];
-  const whole = Math.max(...present.nodes.map((n) => spanEnd({ start: n.start!, duration: n.duration! })));
+  const gone = (id: string) => isRemoved(changes?.nodes, id);
+  const present = { nodes: draft.nodes.filter((n) => !gone(n.id)), edges: draft.edges.filter((e) => !gone(e.from) && !gone(e.to)) };
+  const { share, own } = changeOf(changes?.nodes, node.id)?.part ?? spanPart(present, node.id);
+  const { start, duration } = spanTimes(node);
   const rows = [
     ['Start', exactTime(start, unit)],
     ['End', exactTime(spanEnd({ start, duration }), unit)],
     ['Duration', exactTime(duration, unit)],
-    ...(whole > 0 ? [['Share of the whole', `${Number(((100 * duration) / whole).toPrecision(2))}%`]] : []),
-    ...(present.edges.some((e) => e.from === node.id) ? [['Own time', exactTime(ownTime(present, node.id), unit)]] : []),
+    ...(share === undefined ? [] : [['Share of the whole', `${Number((100 * share).toPrecision(2))}%`]]),
+    ...(own === undefined ? [] : [['Own time', exactTime(own, unit)]]),
   ];
   return (
     <Section title="Timing">

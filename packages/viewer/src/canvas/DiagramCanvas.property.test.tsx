@@ -172,7 +172,9 @@ describe('the camera', () => {
         const opens = view ? framed(union(view.nodes.map((n) => d.nodes[n]!))) : openingTransform(toScene(d).content, size, CHROME_INSET);
         expect(camera.k).toBeCloseTo(opens.k, 5);
         if (shown) {
-          expect((shown.x + shown.width / 2) * camera.k + camera.x).toBeCloseTo(size.width / 2, 2);
+          const name = toScene(d).cards.find((c) => c.node === node)!.name;
+          const centred = size.width / 2 - (shown.x + shown.width / 2) * camera.k;
+          expect(camera.x).toBeCloseTo(name ? Math.max(centred, 24 - name.x * camera.k) : centred, 2);
           expect((shown.y + shown.height / 2) * camera.k + camera.y).toBeCloseTo((size.height + CHROME_INSET.top - CHROME_INSET.bottom) / 2, 2);
         } else near(camera, opens);
         m.unmount();

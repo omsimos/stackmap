@@ -19,7 +19,7 @@ export function ChangePill({ status }: { status: ChangeStatus }) {
   );
 }
 
-/** Drawn around a card of either radius: an outline and a pill on its top edge, so colour never says it alone. */
+/** Drawn around a card: an outline and a pill on its top edge, so colour never says it alone. */
 export function CardChange({ status, radius }: { status: ChangeStatus; radius: number }) {
   return (
     <span

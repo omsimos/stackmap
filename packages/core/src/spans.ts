@@ -1,4 +1,4 @@
-import type { DiagramDraft, TimeUnit } from './types';
+import type { DiagramDraft, DiagramNode, TimeUnit } from './types';
 
 /** When a span of a waterfall runs, in the diagram's unit. */
 export interface SpanTimes {
@@ -13,7 +13,9 @@ const MICROSECONDS: Record<TimeUnit, number> = { us: 1, ms: 1e3, s: 1e6, min: 6e
 const UNIT_SIGNS: Record<TimeUnit, string> = { us: 'µs', ms: 'ms', s: 's', min: 'min', h: 'h', d: 'd' };
 
 /** Twelve digits keep every time an author writes and drop what floating point adds to it. */
-const settled = (n: number) => Number(n.toPrecision(12));
+export const settled = (n: number) => Number(n.toPrecision(12));
+/** When a span of a valid waterfall runs. */
+export const spanTimes = (n: DiagramNode): SpanTimes => ({ start: n.start!, duration: n.duration! });
 export const spanEnd = ({ start, duration }: SpanTimes) => settled(start + duration);
 export const convertTime = (value: number, from: TimeUnit, to: TimeUnit) => (from === to ? value : settled((value * MICROSECONDS[from]) / MICROSECONDS[to]));
 
@@ -62,10 +64,7 @@ export function spanRows(d: Pick<DiagramDraft, 'nodes' | 'edges'>): SpanRow[] {
 
 /** How long a span runs while none of those it started does. */
 export function ownTime(d: Pick<DiagramDraft, 'nodes' | 'edges'>, id: string): number {
-  const timesOf = (span: string): SpanTimes => {
-    const { start = 0, duration = 0 } = d.nodes.find((n) => n.id === span)!;
-    return { start, duration };
-  };
+  const timesOf = (span: string) => spanTimes(d.nodes.find((n) => n.id === span)!);
   const { start, duration } = timesOf(id);
   const inside = d.edges
     .filter((e) => e.from === id)
@@ -79,10 +78,24 @@ export function ownTime(d: Pick<DiagramDraft, 'nodes' | 'edges'>, id: string): n
   return settled(own + Math.max(0, start + duration - at));
 }
 
+/** What a span is of the whole it ran in. */
+export interface SpanPart {
+  /** of the time from 0 to the last end, from 0 to 1; left out where that is no time at all */
+  share?: number;
+  /** left out where it started no other */
+  own?: number;
+}
+
+export function spanPart(d: Pick<DiagramDraft, 'nodes' | 'edges'>, id: string): SpanPart {
+  const whole = Math.max(...d.nodes.map((n) => spanEnd(spanTimes(n))));
+  const { duration } = spanTimes(d.nodes.find((n) => n.id === id)!);
+  return { ...(whole > 0 ? { share: duration / whole } : {}), ...(d.edges.some((e) => e.from === id) ? { own: ownTime(d, id) } : {}) };
+}
+
 /** Where a time axis that runs from 0 to `end` is marked: about `count` round times, 0 among them. */
 export function timeTicks(end: number, count: number): number[] {
-  if (end <= 0) return [0];
   const rough = end / count;
+  if (rough <= 0) return [0];
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 5, 10].map((m) => settled(m * power)).find((s) => s >= settled(rough))!;
   return Array.from({ length: Math.floor(settled(end / step)) + 1 }, (_, i) => settled(i * step));

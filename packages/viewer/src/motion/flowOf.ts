@@ -1,9 +1,8 @@
-import { CARD_RADIUS } from '@stackmap/core';
+import { CARD_RADIUS, SPAN } from '@stackmap/core';
 import { routeBetween, type Graph } from '../explore/graph';
 import type { Emphasis } from '../explore/emphasis';
 import { routeOf, type ExploreState } from '../explore/state';
 import { EDGE_RADIUS, type Scene } from '../canvas/scene';
-import { SPAN_BAR_RADIUS } from '../card/SpanRow';
 import { hopFlow, hopRanks, NO_FLOW, roundedPolyline, waveFlow, type Flow, type FlowEdge } from './flow';
 
 // Read from the scene alone, while a flow is rebuilt for every change of emphasis (a selection, a search keystroke).
@@ -26,7 +25,7 @@ function buildFlowEdges(scene: Scene): Map<string, FlowEdge> {
         .filter((a) => a.node === e.to && end.y >= a.rect.y - 2 && end.y <= a.rect.y + a.rect.height + 2)
         .sort((a, b) => b.depth - a.depth)[0];
       const target = cards.get(e.to)!;
-      const glow = scene.kind !== 'sequence' ? { rect: target.span?.bar ?? target.rect, radius: target.span ? SPAN_BAR_RADIUS : CARD_RADIUS[scene.variant], tint: target.node.type } : bar ? { rect: bar.rect, radius: 2, tint: bar.type } : null;
+      const glow = scene.kind !== 'sequence' ? { rect: target.span?.bar ?? target.rect, radius: target.span ? SPAN.barRadius : CARD_RADIUS[scene.variant], tint: target.node.type } : bar ? { rect: bar.rect, radius: 2, tint: bar.type } : null;
       const tint = e.tone === 'error' ? 'failure' : cards.get(e.from)!.node.type;
       return [e.id, { id: e.id, from: e.from, to: e.to, kind: e.kind, tint, path: roundedPolyline(e.points, EDGE_RADIUS), glow }];
     }),

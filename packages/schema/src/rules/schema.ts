@@ -1,7 +1,7 @@
 import { DIAGRAM_KINDS, type DiagramKind } from '@stackmap/core';
 import * as z from 'zod';
 import type { Diagnostic } from '../diagnostics';
-import { DiagramDraftSchema, HTTP_URL, ID_PATTERN, REPO_PATH, VISIBLE_TEXT } from '../schema';
+import { DiagramDraftSchema, HTTP_URL, ID_PATTERN, LIMITS, REPO_PATH, VISIBLE_TEXT } from '../schema';
 import { closest, pointer, toId, unusedId } from '../util';
 import { nodeTypes } from './kinds';
 
@@ -99,6 +99,14 @@ function validId(input: unknown, path: Path, raw: string): string {
   return ids.has(raw) ? unusedId(toId(raw), ids) : toId(raw);
 }
 
+/** Starts read off a clock, in microseconds say, are all too big by about the same. */
+function clockStart(input: unknown): number | undefined {
+  const nodes = valueAt(input, ['nodes']);
+  const starts = Array.isArray(nodes) ? nodes.map((n) => valueAt(n, ['start'])).filter((x) => typeof x === 'number') : [];
+  const first = Math.min(...starts);
+  return first > 0 && Math.max(...starts) - first <= LIMITS.time ? first : undefined;
+}
+
 const NUMERIC: ReadonlySet<string> = new Set(['number', 'int', 'bigint']);
 
 function fixes(issue: z.core.$ZodIssue, received: unknown, input: unknown): string[] {
@@ -118,6 +126,10 @@ function fixes(issue: z.core.$ZodIssue, received: unknown, input: unknown): stri
     }
     case 'too_big':
       if (issue.origin === 'array') return [`keep at most ${issue.maximum} items`];
+      if (issue.path[0] === 'nodes' && key === 'start') {
+        const first = clockStart(input);
+        if (first !== undefined) return [`subtract ${first} from every "start"`];
+      }
       if (NUMERIC.has(issue.origin)) return [`make "${key}" ${issue.inclusive ? 'at most' : 'less than'} ${issue.maximum}`];
       return [`shorten "${key}" to at most ${issue.maximum} characters`];
     case 'too_small':
