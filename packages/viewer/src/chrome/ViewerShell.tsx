@@ -154,8 +154,8 @@ export function ViewerShell({
     <ExploreProvider draft={draft} changes={changes}>
       <div ref={shell} data-presenting={presenting || undefined} data-focused={focused || undefined} className="@container flex h-full flex-col bg-page font-sans text-fg">
         {!presenting && !focused && (
-        <header className="mx-8 mt-4 flex gap-8 border-b border-divider @max-2xl:mx-4 @max-2xl:mt-2 @max-md:flex-wrap @max-md:gap-x-4 @max-md:gap-y-0">
-          <div className="flex max-w-[45%] min-w-0 items-center gap-3 py-3 @max-md:max-w-full @max-md:basis-full @max-md:pb-1">
+        <header className="mx-8 mt-4 flex gap-8 border-b border-divider @max-2xl:mx-4 @max-2xl:mt-2 @max-xl:flex-wrap @max-xl:gap-x-4 @max-xl:gap-y-0">
+          <div className="flex max-w-[45%] min-w-0 items-center gap-3 py-3 @max-xl:max-w-full @max-xl:basis-full @max-xl:pb-1">
             <a
               href={SITE_URL}
               target="_blank"
@@ -168,7 +168,7 @@ export function ViewerShell({
               <span className="sr-only">stackmap website (opens in a new tab)</span>
             </a>
             <Title className="truncate text-[20px] leading-7 font-semibold tracking-tight">{draft.title}</Title>
-            <Badge className={draft.illustrative ? '@max-md:hidden' : ''}>{KIND_LABELS[draft.kind]}</Badge>
+            <Badge className={draft.illustrative ? '@max-4xl:hidden' : ''}>{KIND_LABELS[draft.kind]}</Badge>
             {draft.illustrative && <Badge>Illustrative</Badge>}
           </div>
           <ViewTabs controls={DIAGRAM_ID} />

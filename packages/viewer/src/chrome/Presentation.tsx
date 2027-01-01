@@ -18,8 +18,10 @@ function useSteps() {
  * on and out. Arrows, Page Up/Down, Space, Home and End step from anywhere (captured before the canvas's pan keys).
  */
 export function PresentBar({ onExit }: { onExit: () => void }) {
+  const { draft } = useExplore();
   const { steps, at, go } = useSteps();
   const step = steps[at]!;
+  const caption = [draft.illustrative && 'Illustrative figures', step.caption].filter(Boolean).join(' · ');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // ⌘/Ctrl/Alt with an arrow is the browser's own (back, forward, end of page).
@@ -43,7 +45,7 @@ export function PresentBar({ onExit }: { onExit: () => void }) {
           <div className="truncate text-[15px] font-semibold text-fg" aria-live="polite">
             {step.label}
           </div>
-          {step.caption && <div className="truncate text-[13px] text-fg-muted">{step.caption}</div>}
+          {caption && <div className="truncate text-[13px] text-fg-muted">{caption}</div>}
         </div>
         <span className="shrink-0 text-[13px] text-fg-muted tabular-nums">
           {at + 1} / {steps.length}

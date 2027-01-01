@@ -22,6 +22,8 @@ describe('ViewerShell', () => {
     const { unmount } = show(true);
     expect(screen.getByText('Illustrative')).toBeInTheDocument();
     expect(screen.getByText(/the figures are examples/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Present/ }));
+    expect(within(screen.getByRole('group', { name: 'Presentation' })).getByText(/^Illustrative figures/)).toBeInTheDocument();
     unmount();
     show();
     expect(screen.queryByText(/illustrative/i)).not.toBeInTheDocument();
