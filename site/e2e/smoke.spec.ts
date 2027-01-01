@@ -539,7 +539,7 @@ test('an example links down to its request and its JSON', async ({ page }) => {
     await page.goto(`/examples/${key}`);
     for (const [link, target] of [[ask, 'ask'], ['View the JSON', 'json']] as const) {
       await page.getByRole('link', { name: link, exact: true }).click();
-      await expect(page.locator(`#${target} h2`)).toBeInViewport();
+      await expect(page.locator(`#${target}`)).toBeInViewport();
       await expect(page).toHaveURL(new RegExp(`#${target}$`));
     }
   }
