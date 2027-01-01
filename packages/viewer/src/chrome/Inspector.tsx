@@ -53,7 +53,7 @@ function TableLegend({ draft }: { draft: DiagramDraft }) {
     const { from, to } = relationOf(draft, e);
     return [from, to];
   }));
-  const marks = new Set(draft.nodes.flatMap((n) => n.card.columns ?? []).flatMap(marksOf));
+  const marks = new Set(draft.density ? [] : draft.nodes.flatMap((n) => n.card.columns ?? []).flatMap(marksOf));
   return (
     <>
       {ends.size > 0 && (

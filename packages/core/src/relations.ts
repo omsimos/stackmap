@@ -3,6 +3,9 @@ import type { Cardinality, DiagramDraft, DiagramEdge, TableColumn } from './type
 /** How many rows on one side of a relation go with a row on the other. */
 export type RelationEnd = 'one' | 'zero-or-one' | 'zero-or-many';
 
+/** The room a relation's end symbol takes: along its line from the card, and to either side of it. */
+export const RELATION_SYMBOL = { length: 20, half: 6 } as const;
+
 const columnOf = (d: DiagramDraft, table: string, name: string | undefined): TableColumn | undefined =>
   name === undefined ? undefined : d.nodes.find((n) => n.id === table)?.card.columns?.find((c) => c.name === name);
 

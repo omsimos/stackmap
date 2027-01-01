@@ -1,7 +1,8 @@
-import { CARD, CARDINALITIES, cardSize, columnCentre, relationOf, TABLE, TABLE_TYPES, type DiagramDraft, type DiagramEdge, type Point } from '@stackmap/core';
+import { CARD, CARDINALITIES, cardSize, columnCentre, RELATION_SYMBOL, relationOf, TABLE, TABLE_TYPES, type DiagramDraft, type DiagramEdge, type Point } from '@stackmap/core';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { layoutDiagram } from '../src/index';
+import { LABEL_H, labelWidth } from '../src/labels';
 import { flaws, holds, overlaps, spanOf } from './routes-geometry';
 
 const maybe = <T>(arb: fc.Arbitrary<T>) => fc.option(arb, { nil: undefined });
@@ -26,14 +27,14 @@ const tables = fc
   .map((r): DiagramDraft => {
     const pick = (i: number, at: number | undefined) => {
       const { columns } = r.nodes[i]!;
-      return at === undefined || !columns.length || r.compact ? undefined : `c${at % columns.length}`;
+      return at === undefined || !columns.length ? undefined : `c${at % columns.length}`;
     };
     return {
       kind: 'database',
       title: 't',
       ...(r.compact ? { density: 'compact' as const } : {}),
       groups: [{ id: 'g0', label: 'Sales' }, { id: 'g1', label: 'Catalog' }],
-      nodes: r.nodes.map((n, i) => ({ id: `n${i}`, type: n.type, ...(n.group === undefined ? {} : { group: `g${n.group}` }), card: { title: `n${i}`, ...(r.compact ? {} : { columns: n.columns.map((c, j) => ({ name: `c${j}`, ...c })) }) } })),
+      nodes: r.nodes.map((n, i) => ({ id: `n${i}`, type: n.type, ...(n.group === undefined ? {} : { group: `g${n.group}` }), card: { title: `n${i}`, columns: n.columns.map((c, j) => ({ name: `c${j}`, ...c })) } })),
       edges: r.edges.map((e, i): DiagramEdge => {
         const [from, to] = [e.from % r.nodes.length, e.to % r.nodes.length];
         return { id: `e${i}`, from: `n${from}`, to: `n${to}`, fromColumn: pick(from, e.fromColumn), toColumn: pick(to, e.toColumn), cardinality: e.cardinality, tone: e.tone, label: e.label };
@@ -87,6 +88,25 @@ describe('database layouts', () => {
       rects.forEach((a, i) => rects.slice(i + 1).forEach((b) => expect(overlaps(a, b)).toBe(false)));
       for (const n of d.nodes) expect(out.nodes[n.id]).toMatchObject(cardSize(n.card, d.density ?? 'table'));
     }));
+
+  it('keep a label off the symbols at the ends of its relation', async () => {
+    const parents = ['users', 'shops', 'plans'];
+    const d: DiagramDraft = {
+      kind: 'database',
+      title: 't',
+      nodes: ['orders', ...parents].map((id) => ({ id, type: 'table', card: { title: id, columns: [{ name: 'id', pk: true }] } })),
+      edges: parents.map((to) => ({ id: to, from: 'orders', to, toColumn: 'id', label: 'belongs to' })),
+    };
+    for (const density of [undefined, 'compact' as const]) {
+      const { edges, labels } = await layoutDiagram({ ...d, density });
+      for (const e of d.edges) {
+        const label = labels![e.id]!;
+        const pill = { x: label.x - labelWidth(e.label!) / 2, y: label.y - LABEL_H / 2, width: labelWidth(e.label!), height: LABEL_H };
+        for (const [x, y, dx] of [[edges[e.id]![0]!.x, edges[e.id]![0]!.y, 0], [edges[e.id]!.at(-1)!.x, edges[e.id]!.at(-1)!.y, -RELATION_SYMBOL.length]] as const)
+          expect(overlaps(pill, { x: x + dx, y: y - RELATION_SYMBOL.half, width: RELATION_SYMBOL.length, height: 2 * RELATION_SYMBOL.half }), `${density} ${e.id}`).toBe(false);
+      }
+    }
+  });
 
   it('stay in one row where folding would send a relation back round the diagram', async () => {
     const chain = (group: string, ids: string[]) => ids.map((id) => ({ id, type: 'table' as const, group, card: { title: id, columns: [{ name: 'id', pk: true }, { name: 'next' }] } }));
