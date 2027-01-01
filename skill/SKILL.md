@@ -20,6 +20,7 @@ Run it as one literal command (each shell call starts fresh, so don't rely on sh
 npx -y @omsimos/stackmap@0.8.1 validate <diagram.json> --json
 npx -y @omsimos/stackmap@0.8.1 deliver  <diagram.json> --open
 npx -y @omsimos/stackmap@0.8.1 serve    <diagram.json>   # optional live preview; see below
+npx -y @omsimos/stackmap@0.8.1 deliver  <diagram.json> --compare <earlier.json> -o <changes.html> --open   # what changed; see below
 ```
 
 If the environment variable `STACKMAP_BIN` is set, it is the path of a stackmap executable: use `"$STACKMAP_BIN" validate …` (quoted, exactly like that) instead of `npx …`.
@@ -58,9 +59,18 @@ Unless the user names a location, each diagram lives in `.stackmap/<slug>/` unde
 
 Read `.stackmap/<slug>/diagram.json`, change only what was asked, then steps 4–8 on the same path. **Keep ids stable:** to rename something, change its `card.title`, not its `id`. If an id truly must change, update every edge (`from`/`to`), view (`nodes`) and group reference to it in the same edit.
 
+## Showing what changed
+
+When the user asks what changed, for a before and after, or for the effect of a branch or pull request on a diagram, deliver the later version with `--compare <earlier.json>`. The viewer draws both versions as one diagram, marks what was added, removed and changed, and lists each difference with its old and new value.
+
+1. Get the earlier version as its own file, in the diagram's folder or a temporary one. If the diagram is in git: `git show <ref>:.stackmap/<slug>/diagram.json > before.json`. If you are about to edit it, copy it first. Otherwise write it from the code as it was (`git show <ref>:<file>`, `git diff <ref>`), starting from a copy of the later JSON so that ids match.
+2. Nodes are matched by `id`, so keep the id of whatever is still the same thing, even renamed or moved. A new id reads as one node removed and another added. Connections, groups, lanes and phases are recognised by what they join or say when their ids change.
+3. Deliver with `-o` to a file of its own, so `diagram.html` stays the plain diagram. Both files have to be valid and of the same `kind`.
+4. Report the second line on stdout as well: `compared with <earlier.json> · 2 added, 1 removed, 3 changed`. Evidence, `direction`, `density`, footer icons and the order of nodes don't count as changes.
+
 ## Live preview
 
-`serve` runs until stopped and reloads the page on every save, keeping the last good version when a save is invalid. Start it in the background (it would block your shell) and give the user the printed `http://127.0.0.1:…` URL. It doesn't write `diagram.html`: still run `deliver` when the user wants the file.
+`serve` runs until stopped and reloads the page on every save, keeping the last good version when a save is invalid. Start it in the background (it would block your shell) and give the user the printed `http://127.0.0.1:…` URL. It doesn't write `diagram.html`: still run `deliver` when the user wants the file. It takes `--compare <earlier.json>` too.
 
 ## Don'ts
 

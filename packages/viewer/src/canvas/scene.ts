@@ -1,11 +1,15 @@
 import {
   cardVariant,
+  changeOf,
   flowDirection,
   isLaneKind,
+  markedLabel,
   polylineMidpoint,
+  isRemoved,
   relationOf,
   roundedOrthogonalPath,
   type CardVariant,
+  type Change,
   type DiagramKind,
   type DiagramNode,
   type Direction,
@@ -50,6 +54,8 @@ export interface SceneCard {
   rect: Rect;
   /** lifecycle: an end state (success or failure with no way out) */
   final: boolean;
+  /** a comparison: what became of it */
+  change?: Change;
 }
 
 export interface SceneEdge {
@@ -62,8 +68,10 @@ export interface SceneEdge {
   tone?: EdgeTone;
   /** database: the symbols that replace the arrowhead and the dots */
   ends?: { from: RelationEnd; to: RelationEnd };
+  /** what is drawn: in a comparison, with the mark of what became of the edge */
   label?: string;
   mid?: Point;
+  change?: Change;
   /** where another edge crosses over this one: the viewer breaks this line there */
   gaps: SceneGap[];
 }
@@ -229,16 +237,20 @@ export function toScene(d: LaidOutDiagram): Scene {
     }))
     .sort((a, b) => a.depth - b.depth);
 
-  const exits = new Set(d.draft.edges.filter((e) => e.from !== e.to).map((e) => e.from));
+  const gone = (list: 'nodes' | 'edges', id: string) => isRemoved(d.changes?.[list], id);
+  const exits = new Set(d.draft.edges.filter((e) => e.from !== e.to && (!gone('edges', e.id) || gone('nodes', e.from))).map((e) => e.from));
   const cards: SceneCard[] = d.draft.nodes.map((node) => ({
     node,
     rect: need(d.nodes[node.id], `node '${node.id}'`),
     final: (node.type === 'success' || node.type === 'failure') && !exits.has(node.id),
+    change: changeOf(d.changes?.nodes, node.id),
   }));
 
   const database = d.draft.kind === 'database';
   const edges: SceneEdge[] = d.draft.edges.map((e) => {
     const points = need(d.edges[e.id], `edge '${e.id}'`);
+    const change = changeOf(d.changes?.edges, e.id);
+    const label = markedLabel(e.label, change);
     return {
       id: e.id,
       from: e.from,
@@ -247,9 +259,10 @@ export function toScene(d: LaidOutDiagram): Scene {
       path: roundedOrthogonalPath(points, EDGE_RADIUS),
       kind: e.kind ?? 'sync',
       tone: e.tone,
-      ends: database ? relationOf(d.draft, e) : undefined,
-      label: e.label,
-      mid: e.label ? (d.labels?.[e.id] ?? polylineMidpoint(points)) : undefined,
+      ends: database ? relationOf(d.draft, e, d.changes?.relations) : undefined,
+      label,
+      change,
+      mid: label ? (d.labels?.[e.id] ?? polylineMidpoint(points)) : undefined,
       gaps: [],
     };
   });

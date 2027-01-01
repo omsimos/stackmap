@@ -1,12 +1,14 @@
-import { foldCase, TYPE_LABELS, type DiagramDraft, type DiagramNode, type NodeType } from '@stackmap/core';
+import { CHANGE_STATUSES, changeOf, foldCase, isRemoved, TYPE_LABELS, type ChangeStatus, type DiagramChanges, type DiagramDraft, type DiagramNode, type NodeType } from '@stackmap/core';
 import { reachable, routeBetween, type Graph } from './graph';
-import { routeOf, type ExploreState } from './state';
+import { routeOf, type ExploreState, type Peek } from './state';
 
 export type NodeEmphasis = 'focus' | 'normal' | 'dim';
 export interface EdgeEmphasis {
   dim: boolean;
   /** source node type when the edge is part of the selection or trace (Q26), else null */
   tint: NodeType | null;
+  /** a comparison: removed, so nothing flows along it */
+  gone?: boolean;
 }
 export interface Emphasis {
   /** anything dimmed or focused */
@@ -28,8 +30,14 @@ export function searchMatches(draft: DiagramDraft, query: string): DiagramNode[]
 /** The explorer state emphasis reads; playback fields (playing, speed) and reveal don't change what's lit. */
 type EmphasisInput = Pick<ExploreState, 'peek' | 'view' | 'query' | 'mode' | 'selected' | 'hiddenTypes'>;
 
-export function emphasis(draft: DiagramDraft, graph: Graph, s: EmphasisInput): Emphasis {
-  if (s.peek) return peekAt(draft, s.peek);
+export function emphasis(draft: DiagramDraft, graph: Graph, s: EmphasisInput, changes?: DiagramChanges): Emphasis {
+  const shown = litBy(draft, graph, s, changes);
+  for (const [id, edge] of shown.edges) if (isRemoved(changes?.edges, id)) edge.gone = true;
+  return shown;
+}
+
+function litBy(draft: DiagramDraft, graph: Graph, s: EmphasisInput, changes: DiagramChanges | undefined): Emphasis {
+  if (s.peek) return isChange(s.peek) ? peekAtChange(draft, s.peek, changes) : peekAt(draft, s.peek);
   const view = s.view ? new Set(draft.views?.find((v) => v.id === s.view)?.nodes ?? []) : null;
   const q = s.query?.trim() ? new Set(searchMatches(draft, s.query).map((n) => n.id)) : null;
   const trace = s.mode.kind === 'trace' && s.selected ? reachable(graph, s.selected) : null;
@@ -41,7 +49,7 @@ export function emphasis(draft: DiagramDraft, graph: Graph, s: EmphasisInput): E
   // A selection on its own keeps its neighbours lit; trace and route widen or replace that.
   const near =
     s.selected && !trace && !route
-      ? new Set([s.selected, ...(graph.out.get(s.selected) ?? []).map((e) => graph.ends.get(e)!.to), ...(graph.in.get(s.selected) ?? []).map((e) => graph.ends.get(e)!.from)])
+      ? new Set([s.selected, ...draft.edges.flatMap((e) => (e.from === s.selected ? [e.to] : e.to === s.selected ? [e.from] : []))])
       : null;
 
   const nodes = new Map<string, NodeEmphasis>();
@@ -60,6 +68,17 @@ export function emphasis(draft: DiagramDraft, graph: Graph, s: EmphasisInput): E
 
   const active = !!s.selected || !!route || [...nodes.values()].some((v) => v !== 'normal');
   return { active, nodes, edges };
+}
+
+const isChange = (peek: Peek): peek is ChangeStatus => (CHANGE_STATUSES as readonly string[]).includes(peek);
+
+/** Only what came out that way is lit, connections between unchanged cards included. */
+function peekAtChange(draft: DiagramDraft, status: ChangeStatus, changes: DiagramChanges | undefined): Emphasis {
+  return {
+    active: true,
+    nodes: new Map(draft.nodes.map((n) => [n.id, changeOf(changes?.nodes, n.id)?.status === status ? 'normal' : 'dim'])),
+    edges: new Map(draft.edges.map((e) => [e.id, { dim: changeOf(changes?.edges, e.id)?.status !== status, tint: null }])),
+  };
 }
 
 /** Only `type` lit: a legend row under the pointer, shown over whatever else is on. */

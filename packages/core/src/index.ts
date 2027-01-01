@@ -5,6 +5,7 @@ export * from './card-metrics';
 export * from './geometry';
 export * from './diagram-stats';
 export * from './relations';
+export * from './compare';
 export * from './brands';
 export * from './text-measure';
 export * from './card-text';

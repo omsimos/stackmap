@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import type { DiagramDraft } from '@stackmap/core';
-import { isLarge, layoutDiagram } from '@stackmap/layout';
+import { compareDiagrams, type DiagramDraft, type LaidOutDiagram } from '@stackmap/core';
+import { isLarge, layoutComparison, layoutDiagram } from '@stackmap/layout';
 import { validateDiagram, type Diagnostic, type ValidationResult } from '@stackmap/schema';
 import { embedDiagram } from './embed';
-import { formatDiagnostic, summary } from './format';
-import { CliError, readText, writeAtomic } from './io';
+import { changeSummary, formatDiagnostic, summary } from './format';
+import { CliError, CompareError, readText, writeAtomic } from './io';
 import { locateJsonError } from './json-error';
 import { printable, printableJson } from './printable';
 import { plain, type Style } from './style';
@@ -77,16 +77,38 @@ function announceLayout(draft: DiagramDraft, progress?: (line: string) => void):
     progress(`laying out ${draft.nodes.length} nodes and ${draft.edges.length} connections; a diagram this size can take a while`);
 }
 
+/** The earlier version a comparison starts from. It is taken as it is: only what stops it being drawn is reported. */
+export function readEarlier(path: string): DiagramDraft {
+  const { ok, diagram, diagnostics } = validateFile(path);
+  if (ok && diagram) return diagram;
+  const errors = diagnostics.filter((d) => d.severity === 'error');
+  throw new CliError(`can't compare with ${path}: ${errors.length === 1 ? 'it has an error' : `it has ${errors.length} errors`}, the first ${errors[0]!.code} at ${errors[0]!.subject || '(root)'}: ${errors[0]!.message}`);
+}
+
+function layOut(draft: DiagramDraft, earlier: DiagramDraft | undefined, progress?: (line: string) => void): Promise<LaidOutDiagram> {
+  if (!earlier) {
+    announceLayout(draft, progress);
+    return layoutDiagram(draft);
+  }
+  if (earlier.kind !== draft.kind) throw new CompareError(`can't compare: the two are not of one kind (${earlier.kind}, then ${draft.kind})`);
+  const comparison = compareDiagrams(earlier, draft);
+  const tooMany = validateDiagram(comparison.draft).diagnostics.find((d) => d.severity === 'error' && (d.subject === '/nodes' || d.subject === '/edges'));
+  if (tooMany) throw new CompareError(`the two versions have too little in common to draw as one diagram: ${tooMany.message}`);
+  announceLayout(comparison.draft, progress);
+  return layoutComparison(comparison);
+}
+
 /** Validate, lay out and embed: the HTML is present exactly when the diagram has no errors. */
 export async function buildHtml(
   text: string,
   template: string,
   progress?: (line: string) => void,
-): Promise<ValidationResult & { html?: string }> {
+  earlier?: DiagramDraft,
+): Promise<ValidationResult & { html?: string; changes?: LaidOutDiagram['changes'] }> {
   const result = validateText(text);
   if (!result.ok || !result.diagram) return result;
-  announceLayout(result.diagram, progress);
-  return { ...result, html: embedDiagram(template, await layoutDiagram(result.diagram)) };
+  const laid = await layOut(result.diagram, earlier, progress);
+  return { ...result, html: embedDiagram(template, laid), changes: laid.changes };
 }
 
 export async function deliverCommand(
@@ -94,12 +116,15 @@ export async function deliverCommand(
   {
     template,
     out,
+    compare,
     style = plain,
     open,
     progress,
   }: {
     template: string;
     out?: string;
+    /** an earlier version to show the changes from */
+    compare?: string;
     style?: Style;
     /** opens the written file (deliver --open): null once it did, else why it couldn't */
     open?: (file: string) => Promise<string | null>;
@@ -110,7 +135,8 @@ export async function deliverCommand(
   try {
     const target = out ?? path.slice(0, path.length - extname(path).length) + '.html';
     if (landing(target) === landing(path)) throw new CliError(`refusing to overwrite the input ${path}; pass -o <out.html>`);
-    const { html, diagnostics } = await buildHtml(readText(path), template, progress);
+    if (compare !== undefined && landing(target) === landing(compare)) throw new CliError(`refusing to overwrite the earlier version ${compare}; pass -o <out.html>`);
+    const { html, diagnostics, changes } = await buildHtml(readText(path), template, progress, compare === undefined ? undefined : readEarlier(compare));
     // Diagnostics go to stderr so stdout carries only the receipt.
     if (html === undefined) return { code: 1, stdout: '', stderr: validationReport(diagnostics) };
     writeAtomic(target, html);
@@ -119,7 +145,8 @@ export async function deliverCommand(
     // The file is written either way, so a browser that won't open is a warning, not a failure.
     const unopened = open ? await open(target) : null;
     const warning = unopened ? `${printable(`warning: couldn't open ${target} in a browser (${unopened})`)}\n` : '';
-    return { code: 0, stdout: `delivered ${style.path(printable(target))} · sha256 ${sha} · ${bytes} bytes\n`, stderr: report(diagnostics) + warning };
+    const compared = changes ? `compared with ${printable(compare!)} · ${changeSummary(changes)}\n` : '';
+    return { code: 0, stdout: `delivered ${style.path(printable(target))} · sha256 ${sha} · ${bytes} bytes\n${compared}`, stderr: report(diagnostics) + warning };
   } catch (e) {
     return failure(e);
   }

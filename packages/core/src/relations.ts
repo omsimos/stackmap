@@ -13,12 +13,20 @@ const columnOf = (d: DiagramDraft, table: string, name: string | undefined): Tab
 const holdsOnce = (d: DiagramDraft, table: string, column: TableColumn) =>
   column.unique || (column.pk && d.nodes.find((n) => n.id === table)!.card.columns!.filter((c) => c.pk).length === 1);
 
+export interface Relation {
+  cardinality: Cardinality;
+  from: RelationEnd;
+  to: RelationEnd;
+}
+
 /**
  * A relation's cardinality and what it says about each end. Left out, the cardinality follows from the columns: the
  * side holding the foreign key has many rows, or one where that column is unique, and the referenced side is optional
  * where it is nullable. The foreign key is the `from` side's, unless only the `to` column is marked `fk`.
+ * `known` holds relations by edge id that the columns of `d` would get wrong (see `DiagramChanges`).
  */
-export function relationOf(d: DiagramDraft, e: DiagramEdge): { cardinality: Cardinality; from: RelationEnd; to: RelationEnd } {
+export function relationOf(d: DiagramDraft, e: DiagramEdge, known?: Record<string, Relation>): Relation {
+  if (known && Object.hasOwn(known, e.id)) return known[e.id]!;
   const [from, to] = [columnOf(d, e.from, e.fromColumn), columnOf(d, e.to, e.toColumn)];
   const heldByTo = e.cardinality === 'one-to-many' || (e.cardinality !== 'many-to-one' && !!to?.fk && !from?.fk);
   const [table, key] = heldByTo ? [e.to, to] : [e.from, from];

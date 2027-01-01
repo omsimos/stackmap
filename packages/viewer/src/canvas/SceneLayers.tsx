@@ -1,6 +1,7 @@
 import { Fragment, memo, useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ShieldCheck, TriangleAlert } from 'lucide-react';
-import { TYPE_LABELS, type CardVariant, type Rect } from '@stackmap/core';
+import { CARD, CHANGE_LABELS, COMPACT, TYPE_LABELS, type CardVariant, type Rect } from '@stackmap/core';
+import { CardChange, changeColor } from '../card/ChangeMark';
 import { NodeCard } from '../card/NodeCard';
 import { StepCard } from '../card/StepCard';
 import { TableCard } from '../card/TableCard';
@@ -122,9 +123,10 @@ function Phase({ phase, style, direction }: { phase: ScenePhase; style: Scene['p
 
 // What an edge looks like at rest: tones pick the colour and weight, kinds the dash (Q26 + gallery parity).
 function edgeLook(e: SceneEdge, tint: EdgeColor): { color: EdgeColor; width: number; dash?: string } {
-  const color: EdgeColor = tint ?? (e.tone === 'main' ? 'ink' : e.tone === 'security' ? 'security' : e.tone === 'error' ? 'failure' : null);
-  const width = tint ? 1.75 : e.tone === 'main' ? 1.75 : e.tone ? 1.5 : 1.25;
-  const dash = e.kind === 'async' ? '5 4' : e.kind === 'return' ? '1 4' : undefined;
+  const status = e.change?.status;
+  const color: EdgeColor = status ?? tint ?? (e.tone === 'main' ? 'ink' : e.tone === 'security' ? 'security' : e.tone === 'error' ? 'failure' : null);
+  const width = tint || status ? 1.75 : e.tone === 'main' ? 1.75 : e.tone ? 1.5 : 1.25;
+  const dash = status === 'removed' ? '7 4' : e.kind === 'async' ? '5 4' : e.kind === 'return' ? '1 4' : undefined;
   return { color, width, dash };
 }
 
@@ -165,7 +167,7 @@ const Card = memo(function Card({
   tabbable: boolean;
   onFocused: (id: string) => void;
 }) {
-  const { node, rect, final } = card;
+  const { node, rect, final, change } = card;
   const dispatch = useExploreDispatch();
   const camera = useCamera();
   const root = useViewerRoot();
@@ -192,7 +194,8 @@ const Card = memo(function Card({
       role="button"
       tabIndex={tabbable ? 0 : -1}
       aria-pressed={state === 'focus'}
-      aria-label={`${node.card.title}, ${TYPE_LABELS[node.type]}`}
+      aria-label={[node.card.title, TYPE_LABELS[node.type], change && CHANGE_LABELS[change.status].toLowerCase()].filter(Boolean).join(', ')}
+      data-change={change?.status}
       className="sm-card absolute cursor-pointer"
       style={{ ...place(rect), ...accent }}
       onClick={(e) => {
@@ -207,7 +210,8 @@ const Card = memo(function Card({
       }}
       onKeyDown={onKeyDown}
     >
-      {variant === 'compact' ? <StepCardBody node={node} final={final} /> : variant === 'table' ? <TableCardBody node={node} /> : <NodeCardBody node={node} />}
+      {variant === 'compact' ? <StepCardBody node={node} final={final} /> : variant === 'table' ? <TableCardBody node={node} changed={change?.columns} /> : <NodeCardBody node={node} />}
+      {change && <CardChange status={change.status} radius={variant === 'compact' ? COMPACT.radius : CARD.radius} />}
     </div>
   );
 });
@@ -291,6 +295,7 @@ export const SceneLayers = memo(function SceneLayers({
                 data-dim={dim || undefined}
                 data-tint={tint ?? undefined}
                 data-tone={e.tone}
+                data-change={e.change?.status}
                 data-kind={e.kind === 'sync' ? undefined : e.kind}
                 className="sm-edge-path"
                 d={e.path}
@@ -361,7 +366,8 @@ export const SceneLayers = memo(function SceneLayers({
               top: e.mid.y,
               transform: 'translate(-50%, -50%)',
               // Text labels sit on the stage (lifelines pass behind them); pills get their outline.
-              boxShadow: scene.labelStyle === 'text' ? undefined : 'inset 0 0 0 1px var(--sm-panel-border)',
+              boxShadow: scene.labelStyle === 'text' ? undefined : `inset 0 0 0 1px ${e.change ? changeColor(e.change.status) : 'var(--sm-panel-border)'}`,
+              color: e.change && changeColor(e.change.status),
             }}
           >
             {e.label}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { contrastRatio } from '../src/contrast';
 import { tokens, tokensToCss, type ThemeName } from '../src/tokens';
+import { CHANGE_STATUSES } from '../src/compare';
 import { NODE_TYPES } from '../src/types';
 
 const THEMES: ThemeName[] = ['light', 'dark'];
@@ -22,6 +23,10 @@ describe.each(THEMES)('%s theme contrast', (theme) => {
     expect(contrastRatio(t.textMuted, tint.tile)).toBeGreaterThanOrEqual(4.5); // statsNote sits on tile
     expect(contrastRatio(tint.accent, tint.tile)).toBeGreaterThanOrEqual(3);
     expect(contrastRatio(tint.accent, t.stage)).toBeGreaterThanOrEqual(3); // handle dots, legend dots
+  });
+
+  it.each(CHANGE_STATUSES)('%s: AA as text on the stage, the panel and frames, and under the text of a pill', (status) => {
+    for (const surface of [t.stage, t.panel, t.groupFill]) expect(contrastRatio(t.changes[status], surface)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('group frame outlines are 3:1 on their fill and on the stage', () => {

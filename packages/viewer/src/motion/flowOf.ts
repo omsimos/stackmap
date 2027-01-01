@@ -35,7 +35,7 @@ function buildFlowEdges(scene: Scene): Map<string, FlowEdge> {
 
 /** Whether flowOf has anything to play: a route's or selection's lit connections, otherwise any edge left undimmed. */
 export function hasFlow(state: Pick<ExploreState, 'mode' | 'selected'>, em: Emphasis): boolean {
-  const edges = [...em.edges.values()];
+  const edges = [...em.edges.values()].filter((e) => !e.gone);
   return routeOf(state.mode) || state.selected ? edges.some((e) => e.tint) : edges.some((e) => !e.dim);
 }
 
@@ -47,7 +47,8 @@ export function hasFlow(state: Pick<ExploreState, 'mode' | 'selected'>, em: Emph
 export function flowOf(scene: Scene, graph: Graph, state: Pick<ExploreState, 'mode' | 'selected'>, em: Emphasis): Flow {
   const edges = flowEdges(scene);
   const pick = (ids: string[]) => ids.map((id) => edges.get(id)!);
-  const lit = scene.edges.filter((e) => em.edges.get(e.id)?.tint).map((e) => e.id);
+  const live = scene.edges.filter((e) => !em.edges.get(e.id)?.gone);
+  const lit = live.filter((e) => em.edges.get(e.id)?.tint).map((e) => e.id);
   const serial = graph.timed;
   const ends = routeOf(state.mode);
   if (ends) {
@@ -57,7 +58,7 @@ export function flowOf(scene: Scene, graph: Graph, state: Pick<ExploreState, 'mo
     return hopFlow(pick(lit), hopRanks(graph, new Set(lit), { start: route.from, fallback: route.from }), { serial });
   }
   if (state.selected) return hopFlow(pick(lit), hopRanks(graph, new Set(lit), { fallback: state.selected }), { serial });
-  const shown = scene.edges.filter((e) => !em.edges.get(e.id)?.dim).map((e) => e.id);
+  const shown = live.filter((e) => !em.edges.get(e.id)?.dim).map((e) => e.id);
   if (serial) return hopFlow(pick(shown), hopRanks(graph, new Set(shown), { fallback: '' }), { serial });
   const rect = new Map(scene.cards.map((c) => [c.node.id, c.rect]));
   const at = (id: string) => {

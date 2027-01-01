@@ -68,6 +68,13 @@
 .sm-route-handle[data-dim] {
   opacity: 0.22;
 }
+/* A comparison: what was removed recedes, its outline and pill don't. */
+.sm-card[data-change='removed'] > :not([data-change-mark]) {
+  opacity: 0.5;
+}
+.sm-edge-path[data-change='removed']:not([data-dim]) {
+  opacity: 0.75;
+}
 /* Pressables answer the press: a 4% dip, released quickly. */
 .sm-press {
   transition:

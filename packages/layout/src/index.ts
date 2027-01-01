@@ -1,5 +1,5 @@
 import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
-import { CARD, cardSize, cardVariant, columnCentre, flowDirection, isLaneKind, measureText, RELATION_SYMBOL, relationOf, round, type CardVariant, type DiagramDraft, type DiagramEdge, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
+import { CARD, cardSize, cardVariant, columnCentre, flowDirection, isLaneKind, measureText, RELATION_SYMBOL, relationOf, round, type CardVariant, type DiagramChanges, type DiagramDraft, type DiagramEdge, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
 import { createElk } from './elk';
 import { isLarge, LARGE_LAYOUT, reversedEdges, stagePartitions } from './graph';
 import { boundsWithLabels, placeLabels } from './labels';
@@ -8,6 +8,7 @@ import { crosses, simplify } from './route';
 import { layoutSequence } from './sequence';
 
 export { isLarge } from './graph';
+export { layoutComparison } from './compare';
 
 /** Vertical space reserved at the top of a group for its label. */
 export const GROUP_LABEL_BAND = 48;
@@ -106,19 +107,21 @@ function portKey(e: DiagramEdge, node: string, role: 'out' | 'in', flipped: bool
   return `${node}:${role}:${flipped ? 'flipped' : 'flow'}:${e.tone ?? ''}:${e.kind ?? 'sync'}`;
 }
 
+type Relations = DiagramChanges['relations'];
+
 /** Where one end of a relation meets its table: the row (none: the header) and what tells it from others there. */
 interface RelationPort {
   key: string;
   row: number;
 }
 /** Relations meeting a column by the same side share a port when they look alike there: tone and end symbol. */
-function relationPort(draft: DiagramDraft, e: DiagramEdge, end: 'from' | 'to', side: PortSide): RelationPort {
+function relationPort(draft: DiagramDraft, e: DiagramEdge, end: 'from' | 'to', side: PortSide, relations: Relations): RelationPort {
   const column = end === 'from' ? e.fromColumn : e.toColumn;
   const drawn = cardVariant(draft) === 'table' ? draft.nodes.find((n) => n.id === e[end])!.card.columns : undefined;
   const row = drawn?.findIndex((c) => c.name === column) ?? -1;
   // A table that references itself leaves and comes back by one side: on one port, the loop would have no length.
   const loop = e.from === e.to ? end : '';
-  return { key: JSON.stringify([e[end], side, row, e.tone ?? '', relationOf(draft, e)[end], loop]), row };
+  return { key: JSON.stringify([e[end], side, row, e.tone ?? '', relationOf(draft, e, relations)[end], loop]), row };
 }
 
 type PortSide = 'EAST' | 'WEST' | 'SOUTH' | 'NORTH';
@@ -151,7 +154,8 @@ interface Room {
   run: number;
 }
 
-export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram> {
+/** `relations`: a comparison's, for those the columns of `draft` would get wrong. */
+export async function layoutDiagram(draft: DiagramDraft, relations?: Relations): Promise<LaidOutDiagram> {
   if (isLaneKind(draft.kind)) return layoutLanes(draft);
   if (draft.kind === 'sequence') return layoutSequence(draft);
   const direction = flowDirection(draft);
@@ -232,7 +236,7 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
     const portOf = (e: DiagramEdge, end: 'from' | 'to', role: 'out' | 'in', flipped: boolean) => {
       const owner = cards.get(e[end])!;
       const side = sideFor(direction, draft.kind === 'database' && e.from === e.to ? 'out' : role);
-      const { key, row } = draft.kind === 'database' ? relationPort(draft, e, end, side) : { key: portKey(e, e[end], role, flipped), row: -1 };
+      const { key, row } = draft.kind === 'database' ? relationPort(draft, e, end, side, relations) : { key: portKey(e, e[end], role, flipped), row: -1 };
       if (!owner.ports!.some((p) => p.id === key)) owner.ports!.push({ id: key, width: 0, height: 0, layoutOptions: { 'elk.port.side': side } });
       rows.set(key, row);
       return key;
