@@ -20,12 +20,18 @@ import {
   type Point,
   type Rect,
   type RelationEnd,
+  type SpanLayout,
+  type TimeUnit,
+  type WaterfallLayout,
 } from '@stackmap/core';
 
 export const EDGE_RADIUS = 10;
 
 /** Height of a group frame's label band: ELK layouts reserve 48px (GROUP_LABEL_BAND), lane layouts 28px. */
 const FRAME_BAND = { elk: 48, lanes: 28 } as const;
+
+/** A mark's label on a waterfall's time axis: how far above the first row it starts, and how high it is. */
+export const AXIS_LABEL = { above: 24, height: 16 } as const;
 
 export interface SceneFrame {
   id: string;
@@ -54,6 +60,8 @@ export interface SceneCard {
   rect: Rect;
   /** lifecycle: an end state (success or failure with no way out) */
   final: boolean;
+  /** waterfall: where its bar is */
+  span?: SpanLayout;
   /** a comparison: what became of it */
   change?: Change;
 }
@@ -122,11 +130,14 @@ export interface Scene {
   frames: SceneFrame[];
   cards: SceneCard[];
   edges: SceneEdge[];
-  /** One dot per place an edge meets a card (edges attach anywhere along a side); none in a sequence or between tables. */
+  /** One dot per place an edge meets a card (edges attach anywhere along a side); none in a sequence, between tables or spans. */
   handles: SceneHandle[];
   /** sequence: one lifeline per participant and the activation bars on them */
   lifelines: SceneLifeline[];
   activations: SceneActivation[];
+  /** waterfall: the marks of its time axis */
+  axis?: WaterfallLayout['axis'];
+  unit?: TimeUnit;
   /** pill: a chip on the line; text: plain text above it (sequence messages) */
   labelStyle: 'pill' | 'text';
 }
@@ -212,6 +223,9 @@ function labelBox(label: string, mid: Point): Rect {
   return { x: mid.x - width / 2, y: mid.y - 10, width, height: 20 };
 }
 
+/** The strip of labels over the rows of a waterfall. */
+const axisLabels = ({ top }: WaterfallLayout['axis'], row: Rect): Rect => ({ ...row, y: top - AXIS_LABEL.above, height: AXIS_LABEL.height });
+
 export function toScene(d: LaidOutDiagram): Scene {
   const lanes = isLaneKind(d.draft.kind);
   // Lane layouts leave empty groups out (nothing to frame).
@@ -243,14 +257,17 @@ export function toScene(d: LaidOutDiagram): Scene {
     node,
     rect: need(d.nodes[node.id], `node '${node.id}'`),
     final: (node.type === 'success' || node.type === 'failure') && !exits.has(node.id),
+    span: d.waterfall?.spans[node.id],
     change: changeOf(d.changes?.nodes, node.id),
   }));
 
   const database = d.draft.kind === 'database';
+  const waterfall = d.draft.kind === 'waterfall';
   const edges: SceneEdge[] = d.draft.edges.map((e) => {
     const points = need(d.edges[e.id], `edge '${e.id}'`);
     const change = changeOf(d.changes?.edges, e.id);
-    const label = markedLabel(e.label, change);
+    // What starts a span is drawn in the narrow rail of names, where there is no room for a label.
+    const label = waterfall ? undefined : markedLabel(e.label, change);
     return {
       id: e.id,
       from: e.from,
@@ -290,7 +307,7 @@ export function toScene(d: LaidOutDiagram): Scene {
   }));
   if (!sequence) markCrossings(edges);
   const handles: SceneHandle[] = [];
-  if (!sequence && !database) {
+  if (!sequence && !database && !waterfall) {
     const seen = new Set<string>();
     for (const e of edges) {
       for (const [node, at, role] of [
@@ -311,12 +328,15 @@ export function toScene(d: LaidOutDiagram): Scene {
     variant: cardVariant(d.draft),
     phaseStyle: lanes ? 'header' : sequence ? 'time' : 'band',
     bounds: d.bounds,
+    axis: d.waterfall?.axis,
+    unit: d.draft.unit,
     content: union([
       ...laneList.map((l) => l.rect),
       ...phases.map((p) => p.rect),
       ...frames.map((f) => f.rect),
       ...cards.map((c) => c.rect),
       ...lifelines.map((l) => ({ x: l.x, y: l.top, width: 0, height: l.bottom - l.top })),
+      ...(d.waterfall ? [axisLabels(d.waterfall.axis, d.nodes[cards[0]!.node.id]!)] : []),
       // Labels can reach past everything else (a self-call's label on the last lifeline).
       ...edges.flatMap((e) => (e.label && e.mid ? [labelBox(e.label, e.mid)] : [])),
     ])!,

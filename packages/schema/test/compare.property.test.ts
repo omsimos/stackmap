@@ -26,7 +26,11 @@ describe.each(DIAGRAM_KINDS)('comparing two %s diagrams', (kind) => {
         const of = (record: Record<string, { status: string }>, status: string) => Object.values(record).filter((c) => c.status === status).length;
         for (const list of ['nodes', 'edges'] as const) {
           expect(draft[list].length - of(changes[list], 'removed')).toBe(after[list].length);
-          expect(draft[list].length - of(changes[list], 'added')).toBe(before[list].length);
+          const gone = before[list].length - (draft[list].length - of(changes[list], 'added'));
+          // A span that something else starts now says so; the edge it lost is not drawn.
+          const moved = Object.values(changes.nodes).filter((c) => c.fields?.some((f) => f.field === 'Started by' && f.before)).length;
+          if (list === 'nodes' || after.kind !== 'waterfall') expect(gone).toBe(0);
+          else expect(gone).toBeLessThanOrEqual(moved);
           expect(new Set(draft[list].map((x) => x.id)).size).toBe(draft[list].length);
           expect(draft[list].filter((x) => changes[list][x.id]?.status !== 'removed').map((x) => x.id)).toEqual(after[list].map((x) => x.id));
         }

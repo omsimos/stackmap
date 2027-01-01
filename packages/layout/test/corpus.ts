@@ -11,7 +11,7 @@ const read = (dir: URL) =>
 
 /**
  * Everything stackmap ships a picture of (the samples, the gallery, the skill's examples and the site's
- * gallery) plus the stress set, sequences aside: those lay out on their own and draw no ports.
+ * gallery) plus the stress set, sequences and waterfalls aside: those lay out on their own and draw no ports.
  */
 export const CORPUS: (readonly [string, DiagramDraft])[] = [
   ['commerceApi', commerceApi] as const,
@@ -20,4 +20,4 @@ export const CORPUS: (readonly [string, DiagramDraft])[] = [
   ...read(new URL('../../../skill/examples/', import.meta.url)),
   ...read(new URL('../../../site/content/examples/', import.meta.url)),
   ...Object.entries(STRESS).map(([name, d]) => [`stress ${name}`, d] as const),
-].filter(([, d]) => d.kind !== 'sequence');
+].filter(([, d]) => d.kind !== 'sequence' && d.kind !== 'waterfall');

@@ -53,6 +53,10 @@ export const tableBoundaryNodes = (): DiagramNode[] => [
 ];
 
 const compactTemplate: CardData = { title: FILLER, subtitle: FILLER, tag: FILLER };
+export const spanBoundaryNodes = (): DiagramNode[] => [
+  { id: 'boundary-span-under', type: 'queue', start: 0, duration: 1240, card: fitTo(compactTemplate, 'under', 'span') },
+  { id: 'boundary-span-over', type: 'service', start: 0, duration: 96, card: fitTo(compactTemplate, 'over', 'span') },
+];
 export const compactBoundaryNodes = (): DiagramNode[] => [
   { id: 'boundary-compact-under', type: 'queue', card: fitTo(compactTemplate, 'under', 'compact') },
   { id: 'boundary-compact-over', type: 'active', card: fitTo(compactTemplate, 'over', 'compact') },

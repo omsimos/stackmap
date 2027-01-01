@@ -1,15 +1,17 @@
-import type { DiagramNode } from '@stackmap/core';
+import { SPAN, type DiagramNode } from '@stackmap/core';
 import { NodeCard } from '../card/NodeCard';
+import { SpanRow } from '../card/SpanRow';
 import { StepCard } from '../card/StepCard';
 import { TableCard } from '../card/TableCard';
 import type { ThemeChoice } from '../theme/theme';
-import { boundaryNodes, compactBoundaryNodes, tableBoundaryNodes } from './boundary-nodes';
+import { boundaryNodes, compactBoundaryNodes, spanBoundaryNodes, tableBoundaryNodes } from './boundary-nodes';
 import { COMPACT_SECTIONS, GALLERY_SECTIONS, TABLE_SECTIONS } from './gallery-nodes';
 
 // Boundary cards back the card-fit browser test (dev server only); they would ship the metrics table.
 const sections = import.meta.env.DEV ? [...GALLERY_SECTIONS, ['Boundary', boundaryNodes()] as const] : GALLERY_SECTIONS;
 const compactSections = import.meta.env.DEV ? [...COMPACT_SECTIONS, ['Compact boundary', compactBoundaryNodes()] as const] : COMPACT_SECTIONS;
 const tableSections = import.meta.env.DEV ? [...TABLE_SECTIONS, ['Table boundary', tableBoundaryNodes()] as const] : TABLE_SECTIONS;
+const spans = import.meta.env.DEV ? spanBoundaryNodes() : [];
 
 export function GalleryPage({ theme, onToggleTheme }: { theme: ThemeChoice; onToggleTheme: () => void }) {
   return (
@@ -53,6 +55,9 @@ export function GalleryPage({ theme, onToggleTheme }: { theme: ThemeChoice; onTo
             ))}
           </div>
         </section>
+      ))}
+      {spans.map((n) => (
+        <SpanRow key={n.id} node={n} row={{ x: 0, y: 0, width: 600, height: SPAN.height }} span={{ depth: 0, bar: { x: 260, y: 11, width: 90, height: 18 }, label: 358 }} />
       ))}
     </div>
   );

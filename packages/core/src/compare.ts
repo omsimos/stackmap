@@ -2,6 +2,7 @@ import { cardVariant } from './card-metrics';
 import { columnBadges, NULLABLE_MARK } from './card-text';
 import { TYPE_LABELS } from './diagram-stats';
 import { relationOf, type Relation } from './relations';
+import { convertTime, exactTime, timeUnit, type SpanTimes } from './spans';
 import { isLaneKind, type CardData, type DiagramDraft, type DiagramEdge, type DiagramGroup, type DiagramLane, type DiagramNode, type DiagramPhase, type DiagramView, type TableColumn } from './types';
 
 export const CHANGE_STATUSES = ['added', 'removed', 'changed'] as const;
@@ -24,6 +25,8 @@ export interface Change {
   fields?: FieldChange[];
   /** database: the columns of a changed table that differ */
   columns?: { name: string; status: ChangeStatus }[];
+  /** waterfall: when a span whose times differ ran before, in the later version's unit */
+  was?: SpanTimes;
 }
 
 /** How a diagram differs from an earlier version; nodes and edges left out are the same in both. */
@@ -86,6 +89,14 @@ const phaseWith = (d: DiagramDraft, list: 'nodes' | 'edges', id: string) => d.ph
 const CONTAINERS = { Group: 'groups', Lane: 'lanes', Phase: 'phases' } as const;
 
 type Containers = readonly { id: string; label: string }[];
+
+/** The earlier version with its spans timed in the later one's unit. */
+function inUnitOf(before: DiagramDraft, after: DiagramDraft): DiagramDraft {
+  const [from, to] = [timeUnit(before), timeUnit(after)];
+  if (before.kind !== 'waterfall' || from === to) return before;
+  const convert = (n: DiagramNode) => ({ ...n, start: convertTime(n.start!, from, to), duration: convertTime(n.duration!, from, to) });
+  return { ...before, unit: to, nodes: before.nodes.map(convert) };
+}
 
 /** The earlier version with its groups, lanes, phases and views under the ids the later one gives them: a new id for the same label is still the same thing. */
 function aligned(before: DiagramDraft, after: DiagramDraft): DiagramDraft {
@@ -153,10 +164,25 @@ function nodeFields({ type, card }: DiagramNode, eachColumn: boolean): Fields {
 
 const columnsOf = (n: DiagramNode) => n.card.columns!.map(({ name }) => ({ id: name, label: name }));
 
+/** The title of the span that started this one. */
+const startedBy = (d: DiagramDraft, id: string): { id: string; title: string } | undefined => {
+  const parent = d.nodes.find((n) => n.id === d.edges.find((e) => e.to === id)?.from);
+  return parent && { id: parent.id, title: parent.card.title };
+};
+
+function spanChanges(before: DiagramDraft, after: DiagramDraft, was: DiagramNode, is: DiagramNode): FieldChange[] {
+  if (after.kind !== 'waterfall') return [];
+  const unit = timeUnit(after);
+  const times = (n: DiagramNode) => fieldsOf([['Start', exactTime(n.start!, unit)], ['Duration', exactTime(n.duration!, unit)]]);
+  const [from, to] = [startedBy(before, was.id), startedBy(after, is.id)];
+  return [...differences(times(was), times(is)), ...(from?.id === to?.id ? [] : [{ field: 'Started by', before: from?.title, after: to?.title }])];
+}
+
 function nodeChanges(before: DiagramDraft, after: DiagramDraft, was: DiagramNode, is: DiagramNode): FieldChange[] {
   const eachColumn = bothListColumns(was, is);
   return [
     ...differences(nodeFields(was, eachColumn), nodeFields(is, eachColumn)),
+    ...spanChanges(before, after, was, is),
     ...(eachColumn ? orderChange('Column order', columnsOf(was), columnsOf(is)) : []),
     ...moved('Group', before, after, was.group, is.group),
     ...moved('Lane', before, after, was.lane, is.lane),
@@ -343,7 +369,7 @@ function landed(e: DiagramEdge, nodes: Map<string, DiagramNode>): DiagramEdge {
 /** Both versions of a diagram in one, and what sets them apart. Each has to be valid, and both of one kind. */
 export function compareDiagrams(earlierVersion: DiagramDraft, after: DiagramDraft): Comparison {
   if (earlierVersion.kind !== after.kind) throw new Error(`A ${earlierVersion.kind} diagram can't be compared with a ${after.kind} one`);
-  const before = aligned(earlierVersion, after);
+  const before = aligned(inUnitOf(earlierVersion, after), after);
   const earlier = new Map(before.nodes.map((n) => [n.id, n]));
   const later = new Map(after.nodes.map((n) => [n.id, n]));
   const nodeStatus: Record<string, Change> = {};
@@ -370,7 +396,8 @@ export function compareDiagrams(earlierVersion: DiagramDraft, after: DiagramDraf
     const fields = nodeChanges(before, after, was, n);
     if (!fields.length) return n;
     const { columns, changed } = bothListColumns(was, n) ? columnChanges(was, n) : { columns: [], changed: [] };
-    nodeStatus[n.id] = { status: 'changed', fields, ...(changed.length ? { columns: changed } : {}) };
+    const retimed = after.kind === 'waterfall' && (was.start !== n.start || was.duration !== n.duration);
+    nodeStatus[n.id] = { status: 'changed', fields, ...(changed.length ? { columns: changed } : {}), ...(retimed ? { was: { start: was.start!, duration: was.duration! } } : {}) };
     return changed.length ? { ...n, card: { ...n.card, columns } } : n;
   });
 
@@ -396,7 +423,9 @@ export function compareDiagrams(earlierVersion: DiagramDraft, after: DiagramDraf
   const ids = new Set(after.edges.map((e) => e.id));
   const earlierId = new Map<DiagramEdge, string>();
   const laterOf = new Map([...match].map(([e, was]) => [was, e]));
-  const past = before.edges.map((e): DiagramEdge => {
+  // A span sits inside one other: where one is still there, only what starts it now is drawn.
+  const drawable = after.kind === 'waterfall' ? before.edges.filter((e) => matched.has(e) || !later.has(e.to)) : before.edges;
+  const past = drawable.map((e): DiagramEdge => {
     if (matched.has(e)) return laterOf.get(e)!;
     let id = e.id;
     while (ids.has(id)) id += '-before';

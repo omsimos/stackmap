@@ -1,12 +1,12 @@
 import * as z from 'zod';
-import { CARDINALITIES, DIAGRAM_KINDS, NODE_TYPES } from '@stackmap/core';
+import { CARDINALITIES, DIAGRAM_KINDS, NODE_TYPES, TIME_UNITS } from '@stackmap/core';
 
 // Mirrors the hand-written types in @stackmap/core (a type test keeps them identical). Objects are strict
 // so a misspelt key is reported instead of silently dropped.
 
 export const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 // Size caps keep validation and layout fast and the diagram readable; beyond them, split into views.
-export const LIMITS = { rows: 6, columns: 30, stats: 3, evidence: 8, edgeLabel: 24, nodes: 500, edges: 2000, groups: 200, views: 50, laneNodes: 200, lanes: 20, phases: 20, notes: 6, noteItems: 6 } as const;
+export const LIMITS = { rows: 6, columns: 30, stats: 3, evidence: 8, edgeLabel: 24, nodes: 500, edges: 2000, groups: 200, views: 50, laneNodes: 200, lanes: 20, phases: 20, notes: 6, noteItems: 6, time: 1e15 } as const;
 /**
  * A character that shows: not white space, nor one drawn as nothing (joiners, fillers, selectors). A plain list up to
  * U+FFFF, because every regex engine that reads the published schema has to take it.
@@ -63,8 +63,10 @@ const Card = z.strictObject({
       href: httpUrl.optional(),
     })
     .optional(),
-  tag: text.optional().meta({ description: 'Compact cards only (workflow, lifecycle, sequence, or density "compact"): a short pill, e.g. "human gate".' }),
+  tag: text.optional().meta({ description: 'Compact cards (workflow, lifecycle, sequence, or density "compact") and waterfall spans only: a short pill, e.g. "human gate".' }),
 });
+
+const time = z.number().min(0).max(LIMITS.time).optional();
 
 const Evidence = z.strictObject({
   file: z.string().regex(REPO_PATH).meta({ description: 'Repo-relative path, e.g. "src/orders/api.ts".' }),
@@ -79,6 +81,8 @@ const Node = z.strictObject({
   }),
   group: id.optional().meta({ description: 'Id of the group the node sits in.' }),
   lane: id.optional().meta({ description: 'Workflow and lifecycle: id of the lane the node sits in (required there).' }),
+  start: time.meta({ description: 'Waterfall: when the span starts, counted from the start of the whole, in the diagram\'s `unit` (required there).' }),
+  duration: time.meta({ description: 'Waterfall: how long the span runs, in the same `unit` (required there).' }),
   card: Card,
   evidence: z
     .array(Evidence)
@@ -144,6 +148,7 @@ export const DiagramDraftSchema = z
   .strictObject({
     $schema: z.string().optional().meta({ description: `Optional; set it to ${'`'}https://unpkg.com/@omsimos/stackmap@0.8.1/dist/stackmap.schema.json${'`'} for editor completion.` }),
     kind: z.enum(DIAGRAM_KINDS),
+    unit: z.enum(TIME_UNITS).optional().meta({ description: 'Waterfall: what every `start` and `duration` is in. Default ms.' }),
     density: z
       .enum(['compact'])
       .optional()
@@ -163,7 +168,7 @@ export const DiagramDraftSchema = z
       .optional()
       .meta({ description: 'Ordered stages: header bands over columns (workflow, lifecycle), stage bands in flow order (architecture, dataflow) or time bands (sequence).' }),
     nodes: z.array(Node).min(1).max(LIMITS.nodes),
-    edges: z.array(Edge).max(LIMITS.edges).meta({ description: 'Connections. In a sequence, the messages, in time order; in a database, the relations, from the table that holds the foreign key.' }),
+    edges: z.array(Edge).max(LIMITS.edges).meta({ description: 'Connections. In a sequence, the messages, in time order; in a database, the relations, from the table that holds the foreign key; in a waterfall, from each span to those it starts.' }),
     views: z.array(View).max(LIMITS.views).optional(),
     notes: z.array(Note).max(LIMITS.notes).optional().meta({ description: 'Takeaways about the diagram, shown in the inspector.' }),
   })

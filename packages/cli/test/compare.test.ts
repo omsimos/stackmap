@@ -98,7 +98,9 @@ describe.each(DIAGRAM_KINDS)('two %s diagrams', (kind) => {
         const laid = await layoutComparison(compareDiagrams(a, b));
         for (const e of laid.draft.edges) expect(laid.edges[e.id]!.length).toBeGreaterThan(1);
         for (const n of laid.draft.nodes) expect(laid.nodes[n.id]).toBeDefined();
-        for (const id of Object.keys(laid.changes!.edges)) expect(laid.labels, `a place for the mark on ${id}`).toHaveProperty([id]);
+        // A waterfall marks the rows, not the lines between their icons.
+        const marked = kind === 'waterfall' ? [] : Object.keys(laid.changes!.edges);
+        for (const id of marked) expect(laid.labels, `a place for the mark on ${id}`).toHaveProperty([id]);
         expect(await layoutComparison(compareDiagrams(a, b))).toEqual(laid);
       }),
       { numRuns: 40 },

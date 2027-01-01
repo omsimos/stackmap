@@ -30,21 +30,23 @@ const sized = fc
   .record({ kind: fc.constantFrom(...DIAGRAM_KINDS), nodes: fc.constantFrom(20, NODES - 1, NODES, NODES + 1, 90), edges: fc.constantFrom(0, EDGES - 1, EDGES, EDGES + 1) })
   .map(({ kind, nodes, edges }): DiagramDraft => {
     const lane = isLaneKind(kind) ? { lane: 'l' } : {};
+    const times = kind === 'waterfall' ? { start: 0, duration: 1 } : {};
+    const most = kind === 'waterfall' ? nodes - 1 : edges;
     const type = kind === 'lifecycle' ? 'active' : kind === 'database' ? 'table' : 'service';
     return {
       kind,
       title: 'Large',
       ...(isLaneKind(kind) ? { lanes: [{ id: 'l', label: 'L' }] } : {}),
-      nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}`, type, ...lane, card: { title: `n${i}` } })),
-      edges: Array.from({ length: edges }, (_, i) => ({ id: `e${i}`, from: `n${i % nodes}`, to: `n${(i + 1 + Math.floor(i / nodes)) % nodes}` })),
+      nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}`, type, ...lane, ...times, card: { title: `n${i}` } })),
+      edges: Array.from({ length: Math.min(edges, most) }, (_, i) => ({ id: `e${i}`, from: `n${i % nodes}`, to: `n${(i + 1 + Math.floor(i / nodes)) % nodes}` })),
     };
   });
 
-it('deliver and serve announce a large graph once, before laying it out, and never a lane or sequence diagram', async () => {
+it('deliver and serve announce a large graph once, before laying it out, and never a lane, sequence or waterfall diagram', async () => {
   await fc.assert(
     fc.asyncProperty(sized, async (draft) => {
       writeFileSync(FILE, JSON.stringify(draft));
-      const large = !isLaneKind(draft.kind) && draft.kind !== 'sequence' && (draft.nodes.length > NODES || draft.edges.length > EDGES);
+      const large = !isLaneKind(draft.kind) && draft.kind !== 'sequence' && draft.kind !== 'waterfall' && (draft.nodes.length > NODES || draft.edges.length > EDGES);
       const notice = `laying out ${draft.nodes.length} nodes and ${draft.edges.length} connections; a diagram this size can take a while`;
       const lines: string[] = [];
       let before: string[] = [];

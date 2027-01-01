@@ -611,6 +611,47 @@ export const shopTables: DiagramDraft = {
   ],
 };
 
+// stackmap's own: nested and parallel spans, a query run per item, a span that outlives the request.
+export const checkoutTrace: DiagramDraft = {
+  kind: 'waterfall',
+  title: 'Checkout request',
+  subtitle: 'POST /checkout, one slow trace',
+  nodes: [
+    { id: 'request', type: 'client', start: 0, duration: 1240, card: { title: 'POST /checkout', subtitle: 'Browser' } },
+    { id: 'gateway', type: 'gateway', start: 18, duration: 1204, card: { title: 'API gateway', subtitle: 'Route and rate limit', brand: 'nginx' } },
+    { id: 'session', type: 'security', start: 26, duration: 42, card: { title: 'Check session', subtitle: 'JWT and CSRF' } },
+    { id: 'checkout', type: 'service', start: 74, duration: 1138, card: { title: 'checkout.create', subtitle: 'Node.js' } },
+    { id: 'cart', type: 'cache', start: 82, duration: 9, card: { title: 'GET cart', subtitle: 'Redis', brand: 'redis', tag: 'hit' } },
+    { id: 'prices', type: 'service', start: 98, duration: 436, card: { title: 'Price the cart', subtitle: 'catalog service', tag: '24 queries' } },
+    { id: 'products', type: 'database', start: 106, duration: 420, card: { title: 'SELECT product', subtitle: 'Once per cart line', brand: 'postgresql', tag: 'N+1' } },
+    { id: 'stock', type: 'service', start: 540, duration: 96, card: { title: 'Reserve stock', subtitle: 'inventory service' } },
+    { id: 'tax', type: 'external', start: 540, duration: 148, card: { title: 'Quote tax', subtitle: 'Tax API' } },
+    { id: 'payment', type: 'external', start: 696, duration: 412, card: { title: 'Create payment', subtitle: 'Payments API', brand: 'stripe' } },
+    { id: 'order', type: 'database', start: 1116, duration: 62, card: { title: 'INSERT order', subtitle: 'In one transaction', brand: 'postgresql' } },
+    { id: 'receipt', type: 'queue', start: 1186, duration: 210, card: { title: 'Send receipt', subtitle: 'Worker, after the reply' } },
+  ],
+  edges: [
+    { id: 'request-gateway', from: 'request', to: 'gateway' },
+    { id: 'gateway-session', from: 'gateway', to: 'session' },
+    { id: 'gateway-checkout', from: 'gateway', to: 'checkout' },
+    { id: 'checkout-cart', from: 'checkout', to: 'cart' },
+    { id: 'checkout-prices', from: 'checkout', to: 'prices' },
+    { id: 'prices-products', from: 'prices', to: 'products' },
+    { id: 'checkout-stock', from: 'checkout', to: 'stock' },
+    { id: 'checkout-tax', from: 'checkout', to: 'tax' },
+    { id: 'checkout-payment', from: 'checkout', to: 'payment' },
+    { id: 'checkout-order', from: 'checkout', to: 'order' },
+    { id: 'checkout-receipt', from: 'checkout', to: 'receipt', kind: 'async' },
+  ],
+  views: [
+    { id: 'pricing', label: 'Pricing', caption: 'One query per cart line: a third of the request', nodes: ['checkout', 'prices', 'products'] },
+    { id: 'outside', label: 'Outside calls', caption: 'Tax runs beside the stock check; payment waits for both', nodes: ['checkout', 'stock', 'tax', 'payment'] },
+  ],
+  notes: [
+    { title: 'Where the time goes', items: ['Pricing and payment are 848 ms of 1.24 s', 'The receipt is sent after the reply, so nobody waits for it'] },
+  ],
+};
+
 export const GALLERY = {
   'release-delivery': releaseDelivery,
   'incident-response': incidentResponse,
@@ -624,4 +665,5 @@ export const GALLERY = {
   'cache-miss': cacheMiss,
   'async-job': asyncJob,
   'shop-tables': shopTables,
+  'checkout-trace': checkoutTrace,
 } as const satisfies Record<string, DiagramDraft>;

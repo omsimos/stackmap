@@ -1,9 +1,10 @@
-import { BRAND_SLUGS, isLaneKind, type DiagramDraft } from '@stackmap/core';
+import { BRAND_SLUGS, hasGroups, isLaneKind, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
 import { closest } from '../util';
 import { showsAll } from './card-fit';
 import { goesWith, lanesOfGroup, phaseCanTake, phaseLists } from './fix-limits';
+import { spanEndFits } from './waterfall';
 
 /** `fits` says whether a known id can stand here without breaking another rule. */
 function unknownRef(code: string, subject: string, kind: string, id: string, known: ReadonlySet<string>, otherFixes: string[], fits: (known: string) => boolean = () => true): Diagnostic {
@@ -38,7 +39,7 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
     return { ids, again: cur };
   };
   const removeOrAdd = (key: 'group' | 'parent', id: string) => {
-    const addable = d.kind !== 'sequence' && groups.length < LIMITS.groups && lanesOfGroup(d, id).length < 2;
+    const addable = hasGroups(d.kind) && groups.length < LIMITS.groups && lanesOfGroup(d, id).length < 2;
     return `remove "${key}"${addable ? ` or add group "${id}"` : ''}`;
   };
 
@@ -67,7 +68,7 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
   const laneIds = new Set(d.lanes?.map((l) => l.id));
   d.nodes.forEach((n, i) => {
     if (n.group !== undefined && !groupIds.has(n.group)) {
-      const joinable = (id: string) => d.kind !== 'sequence' && (!laneIds.has(n.lane!) || lanesOfGroup(d, id).every((l) => l === n.lane));
+      const joinable = (id: string) => hasGroups(d.kind) && (!laneIds.has(n.lane!) || lanesOfGroup(d, id).every((l) => l === n.lane));
       out.push(unknownRef('refs/unknown-group', `/nodes/${i}/group`, 'group', n.group, groupIds, [removeOrAdd('group', n.group)], joinable));
     }
     const brand = n.card.brand;
@@ -113,10 +114,11 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
     const columns = d.nodes.find((n) => n.id === table)?.card.columns;
     return d.kind !== 'database' || name === undefined || !columns?.length || columns.some((c) => c.name === name);
   };
+  const startable = spanEndFits(d);
   d.edges.forEach((e, i) => {
     for (const end of ['from', 'to'] as const) {
       if (!nodeIds.has(e[end]))
-        out.push(unknownRef('refs/unknown-node', `/edges/${i}/${end}`, 'node', e[end], nodeIds, [`${full ? '' : `add node "${e[end]}" or `}remove the edge${goesWith(d, 'edges', e.id)}`], (id) => hasColumn(id, e[`${end}Column`])));
+        out.push(unknownRef('refs/unknown-node', `/edges/${i}/${end}`, 'node', e[end], nodeIds, [`${full ? '' : `add node "${e[end]}" or `}remove the edge${goesWith(d, 'edges', e.id)}`], (id) => hasColumn(id, e[`${end}Column`]) && startable(e, end, id)));
     }
   });
 

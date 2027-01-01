@@ -1,4 +1,4 @@
-import { isLaneKind, type DiagramDraft, type DiagramEdge } from '@stackmap/core';
+import { hasGroups, isLaneKind, type DiagramDraft, type DiagramEdge } from '@stackmap/core';
 
 // What a suggested fix has to respect, so that following it as written clears its finding and brings no new error.
 
@@ -39,7 +39,7 @@ export function phaseCanTake(d: DiagramDraft, i: number): string[] {
 
 /** The nodes that can't be in a group: a stage of an architecture or dataflow diagram holds only nodes outside one. */
 export const stagedNodes = (d: DiagramDraft): ReadonlySet<string> =>
-  new Set(isLaneKind(d.kind) || d.kind === 'sequence' || d.kind === 'database' ? [] : d.phases?.flatMap((p) => p.nodes ?? []));
+  new Set(isLaneKind(d.kind) || !hasGroups(d.kind) || d.kind === 'database' ? [] : d.phases?.flatMap((p) => p.nodes ?? []));
 
 /** The lanes a group is tied to: those its members are in, of the lanes there are. None where groups may cross lanes. */
 export function lanesOfGroup(d: DiagramDraft, group: string | undefined): string[] {

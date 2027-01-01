@@ -1,6 +1,6 @@
 ---
 name: stackmap
-description: Turn a system into an explorable architecture, data-flow, workflow, lifecycle, sequence or database diagram, delivered as one offline HTML file with a topology-dashboard look (dark and light), search, trace, routes, guided views, presentation mode and image/video export. Use when the user asks to diagram, map, visualize or explain the architecture, services, infrastructure, dependencies, data pipeline, process, runbook, release flow, state machine, request sequence or database schema (tables, foreign keys, ERD) of a codebase or of a described system, or to update such a diagram.
+description: Turn a system into an explorable architecture, data-flow, workflow, lifecycle, sequence, database or waterfall diagram, delivered as one offline HTML file with a topology-dashboard look (dark and light), search, trace, routes, guided views, presentation mode and image/video export. Use when the user asks to diagram, map, visualize or explain the architecture, services, infrastructure, dependencies, data pipeline, process, runbook, release flow, state machine, request sequence, database schema (tables, foreign keys, ERD) or timing (a trace, a slow request, a build's steps) of a codebase or of a described system, or to update such a diagram.
 license: MIT
 metadata:
   version: "0.8.1"
@@ -40,6 +40,7 @@ Unless the user names a location, each diagram lives in `.stackmap/<slug>/` unde
    - `lifecycle`: the *states of one thing* and the transitions between them (a job, an order, a deployment). States are nodes with state types.
    - `sequence`: *messages over time* between a few participants, for one scenario (a request with a cache miss, an async job roundtrip). Participants are nodes; the edges are the messages, in time order.
    - `database`: *tables and the keys that join them* (a Postgres schema, an ORM's models, an ERD). Tables are nodes that list their `columns`; the edges are the foreign keys. For which service uses which database, draw an `architecture`.
+   - `waterfall`: *what ran when, and for how long* (a trace of one request, a CI run, a page load, a startup). Spans are nodes with a `start` and a `duration`; the edges say which span started which. It needs real times: without them, draw a `sequence`.
    - If unsure between architecture and dataflow, use `architecture`.
 2. **Gather facts.** For a real codebase, follow [Repository diagrams](references/authoring-contract.md#repository-diagrams): every node and edge should be backed by code or config you read. For a described system, use only what the user said plus unavoidable glue; don't invent components. For Mermaid or other diagram text, use the [Mermaid mapping](references/authoring-contract.md#from-mermaid).
 3. **Write the complete `diagram.json` once**, following [the authoring contract](references/authoring-contract.md). Field rules and limits: [schema reference](references/schema.md). Shapes: [examples](examples/) — they teach shape, not facts.

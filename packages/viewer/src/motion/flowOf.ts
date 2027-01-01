@@ -1,8 +1,9 @@
-import { CARD, COMPACT } from '@stackmap/core';
+import { CARD_RADIUS } from '@stackmap/core';
 import { routeBetween, type Graph } from '../explore/graph';
 import type { Emphasis } from '../explore/emphasis';
 import { routeOf, type ExploreState } from '../explore/state';
 import { EDGE_RADIUS, type Scene } from '../canvas/scene';
+import { SPAN_BAR_RADIUS } from '../card/SpanRow';
 import { hopFlow, hopRanks, NO_FLOW, roundedPolyline, waveFlow, type Flow, type FlowEdge } from './flow';
 
 // Read from the scene alone, while a flow is rebuilt for every change of emphasis (a selection, a search keystroke).
@@ -17,7 +18,6 @@ function flowEdges(scene: Scene): Map<string, FlowEdge> {
 
 function buildFlowEdges(scene: Scene): Map<string, FlowEdge> {
   const cards = new Map(scene.cards.map((c) => [c.node.id, c]));
-  const radius = scene.variant === 'compact' ? COMPACT.radius : CARD.radius;
   return new Map(
     scene.edges.map((e) => {
       const end = e.points.at(-1)!;
@@ -26,7 +26,7 @@ function buildFlowEdges(scene: Scene): Map<string, FlowEdge> {
         .filter((a) => a.node === e.to && end.y >= a.rect.y - 2 && end.y <= a.rect.y + a.rect.height + 2)
         .sort((a, b) => b.depth - a.depth)[0];
       const target = cards.get(e.to)!;
-      const glow = scene.kind !== 'sequence' ? { rect: target.rect, radius, tint: target.node.type } : bar ? { rect: bar.rect, radius: 2, tint: bar.type } : null;
+      const glow = scene.kind !== 'sequence' ? { rect: target.span?.bar ?? target.rect, radius: target.span ? SPAN_BAR_RADIUS : CARD_RADIUS[scene.variant], tint: target.node.type } : bar ? { rect: bar.rect, radius: 2, tint: bar.type } : null;
       const tint = e.tone === 'error' ? 'failure' : cards.get(e.from)!.node.type;
       return [e.id, { id: e.id, from: e.from, to: e.to, kind: e.kind, tint, path: roundedPolyline(e.points, EDGE_RADIUS), glow }];
     }),
@@ -42,7 +42,7 @@ export function hasFlow(state: Pick<ExploreState, 'mode' | 'selected'>, em: Emph
 /**
  * The flow that plays is whatever the explorer is showing: a route runs hop by hop from its start, a selection
  * (traced or not) runs through its lit connections, and otherwise everything not dimmed (by a view, the lens or
- * a search) plays: a wave in reading order, or a sequence's messages replayed one after another.
+ * a search) plays: a wave in reading order (a waterfall's spans as they start), or a sequence's messages replayed one after another.
  */
 export function flowOf(scene: Scene, graph: Graph, state: Pick<ExploreState, 'mode' | 'selected'>, em: Emphasis): Flow {
   const edges = flowEdges(scene);
@@ -60,10 +60,12 @@ export function flowOf(scene: Scene, graph: Graph, state: Pick<ExploreState, 'mo
   if (state.selected) return hopFlow(pick(lit), hopRanks(graph, new Set(lit), { fallback: state.selected }), { serial });
   const shown = live.filter((e) => !em.edges.get(e.id)?.dim).map((e) => e.id);
   if (serial) return hopFlow(pick(shown), hopRanks(graph, new Set(shown), { fallback: '' }), { serial });
-  const rect = new Map(scene.cards.map((c) => [c.node.id, c.rect]));
-  const at = (id: string) => {
-    const r = rect.get(id)!;
-    return scene.direction === 'RIGHT' ? r.x : r.y;
+  const cards = new Map(scene.cards.map((c) => [c.node.id, c]));
+  const at = (e: FlowEdge) => {
+    // A waterfall plays in time: each pulse as the span it starts begins.
+    const began = cards.get(e.to)!.span?.bar.x;
+    const { x, y } = cards.get(e.from)!.rect;
+    return began ?? (scene.direction === 'RIGHT' ? x : y);
   };
-  return waveFlow(pick(shown).map((e) => ({ ...e, at: at(e.from) })));
+  return waveFlow(pick(shown).map((e) => ({ ...e, at: at(e) })));
 }

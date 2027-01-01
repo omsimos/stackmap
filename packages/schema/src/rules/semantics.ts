@@ -100,7 +100,7 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
           : [...(showsAll({ title: '', stats: [{ value: '1', label: 'x' }], statsNote: n.card.statsNote }, 'full') ? ['add "stats"'] : []), 'remove "statsNote"', ...(takesRow(n.card, n.card.statsNote) ? ['move the note into a card row'] : [])],
       });
     // The card reserves the footer band whether or not anything is in it.
-    if (n.card.footer && !n.card.footer.left && !n.card.footer.right && variant !== 'compact')
+    if (n.card.footer && !n.card.footer.left && !n.card.footer.right && (variant === 'full' || variant === 'table'))
       out.push({
         code: 'semantics/empty-footer',
         severity: 'warning',
@@ -124,7 +124,8 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
 
   const linked = new Set(d.edges.flatMap((e) => [e.from, e.to]));
-  if (new Set(d.nodes.map((n) => n.id)).size > 1) {
+  // A span nothing starts is the outermost one, or a job beside the others.
+  if (d.kind !== 'waterfall' && new Set(d.nodes.map((n) => n.id)).size > 1) {
     d.nodes.forEach((n, i) => {
       if (!linked.has(n.id))
         out.push({
@@ -138,9 +139,10 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
   }
 
-  // A sequence message to oneself is a self-call, drawn as a loop on the lifeline; a table can reference itself.
+  // A sequence message to oneself is a self-call, drawn as a loop on the lifeline; a table can reference itself;
+  // for a span it is an error of its own.
   d.edges.forEach((e, i) => {
-    if (e.from !== e.to || d.kind === 'sequence' || d.kind === 'database') return;
+    if (e.from !== e.to || d.kind === 'sequence' || d.kind === 'database' || d.kind === 'waterfall') return;
     const looped = d.nodes.find((n) => n.id === e.from);
     const row = variant === 'full' && looped && takesRow(looped.card, '');
     const also = goesWith(d, 'edges', e.id);

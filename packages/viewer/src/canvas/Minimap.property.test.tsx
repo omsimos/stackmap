@@ -48,7 +48,7 @@ describe('the minimap', () => {
         expect(holds(map, box)).toBe(true);
         expect(holds(map, scene.content)).toBe(true);
         const drawn = [...container.querySelectorAll('.sm-minimap-card')].map(rectOf);
-        expect(drawn).toEqual(scene.cards.map((c) => c.rect));
+        expect(drawn).toEqual(scene.cards.map((c) => c.span?.bar ?? c.rect));
         expect(Number(svg.getAttribute('height'))).toBeGreaterThanOrEqual(60);
         expect(Number(svg.getAttribute('height'))).toBeLessThanOrEqual(160);
         unmount();

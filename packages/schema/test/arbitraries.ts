@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { CARDINALITIES, COMPACT_KINDS, DIAGRAM_KINDS, INFRA_TYPES, isLaneKind, STATE_TYPES, TABLE_TYPES, type CardData, type DiagramDraft, type DiagramEdge, type DiagramKind, type DiagramNode } from '@stackmap/core';
+import { CARDINALITIES, COMPACT_KINDS, DIAGRAM_KINDS, INFRA_TYPES, hasGroups, isLaneKind, STATE_TYPES, TABLE_TYPES, TIME_UNITS, type CardData, type DiagramDraft, type DiagramEdge, type DiagramKind, type DiagramNode } from '@stackmap/core';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -42,9 +42,11 @@ export const draftOf = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
     .record({ kind: fc.constantFrom(...kinds), nodes: fc.integer({ min: 1, max: 6 }), edges: fc.nat(8), groups: fc.nat(3), lanes: fc.integer({ min: 1, max: 3 }), phases: fc.nat(3), dense: fc.nat(3).map((x) => x === 0) })
     .chain((n) => {
       const lane = isLaneKind(n.kind);
-      const compact = (COMPACT_KINDS as readonly string[]).includes(n.kind) || n.dense;
-      const [nodeIds, edgeIds, groupIds, laneIds] = [idsUpTo(n.nodes, 'n'), idsUpTo(n.edges, 'e'), idsUpTo(n.kind === 'sequence' ? 0 : n.groups, 'group-'), idsUpTo(n.lanes, 'lane-')];
+      const compact = (COMPACT_KINDS as readonly string[]).includes(n.kind) || n.dense || n.kind === 'waterfall';
+      const [nodeIds, edgeIds, groupIds, laneIds] = [idsUpTo(n.nodes, 'n'), idsUpTo(n.edges, 'e'), idsUpTo(hasGroups(n.kind) ? n.groups : 0, 'group-'), idsUpTo(n.lanes, 'lane-')];
       const database = n.kind === 'database';
+      const waterfall = n.kind === 'waterfall';
+      const time = (max: number) => (waterfall ? fc.option(fc.nat(max), { nil: undefined, freq: 20 }) : maybe(fc.nat(max), 60));
       const types = n.kind === 'lifecycle' ? STATE_TYPES : database ? TABLE_TYPES : INFRA_TYPES;
       const type = fc.oneof({ weight: 20, arbitrary: fc.constantFrom(...types) }, { weight: 1, arbitrary: fc.constantFrom(...STATE_TYPES, ...INFRA_TYPES, ...TABLE_TYPES) });
       const node = (id: string): fc.Arbitrary<DiagramNode> =>
@@ -54,23 +56,28 @@ export const draftOf = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
             type,
             group: groupIds.length ? maybe(mostly(groupIds, 'group')) : maybe(fc.constant('group'), 30),
             lane: lane ? fc.option(mostly(laneIds, 'lane'), { nil: undefined, freq: 20 }) : maybe(fc.constant('lane-0'), 30),
+            start: time(40),
+            duration: time(60),
             card: card(compact, database),
             evidence: maybe(fc.array(fc.record({ file: fc.constantFrom('src/api.ts', 'infra/main.tf'), line: maybe(fc.integer({ min: 1, max: 900 })), note: maybe(word) }).map(dropUndefined), { maxLength: 2 }), rare),
           })
           .map(dropUndefined);
-      const edge = (id: string): fc.Arbitrary<DiagramEdge> =>
-        fc.record({ id: fc.constant(id), from: mostly(nodeIds, 'n9'), to: mostly(nodeIds, 'node'), label: maybe(shortWord, 3), kind: maybe(fc.constantFrom('sync' as const, 'async' as const, 'return' as const), database ? 12 : 1), fromColumn: maybe(columnName, database ? 1 : 40), toColumn: maybe(columnName, database ? 1 : 40), cardinality: maybe(fc.constantFrom(...CARDINALITIES), database ? 1 : 40) }).map(dropUndefined);
+      // Most spans are started by an earlier one, each once.
+      const ends = (i: number) => (waterfall && i + 1 < nodeIds.length ? { from: mostly(nodeIds.slice(0, i + 1), 'n9'), to: mostly([nodeIds[i + 1]!], 'node') } : { from: mostly(nodeIds, 'n9'), to: mostly(nodeIds, 'node') });
+      const edge = (id: string, i: number): fc.Arbitrary<DiagramEdge> =>
+        fc.record({ id: fc.constant(id), ...ends(i), label: maybe(shortWord, waterfall ? 20 : 3), kind: maybe(fc.constantFrom('sync' as const, 'async' as const, 'return' as const), database ? 12 : 1), fromColumn: maybe(columnName, database ? 1 : 40), toColumn: maybe(columnName, database ? 1 : 40), cardinality: maybe(fc.constantFrom(...CARDINALITIES), database ? 1 : 40) }).map(dropUndefined);
       const members = (ids: string[], stray: string) => (ids.length ? fc.array(mostly(ids, stray), { maxLength: 4 }) : fc.constant([]));
       return fc
         .record({
           kind: fc.constant(n.kind),
+          unit: maybe(fc.constantFrom(...TIME_UNITS), waterfall ? 1 : 60),
           title: word,
           source: maybe(fc.constant({ url: 'https://github.com/acme/shop' }), rare),
           notes: maybe(fc.array(fc.record({ title: word, items: fc.array(word, { minLength: 1, maxLength: 3 }) }), { maxLength: 2 }), rare),
           density: n.dense ? fc.constant('compact' as const) : fc.constant(undefined),
           direction: maybe(fc.constantFrom('RIGHT' as const, 'DOWN' as const), rare),
           nodes: fc.tuple(...nodeIds.map(node)),
-          edges: fc.tuple(...edgeIds.map(edge)),
+          edges: fc.tuple(...edgeIds.slice(0, waterfall ? nodeIds.length : undefined).map(edge)),
           groups: groupIds.length ? fc.tuple(...groupIds.map((id) => fc.record({ id: fc.constant(id), label: word, parent: maybe(mostly(groupIds, 'group'), lane ? 12 : 2) }).map(dropUndefined))) : fc.constant(undefined),
           lanes: lane ? fc.constant(laneIds.map((id) => ({ id, label: id }))) : maybe(fc.constant([{ id: 'lane-0', label: 'Lane' }]), 20),
           phases: n.phases

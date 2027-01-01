@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { measureText, type Point, type Rect } from '@stackmap/core';
 import { laidOut, maybe } from './diagram.arbitrary';
-import { EDGE_RADIUS, toScene, type Scene, type SceneEdge } from './scene';
+import { AXIS_LABEL, EDGE_RADIUS, toScene, type Scene, type SceneEdge } from './scene';
 
 const EPS = 1e-6;
 const holds = (outer: Rect, r: Rect) =>
@@ -58,7 +58,7 @@ describe('the scene', () => {
       }),
     ));
 
-  it('what Fit frames holds every card, frame, lane, phase, lifeline and edge label', () =>
+  it('what Fit frames holds every card, frame, lane, phase, lifeline, time mark and edge label', () =>
     fc.assert(
       fc.property(laidOut(), maybe(wideText), (d, wide) => {
         const s = toScene(wide ? { ...d, draft: { ...d.draft, edges: d.draft.edges.map((e) => ({ ...e, label: wide })) } } : d);
@@ -67,6 +67,7 @@ describe('the scene', () => {
           ...s.frames.map((f) => f.rect),
           ...s.lanes.map((l) => l.rect),
           ...s.phases.map((p) => p.rect),
+          ...(s.axis?.ticks.map((t) => ({ x: t.x, y: s.axis!.top - AXIS_LABEL.above, width: 0, height: s.axis!.bottom - s.axis!.top })) ?? []),
           ...s.lifelines.map((l) => ({ x: l.x, y: l.top, width: 0, height: l.bottom - l.top })),
           ...s.edges.flatMap((e) => (e.label ? [labelBox(s, e)] : [])),
         ];
@@ -75,12 +76,12 @@ describe('the scene', () => {
       { numRuns: 300 },
     ));
 
-  it('there is a dot, in the card’s own colour, exactly where an edge meets a card; a sequence and tables have none', () =>
+  it('there is a dot, in the card’s own colour, exactly where an edge meets a card; a sequence, tables and spans have none', () =>
     fc.assert(
       fc.property(laidOut(), (d) => {
         const s = toScene(d);
         const key = (node: string, p: Point) => `${node}@${p.x},${p.y}`;
-        const met = d.draft.kind === 'sequence' || d.draft.kind === 'database' ? [] : s.edges.flatMap((e) => [key(e.from, e.points[0]!), key(e.to, e.points.at(-1)!)]);
+        const met = ['sequence', 'database', 'waterfall'].includes(d.draft.kind) ? [] : s.edges.flatMap((e) => [key(e.from, e.points[0]!), key(e.to, e.points.at(-1)!)]);
         expect(s.handles.map((h) => key(h.node, h.at)).sort()).toEqual([...new Set(met)].sort());
         for (const h of s.handles) expect(h.type).toBe(d.draft.nodes.find((n) => n.id === h.node)!.type);
       }),

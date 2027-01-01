@@ -1,8 +1,9 @@
 import { Fragment, memo, useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ShieldCheck, TriangleAlert } from 'lucide-react';
-import { CARD, CHANGE_LABELS, COMPACT, TYPE_LABELS, type CardVariant, type Rect } from '@stackmap/core';
+import { CARD_RADIUS, CHANGE_LABELS, TYPE_LABELS, type CardVariant, type Rect, type TimeUnit } from '@stackmap/core';
 import { CardChange, changeColor } from '../card/ChangeMark';
 import { NodeCard } from '../card/NodeCard';
+import { SpanRow } from '../card/SpanRow';
 import { StepCard } from '../card/StepCard';
 import { TableCard } from '../card/TableCard';
 import type { Emphasis, NodeEmphasis } from '../explore/emphasis';
@@ -11,7 +12,7 @@ import { useViewerRoot } from '../explore/scope';
 import { neighbourInDirection, type Direction } from '../explore/graph';
 import { arrowMarkerId, ArrowMarkerDefs, edgeStroke, type EdgeColor } from './ArrowMarker';
 import { RelationMarkerDefs, relationMarkerId } from './RelationEnd';
-import type { Scene, SceneCard, SceneEdge, SceneFrame, SceneGap, SceneLane, ScenePhase } from './scene';
+import { AXIS_LABEL, type Scene, type SceneCard, type SceneEdge, type SceneFrame, type SceneGap, type SceneLane, type ScenePhase } from './scene';
 import { useCamera } from './ViewportContext';
 import type { Flow } from '../motion/flow';
 import { FlowLayer } from './FlowLayer';
@@ -20,6 +21,7 @@ import { FlowLayer } from './FlowLayer';
 const NodeCardBody = memo(NodeCard);
 const StepCardBody = memo(StepCard);
 const TableCardBody = memo(TableCard);
+const SpanRowBody = memo(SpanRow);
 
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 export const focusCard = (id: string, within: ParentNode) =>
@@ -154,6 +156,7 @@ function GapMask({ id, edge, gaps }: { id: string; edge: SceneEdge; gaps: SceneG
 const Card = memo(function Card({
   card,
   variant,
+  unit,
   state,
   rects,
   tabbable,
@@ -161,13 +164,14 @@ const Card = memo(function Card({
 }: {
   card: SceneCard;
   variant: CardVariant;
+  unit?: TimeUnit;
   state: NodeEmphasis;
   rects: Record<string, Rect>;
   /** roving tabindex: one card is the canvas's tab stop, arrows move between the rest */
   tabbable: boolean;
   onFocused: (id: string) => void;
 }) {
-  const { node, rect, final, change } = card;
+  const { node, rect, final, change, span } = card;
   const dispatch = useExploreDispatch();
   const camera = useCamera();
   const root = useViewerRoot();
@@ -197,7 +201,7 @@ const Card = memo(function Card({
       aria-label={[node.card.title, TYPE_LABELS[node.type], change && CHANGE_LABELS[change.status].toLowerCase()].filter(Boolean).join(', ')}
       data-change={change?.status}
       className="sm-card absolute cursor-pointer"
-      style={{ ...place(rect), ...accent }}
+      style={{ ...place(rect), ...accent, borderRadius: span && CARD_RADIUS[variant] }}
       onClick={(e) => {
         e.stopPropagation();
         if ((e.target as Element).closest('a')) return; // the card's CTA link opens, not selects
@@ -210,8 +214,8 @@ const Card = memo(function Card({
       }}
       onKeyDown={onKeyDown}
     >
-      {variant === 'compact' ? <StepCardBody node={node} final={final} /> : variant === 'table' ? <TableCardBody node={node} changed={change?.columns} /> : <NodeCardBody node={node} />}
-      {change && <CardChange status={change.status} radius={variant === 'compact' ? COMPACT.radius : CARD.radius} />}
+      {span ? <SpanRowBody node={node} row={rect} span={span} unit={unit} /> : variant === 'compact' ? <StepCardBody node={node} final={final} /> : variant === 'table' ? <TableCardBody node={node} changed={change?.columns} /> : <NodeCardBody node={node} />}
+      {change && <CardChange status={change.status} radius={CARD_RADIUS[variant]} />}
     </div>
   );
 });
@@ -256,6 +260,17 @@ export const SceneLayers = memo(function SceneLayers({
       >
         <ArrowMarkerDefs scope={scope} />
         {scene.kind === 'database' && <RelationMarkerDefs scope={scope} />}
+        {scene.axis?.ticks.map((t) => (
+          <line
+            key={t.x}
+            data-tick={t.label}
+            x1={t.x}
+            x2={t.x}
+            y1={scene.axis!.top}
+            y2={scene.axis!.bottom}
+            style={{ stroke: 'var(--sm-group-border)', strokeWidth: 1, strokeOpacity: 0.3 }}
+          />
+        ))}
         {scene.lifelines.map((l) => (
           <line
             key={l.node}
@@ -335,6 +350,7 @@ export const SceneLayers = memo(function SceneLayers({
           card={c}
           state={emphasis.nodes.get(c.node.id) ?? 'normal'}
           variant={scene.variant}
+          unit={scene.unit}
           rects={rects}
           tabbable={c.node.id === tabStop}
           onFocused={setLastFocused}
@@ -350,6 +366,15 @@ export const SceneLayers = memo(function SceneLayers({
           className="sm-handle sm-route-handle"
           style={{ left: h.at.x, top: h.at.y, transform: 'translate(-50%, -50%)', '--sm-handle': `var(--sm-${h.type}-accent)` } as CSSProperties}
         />
+      ))}
+      {scene.axis?.ticks.map((t) => (
+        <div
+          key={t.x}
+          className="pointer-events-none absolute text-[11.5px] whitespace-nowrap text-fg-muted tabular-nums"
+          style={{ left: t.x, top: scene.axis!.top - AXIS_LABEL.above, lineHeight: `${AXIS_LABEL.height}px`, transform: 'translateX(-50%)' }}
+        >
+          {t.label}
+        </div>
       ))}
       {scene.edges.map((e) =>
         e.label && e.mid ? (

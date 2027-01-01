@@ -6,6 +6,7 @@ import { boundsWithLabels, placeLabels } from './labels';
 import { layoutLanes } from './lanes';
 import { crosses, simplify } from './route';
 import { layoutSequence } from './sequence';
+import { layoutWaterfall } from './waterfall';
 
 export { isLarge } from './graph';
 export { layoutComparison } from './compare';
@@ -154,10 +155,12 @@ interface Room {
   run: number;
 }
 
-/** `relations`: a comparison's, for those the columns of `draft` would get wrong. */
-export async function layoutDiagram(draft: DiagramDraft, relations?: Relations): Promise<LaidOutDiagram> {
+/** `changes`: what a comparison found, where `draft` is both versions in one. */
+export async function layoutDiagram(draft: DiagramDraft, changes?: DiagramChanges): Promise<LaidOutDiagram> {
   if (isLaneKind(draft.kind)) return layoutLanes(draft);
   if (draft.kind === 'sequence') return layoutSequence(draft);
+  if (draft.kind === 'waterfall') return layoutWaterfall(draft, changes?.nodes);
+  const relations = changes?.relations;
   const direction = flowDirection(draft);
   const variant = cardVariant(draft);
   const compact = variant === 'compact';

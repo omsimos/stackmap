@@ -1,4 +1,4 @@
-import { assignColumns, backEdges, cardSize, cardTextSlots, usesCompactCards, type CardData, type DiagramDraft } from '@stackmap/core';
+import { assignColumns, backEdges, cardSize, cardTextSlots, cardVariant, usesCompactCards, type CardData, type DiagramDraft } from '@stackmap/core';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { LIMITS, validateDiagram } from '../src/index';
@@ -16,7 +16,7 @@ describe('what a card holds is what it shows', () => {
       fc.property(draftOf(), (d) => {
         const { diagnostics } = validateDiagram(d);
         d.nodes.forEach((n, i) => {
-          const drawn = new Set(cardTextSlots(n.card, usesCompactCards(d) ? 'compact' : 'full').map((s) => s.path));
+          const drawn = new Set(cardTextSlots(n.card, cardVariant(d)).map((s) => s.path));
           for (const path of textsOf(n.card).filter((p) => !drawn.has(p))) {
             const at = `/nodes/${i}/card${path}`;
             expect(diagnostics.some((x) => at === x.subject || at.startsWith(`${x.subject}/`)), at).toBe(true);
@@ -31,7 +31,7 @@ describe('what a card holds is what it shows', () => {
     await fc.assert(
       fc.property(draftOf(), (d) => {
         const blank = d.nodes.flatMap((n, i) => {
-          if (usesCompactCards(d)) return [];
+          if (['compact', 'span'].includes(cardVariant(d))) return [];
           const { footer, ...rest } = n.card;
           const band = cardSize(n.card).height > cardSize(rest).height;
           return band && !cardTextSlots(n.card).some((s) => s.path.startsWith('/footer/')) ? [`/nodes/${i}/card/footer`] : [];
