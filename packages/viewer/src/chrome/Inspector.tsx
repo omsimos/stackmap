@@ -1,6 +1,7 @@
 import { ArrowDownLeft, ArrowUpRight, Copy, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { countByType, TYPE_LABELS, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence } from '@stackmap/core';
+import { columnBadges, countByType, NULLABLE_MARK, relationOf, TYPE_LABELS, type Cardinality, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence, type RelationEnd, type TableColumn } from '@stackmap/core';
+import { RELATION_ENDS, RelationGlyph } from '../canvas/RelationEnd';
 import { focusCard } from '../canvas/SceneLayers';
 import { routeBetween } from '../explore/graph';
 import { useExplore } from '../explore/ExploreContext';
@@ -40,6 +41,45 @@ const LINE_STYLES: { key: string; label: string; test: (e: DiagramEdge) => boole
   { key: 'return', label: 'Reply or return', test: (e) => e.kind === 'return', stroke: 'var(--sm-edge)', width: 1.25, dash: '1 4' },
 ];
 
+const END_LABELS: Record<RelationEnd, string> = { one: 'One', 'zero-or-one': 'Zero or one', 'zero-or-many': 'Zero or many' };
+const MARK_LABELS: Record<string, string> = { PK: 'Primary key', FK: 'Foreign key', UQ: 'Unique', [NULLABLE_MARK]: 'Can be null' };
+const marksOf = (c: TableColumn) => [...columnBadges(c), ...(c.nullable ? [NULLABLE_MARK] : [])];
+
+const describeMarks = (c: TableColumn) => marksOf(c).map((mark, i) => (i ? MARK_LABELS[mark]!.toLowerCase() : MARK_LABELS[mark])).join(', ');
+
+/** What the line ends and column marks of a database diagram stand for, those it uses. */
+function TableLegend({ draft }: { draft: DiagramDraft }) {
+  const ends = new Set(draft.edges.flatMap((e) => {
+    const { from, to } = relationOf(draft, e);
+    return [from, to];
+  }));
+  const marks = new Set(draft.nodes.flatMap((n) => n.card.columns ?? []).flatMap(marksOf));
+  return (
+    <>
+      {ends.size > 0 && (
+        <ul aria-label="Relation ends" className="mt-4 space-y-2.5">
+          {RELATION_ENDS.filter((end) => ends.has(end)).map((end) => (
+            <li key={end} className="flex items-center gap-2.5 text-[13px] text-fg">
+              <RelationGlyph end={end} />
+              {END_LABELS[end]}
+            </li>
+          ))}
+        </ul>
+      )}
+      {marks.size > 0 && (
+        <ul aria-label="Column marks" className="mt-4 space-y-2.5">
+          {Object.entries(MARK_LABELS).filter(([mark]) => marks.has(mark)).map(([mark, label]) => (
+            <li key={mark} className="flex items-center gap-2.5 text-[13px] text-fg">
+              <span className={`w-7 text-center text-[11px] text-fg-muted ${mark === NULLABLE_MARK ? 'font-mono' : 'font-medium'}`}>{mark}</span>
+              {label}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function Legend({ draft }: { draft: DiagramDraft }) {
   const { dispatch } = useExplore();
   const lines = LINE_STYLES.filter((l) => draft.edges.some(l.test));
@@ -75,6 +115,7 @@ function Legend({ draft }: { draft: DiagramDraft }) {
           ))}
         </ul>
       )}
+      {draft.kind === 'database' && <TableLegend draft={draft} />}
     </>
   );
 }
@@ -132,8 +173,25 @@ function EvidenceItem({ item, base }: { item: Evidence; base?: string }) {
   );
 }
 
+const REVERSED: Record<Cardinality, Cardinality> = { 'one-to-one': 'one-to-one', 'many-to-many': 'many-to-many', 'many-to-one': 'one-to-many', 'one-to-many': 'many-to-one' };
+
+/** A relation read from the selected table: its own column, the other table's, and how many rows go with how many. */
+function Relation({ edge, dir }: { edge: DiagramEdge; dir: 'in' | 'out' }) {
+  const { draft } = useExplore();
+  const { cardinality } = relationOf(draft, edge);
+  const columns = dir === 'out' ? [edge.fromColumn, edge.toColumn] : [edge.toColumn, edge.fromColumn];
+  const join = columns[0] && columns[1] ? `${columns[0]} = ${columns[1]}` : (columns[0] ?? columns[1]);
+  return (
+    <span className="block text-[12px] leading-4 text-fg-muted">
+      {join && <span className="block font-mono text-[11.5px] break-all">{join}</span>}
+      <span className="block">{(dir === 'out' ? cardinality : REVERSED[cardinality]).replaceAll('-', ' ')}</span>
+    </span>
+  );
+}
+
 function Connections({ node }: { node: DiagramNode }) {
   const { draft, graph, dispatch } = useExplore();
+  const database = draft.kind === 'database';
   const byId = new Map(draft.nodes.map((n) => [n.id, n]));
   const edgeById = new Map(draft.edges.map((e) => [e.id, e]));
   const list = (ids: string[], dir: 'in' | 'out') =>
@@ -146,11 +204,14 @@ function Connections({ node }: { node: DiagramNode }) {
           <button
             type="button"
             onClick={() => dispatch({ type: 'select', id: other.id, reveal: true })}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-fg hover:bg-page"
+            className={`flex w-full gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-fg hover:bg-page ${database ? 'items-start' : 'items-center'}`}
           >
-            <Icon size={14} strokeWidth={1.75} aria-hidden="true" style={{ color: `var(--sm-${other.type}-accent)` }} />
+            <Icon size={14} strokeWidth={1.75} aria-hidden="true" className={database ? 'mt-[3px] shrink-0' : ''} style={{ color: `var(--sm-${other.type}-accent)` }} />
             <span className="sr-only">{dir === 'in' ? 'from' : 'to'} </span>
-            <span className="truncate">{other.card.title}</span>
+            <span className="min-w-0">
+              <span className="block truncate">{other.card.title}</span>
+              {database && <Relation edge={e} dir={dir} />}
+            </span>
             {e.label && <span className="ml-auto shrink-0 text-[12px] text-fg-muted">{e.label}</span>}
             {e.kind && e.kind !== 'sync' && !e.label && <span className="ml-auto shrink-0 text-[12px] text-fg-muted">{e.kind === 'async' ? 'async' : 'reply'}</span>}
           </button>
@@ -173,7 +234,7 @@ function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () 
   const { card } = node;
   const lane = node.lane ? draft.lanes?.find((l) => l.id === node.lane)?.label : undefined;
   const H = useHeading(0);
-  const details = !!(card.rows?.length || card.stats?.length || card.footer);
+  const details = !!(card.columns?.length || card.rows?.length || card.stats?.length || card.footer);
   return (
     <>
       <div className="flex items-center justify-between">
@@ -204,6 +265,15 @@ function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () 
         <Section title="Details">
           {details && (
             <dl className="space-y-2 text-[13px]">
+              {card.columns?.map((c) => (
+                <div key={`c:${c.name}`} className="flex justify-between gap-4">
+                  <dt className={`break-all text-fg ${c.pk ? 'font-medium' : ''}`}>{c.name}</dt>
+                  <dd className="shrink-0 text-right text-fg-muted">
+                    {c.type && <span className="block font-mono text-[12px]">{c.type}</span>}
+                    {marksOf(c).length > 0 && <span className="block text-[12px]">{describeMarks(c)}</span>}
+                  </dd>
+                </div>
+              ))}
               {card.rows?.map((r, i) => (
                 <div key={`r${i}`} className="flex justify-between gap-4">
                   <dt className="text-fg-muted">{r.label}</dt>

@@ -1,8 +1,9 @@
 import { render } from '@testing-library/react';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { isLaneKind, type LaidOutDiagram } from '@stackmap/core';
+import { isLaneKind, relationOf, type LaidOutDiagram } from '@stackmap/core';
 import { laidOut } from './diagram.arbitrary';
+import { relationMarkerId } from './RelationEnd';
 import { StaticScene } from './StaticScene';
 
 const runs = { numRuns: 60 };
@@ -30,6 +31,7 @@ describe('the drawn scene', () => {
     drawn((root, d) => {
       const paths = [...root.querySelectorAll('path[data-edge-id]')];
       expect(paths).toHaveLength(d.draft.edges.length);
+      if (d.draft.kind === 'database') return;
       for (const el of [...paths, ...root.querySelectorAll('[data-start-mark] line')]) {
         const id = refersTo(el, 'marker-end');
         const marker = root.querySelector(`marker[id="${id}"]`);
@@ -37,6 +39,21 @@ describe('the drawn scene', () => {
         const tip = Math.max(...marker!.querySelector('path')!.getAttribute('d')!.match(/-?[\d.]+(?=,)/g)!.map(Number));
         // A dot is 7px across, centred where the edge ends.
         expect(Number(marker!.getAttribute('refX')) - tip).toBeGreaterThan(3.5);
+      }
+    }));
+
+  it('ends every relation in the symbols of its cardinality, which exist and reach both tables', () =>
+    drawn((root, d) => {
+      if (d.draft.kind !== 'database') return;
+      for (const edge of d.draft.edges) {
+        const path = root.querySelector(`path[data-edge-id="${edge.id}"]`)!;
+        const ends = relationOf(d.draft, edge);
+        for (const [attribute, end] of [['marker-start', ends.from], ['marker-end', ends.to]] as const) {
+          const marker = root.querySelector(`marker[id="${refersTo(path, attribute)}"]`)!;
+          expect(marker.id.startsWith(relationMarkerId('', end, null))).toBe(true);
+          const [x, , width] = marker.getAttribute('viewBox')!.split(' ').map(Number);
+          expect(Number(marker.getAttribute('refX'))).toBeLessThan(x! + width!);
+        }
       }
     }));
 

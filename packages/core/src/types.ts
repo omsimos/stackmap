@@ -1,4 +1,4 @@
-/** Components: every kind except lifecycle. */
+/** Components: every kind except lifecycle and database. */
 export const INFRA_TYPES = [
   'client',
   'service',
@@ -16,10 +16,14 @@ export type InfraType = (typeof INFRA_TYPES)[number];
 export const STATE_TYPES = ['start', 'active', 'waiting', 'decision', 'success', 'failure', 'neutral'] as const;
 export type StateType = (typeof STATE_TYPES)[number];
 
-export const NODE_TYPES = [...INFRA_TYPES, ...STATE_TYPES] as const;
+/** What a table is for, in a database diagram. */
+export const TABLE_TYPES = ['table', 'join', 'lookup', 'view'] as const;
+export type TableType = (typeof TABLE_TYPES)[number];
+
+export const NODE_TYPES = [...INFRA_TYPES, ...STATE_TYPES, ...TABLE_TYPES] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
-export const DIAGRAM_KINDS = ['architecture', 'dataflow', 'workflow', 'lifecycle', 'sequence'] as const;
+export const DIAGRAM_KINDS = ['architecture', 'dataflow', 'workflow', 'lifecycle', 'sequence', 'database'] as const;
 export type DiagramKind = (typeof DIAGRAM_KINDS)[number];
 
 /** Kinds drawn as swimlanes: nodes sit in `lanes`, columns follow the flow. */
@@ -30,6 +34,9 @@ export const isLaneKind = (k: DiagramKind): k is (typeof LANE_KINDS)[number] => 
 export const isCompactKind = (k: DiagramKind): k is (typeof COMPACT_KINDS)[number] => (COMPACT_KINDS as readonly string[]).includes(k);
 /** Whether the diagram's nodes render as compact cards: always in compact kinds, on request (`density`) elsewhere. */
 export const usesCompactCards = (d: { kind: DiagramKind; density?: 'compact' }) => isCompactKind(d.kind) || d.density === 'compact';
+
+/** Which way a diagram flows: only architecture and dataflow diagrams choose, the rest run left to right. */
+export const flowDirection = (d: { kind: DiagramKind; direction?: Direction }): Direction => ((d.kind === 'architecture' || d.kind === 'dataflow') && d.direction) || 'RIGHT';
 
 export type FooterIcon = 'region' | 'secure' | 'members';
 
@@ -49,12 +56,24 @@ export interface FooterItem {
   icon?: FooterIcon;
 }
 
+export interface TableColumn {
+  name: string;
+  /** as the database names it, e.g. "timestamptz" */
+  type?: string;
+  pk?: boolean;
+  fk?: boolean;
+  unique?: boolean;
+  nullable?: boolean;
+}
+
 export interface CardData {
   title: string;
   subtitle?: string;
   /** simple-icons slug, e.g. "postgresql" */
   brand?: string;
   rows?: CardRow[];
+  /** database only */
+  columns?: TableColumn[];
   stats?: CardStat[];
   /** only rendered when stats are present */
   statsNote?: string;
@@ -91,8 +110,15 @@ export interface DiagramEdge {
   kind?: EdgeKind;
   /** main = the happy path; security and error borrow those tints */
   tone?: EdgeTone;
+  /** database: the columns a relation joins, by name */
+  fromColumn?: string;
+  toColumn?: string;
+  /** database: derived from the columns when left out (see `relationOf`) */
+  cardinality?: Cardinality;
 }
 
+export const CARDINALITIES = ['many-to-one', 'one-to-one', 'one-to-many', 'many-to-many'] as const;
+export type Cardinality = (typeof CARDINALITIES)[number];
 export type EdgeKind = 'sync' | 'async' | 'return';
 export type EdgeTone = 'main' | 'security' | 'error';
 
@@ -139,7 +165,7 @@ export type Direction = 'RIGHT' | 'DOWN';
 
 export interface DiagramDraft {
   kind: DiagramKind;
-  /** architecture and dataflow: compact cards (title, subtitle, brand, tag) for wide or summary diagrams */
+  /** architecture, dataflow and database: compact cards (title, subtitle, brand, tag) for wide or summary diagrams */
   density?: 'compact';
   title: string;
   subtitle?: string;

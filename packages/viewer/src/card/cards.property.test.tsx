@@ -1,15 +1,20 @@
 import { render } from '@testing-library/react';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { cardSize, cardTextSlots, NODE_TYPES, type DiagramNode } from '@stackmap/core';
+import { cardSize, cardTextSlots, NODE_TYPES, type CardVariant, type DiagramNode } from '@stackmap/core';
 import { cardData } from '../canvas/diagram.arbitrary';
 import { hasBrand } from '../icons/BrandIcon';
 import { NodeCard } from './NodeCard';
 import { StepCard } from './StepCard';
+import { TableCard } from './TableCard';
 
 const node: fc.Arbitrary<DiagramNode> = fc.record({ id: fc.constant('n'), type: fc.constantFrom(...NODE_TYPES), card: cardData });
-const variant = fc.constantFrom('full' as const, 'compact' as const);
-const card = (n: DiagramNode, v: 'full' | 'compact') => render(v === 'full' ? <NodeCard node={n} /> : <StepCard node={n} />);
+const variant = fc.constantFrom<CardVariant>('full', 'compact', 'table');
+const CARDS = { full: NodeCard, compact: StepCard, table: TableCard };
+const card = (n: DiagramNode, v: CardVariant) => {
+  const Card = CARDS[v];
+  return render(<Card node={n} />);
+};
 const px = (el: HTMLElement) => Number.parseFloat(el.style.height || '0');
 
 describe('a card', () => {

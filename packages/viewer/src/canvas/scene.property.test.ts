@@ -7,7 +7,7 @@ import { EDGE_RADIUS, toScene, type Scene, type SceneEdge } from './scene';
 const EPS = 1e-6;
 const holds = (outer: Rect, r: Rect) =>
   r.x >= outer.x - EPS && r.y >= outer.y - EPS && r.x + r.width <= outer.x + outer.width + EPS && r.y + r.height <= outer.y + outer.height + EPS;
-const flat = ['architecture', 'dataflow', 'workflow', 'lifecycle'] as const;
+const flat = ['architecture', 'dataflow', 'workflow', 'lifecycle', 'database'] as const;
 
 interface Run {
   vertical: boolean;
@@ -75,12 +75,12 @@ describe('the scene', () => {
       { numRuns: 300 },
     ));
 
-  it('there is a dot, in the card’s own colour, exactly where an edge meets a card; a sequence has none', () =>
+  it('there is a dot, in the card’s own colour, exactly where an edge meets a card; a sequence and tables have none', () =>
     fc.assert(
       fc.property(laidOut(), (d) => {
         const s = toScene(d);
         const key = (node: string, p: Point) => `${node}@${p.x},${p.y}`;
-        const met = d.draft.kind === 'sequence' ? [] : s.edges.flatMap((e) => [key(e.from, e.points[0]!), key(e.to, e.points.at(-1)!)]);
+        const met = d.draft.kind === 'sequence' || d.draft.kind === 'database' ? [] : s.edges.flatMap((e) => [key(e.from, e.points[0]!), key(e.to, e.points.at(-1)!)]);
         expect(s.handles.map((h) => key(h.node, h.at)).sort()).toEqual([...new Set(met)].sort());
         for (const h of s.handles) expect(h.type).toBe(d.draft.nodes.find((n) => n.id === h.node)!.type);
       }),

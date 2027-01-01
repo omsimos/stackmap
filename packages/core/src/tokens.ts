@@ -1,4 +1,4 @@
-import type { InfraType, NodeType, StateType } from './types';
+import type { InfraType, NodeType, StateType, TableType } from './types';
 
 export type ThemeName = 'light' | 'dark';
 
@@ -41,9 +41,16 @@ const STATE_TINT: Record<StateType, InfraType> = {
   neutral: 'external',
 };
 
-const withStates = (t: Record<InfraType, Tint>): Record<NodeType, Tint> => ({
+const TABLE_TINT: Record<TableType, InfraType> = {
+  table: 'database',
+  join: 'queue',
+  lookup: 'external',
+  view: 'client',
+};
+
+const withBorrowed = (t: Record<InfraType, Tint>): Record<NodeType, Tint> => ({
   ...t,
-  ...(Object.fromEntries(Object.entries(STATE_TINT).map(([s, i]) => [s, t[i]])) as Record<StateType, Tint>),
+  ...(Object.fromEntries(Object.entries({ ...STATE_TINT, ...TABLE_TINT }).map(([type, i]) => [type, t[i]])) as Record<StateType | TableType, Tint>),
 });
 
 const light: ThemeTokens = {
@@ -60,7 +67,7 @@ const light: ThemeTokens = {
   primaryText: '#ffffff',
   groupFill: '#fafaf9',
   groupBorder: '#8f8f8a',
-  tints: withStates({
+  tints: withBorrowed({
     client: { fill: '#e3f0ef', border: '#cfe4e2', tile: '#cfe4e2', accent: '#2a7f7b' },
     service: { fill: '#e9f0e8', border: '#dce6da', tile: '#dce6da', accent: '#4e7f3f' },
     gateway: { fill: '#f8ece2', border: '#efdccb', tile: '#f0dcca', accent: '#b25e14' },
@@ -87,7 +94,7 @@ const dark: ThemeTokens = {
   primaryText: '#141414',
   groupFill: '#1b1b1b',
   groupBorder: '#686868',
-  tints: withStates({
+  tints: withBorrowed({
     client: { fill: '#141c1c', border: '#28504d', tile: '#1b2d2c', accent: '#6fd1c9' },
     service: { fill: '#181c16', border: '#33402b', tile: '#232b1e', accent: '#a6d97a' },
     gateway: { fill: '#1d1914', border: '#4a3822', tile: '#2e2419', accent: '#f0b05a' },

@@ -116,7 +116,17 @@ const RULES: Rule[] = [
   [/^make ".+" less than (-?[\d.e+]+)$/, ([, n], { input, path }) => [edited(input, path, Number(n) - 1)]],
   [/^shorten ".+" to at most (\d+) characters$/, ([, n], { input, path }) => [edited(input, path, cut(valueAt(input, path) as string, Number(n)))]],
   [/^shorten to at most (\d+) characters$/, ([, n], { input, path, diagnostic }) => [edited(input, path, cut(diagnostic.evidence.text as string, Number(n)))]],
-  [/^shorten the value at (\S+) to give the label room$/, ([, value], { input }) => [edited(input, pathOf(value!), cut((valueAt(input, pathOf(value!)) as string).trim(), 1))]],
+  [
+    /^shorten to at most (\d+) characters, in the relations that name it too$/,
+    ([, n], { input, path, diagnostic }) => {
+      const name = diagnostic.evidence.text as string;
+      const after = edited(input, path, cut(name, Number(n))) as DiagramDraft;
+      const { id } = after.nodes[path[1] as number]!;
+      const renamed = (table: string, column: string | undefined) => (table === id && column === name ? cut(name, Number(n)) : column);
+      return [{ ...after, edges: after.edges.map((e) => ({ ...e, ...(e.fromColumn ? { fromColumn: renamed(e.from, e.fromColumn) } : {}), ...(e.toColumn ? { toColumn: renamed(e.to, e.toColumn) } : {}) })) }];
+    },
+  ],
+  [/^shorten the (?:value|type) at (\S+) to give the (?:label|name) room$/, ([, value], { input }) => [edited(input, pathOf(value!), cut((valueAt(input, pathOf(value!)) as string).trim(), 1))]],
   [/^give ".+" (?:a non-empty value|visible text)$/, (_, { input, path }) => [edited(input, path, 'x')]],
   [/^use a lowercase id such as "(.+)"$/, ([, id], { input, path }) => [edited(input, path, id)]],
   [/^use an http\(s\) URL$/, (_, { input, path }) => [edited(input, path, 'https://acme.dev')]],
@@ -148,7 +158,7 @@ const RULES: Rule[] = [
     /^add node "(.+?)" or remove the edge((?: and .*)?)$/,
     ([, id, tail], { d, path }) => {
       const lane = isLaneKind(d.kind) ? d.lanes?.[0]?.id : undefined;
-      const type = d.kind === 'lifecycle' ? 'active' : 'service';
+      const type = d.kind === 'lifecycle' ? 'active' : d.kind === 'database' ? 'table' : 'service';
       return [{ ...d, nodes: [...d.nodes, { id, type, ...(lane ? { lane } : {}), card: { title: 'x' } }] }, withoutEdge(d, path[1] as number, tail)];
     },
   ],
@@ -162,7 +172,9 @@ const RULES: Rule[] = [
       return [edited(edited(input, [...first, 'value'], [...new Set(values)].join(', ')), path.slice(0, -1), undefined)];
     },
   ],
-  [/^give the second row its own label$/, (_, { input, path }) => [edited(input, path, `own ${path.at(-2)}`)]],
+  [/^remove the second column$/, (_, { input, path }) => [edited(input, path.slice(0, -1), undefined)]],
+  [/^add column "(.+)" to "(.+)"$/, ([, name, table], { d }) => [node(d, table!, (n) => ({ ...n, card: { ...n.card, columns: [...n.card.columns!, { name: name! }] } }))]],
+  [/^give the second (?:row its own label|column its own name)$/, (_, { input, path }) => [edited(input, path, `own ${path.at(-2)}`)]],
   [/^add "stats"$/, (_, { input, path }) => [edited(input, [...path.slice(0, -1), 'stats'], [{ value: '1', label: 'x' }])]],
   [/^move (?:the note|it) into a card row$/, (_, { input, path }) => [edited(edited(input, path, undefined), path.slice(0, 2), withRow(valueAt(edited(input, path, undefined), path.slice(0, 2)) as DiagramNode, 'Note', valueAt(input, path) as string))]],
   [

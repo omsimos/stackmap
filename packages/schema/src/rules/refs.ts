@@ -2,6 +2,7 @@ import { BRAND_SLUGS, isLaneKind, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
 import { closest } from '../util';
+import { showsAll } from './card-fit';
 import { goesWith, lanesOfGroup, phaseCanTake, phaseLists } from './fix-limits';
 
 /** `fits` says whether a known id can stand here without breaking another rule. */
@@ -107,10 +108,25 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
   });
 
   const full = d.nodes.length >= (isLaneKind(d.kind) ? LIMITS.laneNodes : LIMITS.nodes);
+  /** Whether a relation can name this column of a table: one that lists no columns (an overview) takes any. */
+  const hasColumn = (table: string, name: string | undefined) => {
+    const columns = d.nodes.find((n) => n.id === table)?.card.columns;
+    return d.kind !== 'database' || name === undefined || !columns?.length || columns.some((c) => c.name === name);
+  };
   d.edges.forEach((e, i) => {
     for (const end of ['from', 'to'] as const) {
       if (!nodeIds.has(e[end]))
-        out.push(unknownRef('refs/unknown-node', `/edges/${i}/${end}`, 'node', e[end], nodeIds, [`${full ? '' : `add node "${e[end]}" or `}remove the edge${goesWith(d, 'edges', e.id)}`]));
+        out.push(unknownRef('refs/unknown-node', `/edges/${i}/${end}`, 'node', e[end], nodeIds, [`${full ? '' : `add node "${e[end]}" or `}remove the edge${goesWith(d, 'edges', e.id)}`], (id) => hasColumn(id, e[`${end}Column`])));
+    }
+  });
+
+  d.edges.forEach((e, i) => {
+    for (const [end, field] of [['from', 'fromColumn'], ['to', 'toColumn']] as const) {
+      const name = e[field];
+      if (name === undefined || hasColumn(e[end], name)) continue;
+      const columns = d.nodes.find((n) => n.id === e[end])!.card.columns!;
+      const addable = columns.length < LIMITS.columns && showsAll({ title: '', columns: [{ name }] }, 'table');
+      out.push(unknownRef('refs/unknown-column', `/edges/${i}/${field}`, 'column', name, new Set(columns.map((c) => c.name)), [...(addable ? [`add column "${name}" to "${e[end]}"`] : []), `remove "${field}"`]));
     }
   });
 

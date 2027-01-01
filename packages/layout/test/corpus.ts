@@ -10,7 +10,7 @@ const read = (dir: URL) =>
     .map((f) => [f, JSON.parse(readFileSync(new URL(f, dir), 'utf8')) as DiagramDraft] as const);
 
 /**
- * Everything stackmap ships a picture of (the samples, the archify gallery, the skill's examples and the site's
+ * Everything stackmap ships a picture of (the samples, the gallery, the skill's examples and the site's
  * gallery) plus the stress set, sequences aside: those lay out on their own and draw no ports.
  */
 export const CORPUS: (readonly [string, DiagramDraft])[] = [

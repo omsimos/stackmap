@@ -110,6 +110,7 @@ function fixes(issue: z.core.$ZodIssue, received: unknown, input: unknown): stri
         : [`make ${name(issue.path)} ${article(issue.expected)}`];
     case 'invalid_value': {
       const kind = valueAt(input, ['kind']) as DiagramKind;
+      if (issue.path[0] === 'edges' && key === 'cardinality' && DIAGRAM_KINDS.includes(kind) && kind !== 'database') return ['remove "cardinality"'];
       const values = issue.path[0] === 'nodes' && key === 'type' && DIAGRAM_KINDS.includes(kind) ? nodeTypes(kind) : issue.values.map(String);
       return [`use one of: ${values.join(', ')}`];
     }

@@ -45,9 +45,9 @@
     stroke 150ms ease,
     stroke-width 150ms ease;
 }
-/* While a connection draws in (intro), its arrowhead waits at the far end; hide it until the line arrives. */
+/* While a connection draws in (intro), its end symbols wait in place; hide them until the line arrives. */
 .sm-edge-path[data-drawing] {
-  marker-end: none;
+  marker: none;
 }
 .sm-route-handle {
   transition: opacity 150ms ease;

@@ -4,6 +4,7 @@ export * from './tokens';
 export * from './card-metrics';
 export * from './geometry';
 export * from './diagram-stats';
+export * from './relations';
 export * from './brands';
 export * from './text-measure';
 export * from './card-text';

@@ -11,6 +11,7 @@ How to model a system as a stackmap diagram. The [schema reference](schema.md) s
 - **Edge direction depends on the kind.**
   - `architecture`: from the **initiator** to what it calls or uses — `api → db` even when the api only reads. Queues and streams are the exception: draw `producer → queue → consumer` (the queue delivers), even though consumers technically pull.
   - `dataflow`: the direction **data moves** — `db → cdc → kafka → job → store`; a reader of a store is `store → reader`.
+  - `database`: from the table that **holds the foreign key** to the table it references — `orders → customers`.
 - `kind: "async"` for queues, events, fire-and-forget and callbacks — it renders dashed. Don't use it for "happens at build time" or "optional"; say that in a label or in the node's subtitle.
 - `kind: "return"` for a reply, a roll back or a retry that loops back to an earlier step — it renders dotted, and layout never lets it push its target to a later column. Mark every reply this way: a client that sends a request and shows the response (`picker → api`, `api → feed`) only stays upstream of the API when the response is a `return`.
 - **`tone`** marks the few edges the reader must tell apart: `main` for the happy path (drawn in ink), `security` for a trust crossing or a policy check, `error` for a failure path. Leave the rest untoned; a diagram where everything has a tone has none.
@@ -58,6 +59,16 @@ A Mermaid `sequenceDiagram` becomes `kind: "sequence"`:
 | `activate` / `deactivate`, `+` / `-` | leave out: bars are derived from calls and replies |
 | `alt`, `opt`, `loop`, `par` | not supported: draw the main case and say the others in `notes` |
 
+A Mermaid `erDiagram` becomes `kind: "database"`:
+
+| Mermaid | stackmap |
+|---|---|
+| `ORDERS { uuid id PK }` | node with `card.title: "orders"` and `columns: [{ "name": "id", "type": "uuid", "pk": true }]` |
+| `PK`, `FK`, `UK` | `pk`, `fk`, `unique`; a quoted comment goes in an evidence note |
+| `CUSTOMERS \|\|--o{ ORDERS : places` | edge from the side with the foreign key: `from: "orders", to: "customers"`, with its `fromColumn` and `toColumn` |
+| `\|o` on the referenced side | `"nullable": true` on the foreign key column |
+| `}o--o{` without a join table | edge with `"cardinality": "many-to-many"` |
+
 ## Workflows and lifecycles
 
 Both are drawn as **swimlanes**: `lanes` are full-width rows in the order you list them, and stackmap picks the columns from the edges (a step's successor in the same lane moves right; a hand-off to another lane may drop straight down). Every node needs a `lane`.
@@ -92,13 +103,33 @@ One scenario, told in time. `nodes` are the participants, left to right in the o
 - `tone` works as elsewhere: `main` for the happy path, `security` for auth checks, `error` for retries and failures.
 - Cards are compact (title, subtitle, brand, tag). No groups or lanes.
 
+## Databases
+
+Tables and the keys that join them. `nodes` are the tables, each listing its `columns` in order; `edges` are the relations. stackmap draws each line from column to column and ends it in crow's foot symbols.
+
+- **Read the schema, not the code around it:** migrations, `schema.sql`, `schema.prisma`, Drizzle or other ORM models. Use the names the database uses (`order_items`, `timestamptz`), and the latest state after every migration.
+- **Columns:** the keys, then what the reader needs to understand the table. Leave out the ones every table has (`created_at`, `updated_at`), and say so in `notes` if it matters. Mark `pk`, `fk`, `unique` and `nullable`; a composite key marks each of its columns `pk`.
+- **Relations** go from the table that holds the foreign key to the one it references, one edge per foreign key: `{ "from": "orders", "to": "customers", "fromColumn": "customer_id", "toColumn": "id" }`. A table can reference itself (`parent_id`).
+- **Cardinality follows from the columns,** so leave it out: a foreign key is many-to-one, a `unique` one (or one that is the whole primary key) is one-to-one, and a `nullable` one makes the referenced side optional. Set `cardinality` only where the columns can't say it. Draw a many-to-many as its join table, with two relations.
+- **Table types:**
+
+| type | use for |
+|---|---|
+| `table` | the entities: users, orders, invoices |
+| `join` | a table that only links two others (`memberships`, `product_categories`) |
+| `lookup` | a short list of allowed values (`order_status`, `countries`) |
+| `view` | a view or a materialized view; its edges go to the tables it reads |
+
+- **Groups** are domains or database schemas (*Sales*, *Catalog*, `auth`). Use them where most relations stay inside one; where they cross all the time, leave groups out and give each domain a view. Add a **view** per question ("Placing an order").
+- Cards hold `title`, `subtitle`, `brand`, `columns` and `footer`; labels are rarely needed. No lanes, phases or `direction`. For an overview of many tables, use `"density": "compact"` and leave out the columns.
+
 ## Compact cards
 
-`"density": "compact"` gives an `architecture` or `dataflow` diagram the compact cards workflows use (title, subtitle, brand, tag). Use it for long chains (more than ~5 stages), overviews and summaries, where full cards would make the diagram too small to read at fit; keep full cards when rows, stats and footers carry the answer.
+`"density": "compact"` gives an `architecture`, `dataflow` or `database` diagram the compact cards workflows use (title, subtitle, brand, tag). Use it for long chains (more than ~5 stages), overviews and summaries, where full cards would make the diagram too small to read at fit; keep full cards when rows, stats and footers carry the answer.
 
 ## Node types and colour
 
-`type` sets the card colour (never the brand). Pick by role:
+`type` sets the card colour (never the brand). Pick by role (lifecycle states and database tables have types of their own, above):
 
 | type | use for |
 |---|---|
@@ -116,7 +147,7 @@ One scenario, told in time. `nodes` are the participants, left to right in the o
 
 ## Cards
 
-A full card (architecture and dataflow) is a fixed 280px-wide tile; a compact card is 176px wide (title ≈ 15 characters, subtitle ≈ 17, tag ≈ 14; the diagnostic's `maxChars` is exact). Only `title` is required; add sections when they carry information the reader needs at a glance.
+A full card (architecture and dataflow) is a fixed 280px-wide tile; a compact card is 176px wide (title ≈ 15 characters, subtitle ≈ 17, tag ≈ 14; the diagnostic's `maxChars` is exact), and a table card is 320px wide. Only `title` is required; add sections when they carry information the reader needs at a glance.
 
 - `title` — the name people use (`orders-api`, `Orders`). `subtitle` — what it is (`PostgreSQL cluster`, `Payments API`).
 - `rows` (≤ 6) — key/value facts: size, port, runtime, schedule. `mono: true` for ports, IPs, paths. One row per label: two rows under the same label (a warning) usually means one fact split in two — merge the values (`file: hard · 16k: standard`).

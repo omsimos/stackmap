@@ -1,4 +1,4 @@
-import { backEdges, LARGE_DIAGRAM, usesCompactCards, type DiagramDraft } from '@stackmap/core';
+import { backEdges, cardVariant, LARGE_DIAGRAM, type DiagramDraft } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
 import { unusedId } from '../util';
@@ -50,7 +50,7 @@ export function cycles(nodes: string[], edges: [string, string][]): string[][] {
 export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out = (['nodes', 'edges', 'groups', 'views', 'lanes', 'phases'] as const).flatMap((collection) => duplicates(d[collection], collection));
 
-  const compact = usesCompactCards(d);
+  const variant = cardVariant(d);
   // Two rows under one label read as a typo, or as one fact split in two; the reader can't tell which.
   d.nodes.forEach((n, i) => {
     const first = new Map<string, number>();
@@ -66,7 +66,23 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
         subject: `/nodes/${i}/card/rows/${j}/label`,
         message: `Two rows on "${n.id}" are both labelled "${r.label.trim()}"`,
         evidence: { id: n.id, label: r.label, first: `/nodes/${i}/card/rows/${at}/label` },
-        allowedFixes: [...(compact || showsAll({ title: '', rows: [merged] }, 'full') ? ['merge the two rows into one (both values in one value)'] : []), 'give the second row its own label'],
+        allowedFixes: [...(variant !== 'full' || showsAll({ title: '', rows: [merged] }, 'full') ? ['merge the two rows into one (both values in one value)'] : []), 'give the second row its own label'],
+      });
+    });
+  });
+
+  d.nodes.forEach((n, i) => {
+    const first = new Map<string, number>();
+    n.card.columns?.forEach(({ name }, j) => {
+      const at = first.get(name);
+      if (at === undefined) return void first.set(name, j);
+      out.push({
+        code: 'semantics/duplicate-column',
+        severity: 'error',
+        subject: `/nodes/${i}/card/columns/${j}/name`,
+        message: `"${n.id}" lists the column "${name}" twice`,
+        evidence: { id: n.id, column: name, first: `/nodes/${i}/card/columns/${at}/name` },
+        allowedFixes: ['remove the second column', 'give the second column its own name'],
       });
     });
   });
@@ -79,12 +95,12 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
         subject: `/nodes/${i}/card/statsNote`,
         message: `The stats note on "${n.id}" is never shown: the card has no stats`,
         evidence: { id: n.id },
-        allowedFixes: compact
+        allowedFixes: variant !== 'full'
           ? ['remove "statsNote"', 'move the detail into an evidence note']
           : [...(showsAll({ title: '', stats: [{ value: '1', label: 'x' }], statsNote: n.card.statsNote }, 'full') ? ['add "stats"'] : []), 'remove "statsNote"', ...(takesRow(n.card, n.card.statsNote) ? ['move the note into a card row'] : [])],
       });
     // The card reserves the footer band whether or not anything is in it.
-    if (n.card.footer && !n.card.footer.left && !n.card.footer.right && !compact)
+    if (n.card.footer && !n.card.footer.left && !n.card.footer.right && variant !== 'compact')
       out.push({
         code: 'semantics/empty-footer',
         severity: 'warning',
@@ -122,11 +138,11 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
   }
 
-  // A sequence message to oneself is a self-call, drawn as a loop on the lifeline.
+  // A sequence message to oneself is a self-call, drawn as a loop on the lifeline; a table can reference itself.
   d.edges.forEach((e, i) => {
-    if (e.from !== e.to || d.kind === 'sequence') return;
+    if (e.from !== e.to || d.kind === 'sequence' || d.kind === 'database') return;
     const looped = d.nodes.find((n) => n.id === e.from);
-    const row = !compact && looped && takesRow(looped.card, '');
+    const row = variant === 'full' && looped && takesRow(looped.card, '');
     const also = goesWith(d, 'edges', e.id);
     out.push({
       code: 'semantics/self-loop',
@@ -140,12 +156,12 @@ export function semanticsDiagnostics(d: DiagramDraft): Diagnostic[] {
   });
 
   // Two edges a → b of one style share their ports and draw as one line; of different styles they run side by side:
-  // either way, one relationship drawn twice.
-  if (d.kind === 'architecture' || d.kind === 'dataflow') {
+  // either way, one relationship drawn twice. Two tables can be joined by several pairs of columns.
+  if (d.kind === 'architecture' || d.kind === 'dataflow' || d.kind === 'database') {
     const first = new Map<string, string>();
     d.edges.forEach((e, i) => {
-      if (e.from === e.to) return;
-      const key = `${e.from}\u0000${e.to}`;
+      if (e.from === e.to && d.kind !== 'database') return;
+      const key = [e.from, e.to, e.fromColumn, e.toColumn].join('\u0000');
       const seen = first.get(key);
       if (seen === undefined) return void first.set(key, e.id);
       out.push({

@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import * as fc from 'fast-check';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { CardData, DiagramDraft, DiagramNode } from '@stackmap/core';
+import { GALLERY } from '@stackmap/core/gallery';
 import { sessions } from '../explore/draft.arbitrary';
 import { ExploreProvider, useExplore, type Explore } from '../explore/ExploreContext';
 import type { ExploreAction } from '../explore/state';
@@ -98,4 +99,36 @@ describe('the inspector', () => {
         },
       ),
     ));
+});
+
+describe('the inspector of a database diagram', () => {
+  const items = (list: string) => within(screen.getByRole('list', { name: list })).getAllByRole('listitem').map((li) => li.textContent);
+
+  it('explains the line ends and column marks the diagram uses, and no others', () => {
+    open(GALLERY['shop-tables']);
+    expect(items('Relation ends')).toEqual(['One', 'Zero or one', 'Zero or many']);
+    expect(items('Column marks')).toEqual(['PKPrimary key', 'FKForeign key', 'UQUnique', '?Can be null']);
+
+    open({
+      ...GALLERY['shop-tables'],
+      nodes: ['a', 'b'].map((id) => ({ id, type: 'table', card: { title: id, columns: [{ name: 'id', pk: true }] } })),
+      edges: [{ id: 'e', from: 'a', to: 'b', cardinality: 'many-to-many' }],
+      groups: [],
+      views: [],
+    });
+    expect(items('Relation ends')).toEqual(['Zero or many']);
+    expect(items('Column marks')).toEqual(['PKPrimary key']);
+  });
+
+  it('spells out a table’s columns and reads each relation from its side', () => {
+    const send = open(GALLERY['shop-tables']);
+    send({ type: 'select', id: 'orders' });
+    const coupon = screen.getByText('coupon_id', { selector: 'dt' }).parentElement!;
+    expect(coupon).toHaveTextContent('coupon_iduuidForeign key, can be null');
+    expect(screen.getByRole('button', { name: /customers/ })).toHaveTextContent('customer_id = idmany to one');
+    expect(screen.getByRole('button', { name: /order_items/ })).toHaveTextContent('id = order_idone to many');
+
+    send({ type: 'select', id: 'customers' });
+    expect(screen.getByRole('button', { name: /orders/ })).toHaveTextContent('id = customer_idone to many');
+  });
 });

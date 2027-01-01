@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { cardTextSlots, measureText, shownText, type FontFace } from '@stackmap/core';
-import { boundaryNodes, compactBoundaryNodes } from '../src/pages/boundary-nodes';
-import { COMPACT_SECTIONS, GALLERY_SECTIONS } from '../src/pages/gallery-nodes';
+import { boundaryNodes, compactBoundaryNodes, tableBoundaryNodes } from '../src/pages/boundary-nodes';
+import { COMPACT_SECTIONS, GALLERY_SECTIONS, TABLE_SECTIONS } from '../src/pages/gallery-nodes';
 
 // Browser ground truth for the headless card-fit measure (M1). The measure is the wider of the macOS/
 // Windows layout (fractional, kerned) and the Linux one (whole-pixel advances, no kerning), so on any
@@ -22,10 +22,10 @@ const CORPUS = [
   'WAVE Type LTA 1234567890',
 ];
 const FACES: { face: FontFace; css: string; sizes: number[] }[] = [
-  { face: 'sans400', css: "400 {s}px 'Geist'", sizes: [11, 11.5, 12] },
-  { face: 'sans500', css: "500 {s}px 'Geist'", sizes: [13, 13.5] },
+  { face: 'sans400', css: "400 {s}px 'Geist'", sizes: [11, 11.5, 12, 12.5] },
+  { face: 'sans500', css: "500 {s}px 'Geist'", sizes: [12.5, 13, 13.5] },
   { face: 'sans500tnum', css: "500 {s}px 'Geist'", sizes: [15] },
-  { face: 'mono400', css: "400 {s}px 'Geist Mono'", sizes: [12] },
+  { face: 'mono400', css: "400 {s}px 'Geist Mono'", sizes: [11.5, 12] },
 ];
 
 test('headless text measure matches the browser within a conservative margin', async ({ page }) => {
@@ -63,7 +63,7 @@ test('headless text measure matches the browser within a conservative margin', a
 test('a card slot never truncates text the measure said fits, and the measure stays close', async ({ page }) => {
   await page.goto('/?page=gallery');
   await page.evaluate(() => document.fonts.ready);
-  const rendered = await page.$$eval('[data-testid="node-card"], [data-testid="step-card"]', (cards) =>
+  const rendered = await page.$$eval('[data-testid="node-card"], [data-testid="step-card"], [data-testid="table-card"]', (cards) =>
     Object.fromEntries(
       cards.map((card) => [
         card.getAttribute('data-node-id')!,
@@ -80,6 +80,7 @@ test('a card slot never truncates text the measure said fits, and the measure st
   const sets = [
     ...[...GALLERY_SECTIONS, ['Boundary', boundaryNodes()] as const].map(([, nodes]) => ({ nodes, variant: 'full' as const })),
     ...[...COMPACT_SECTIONS, ['Compact boundary', compactBoundaryNodes()] as const].map(([, nodes]) => ({ nodes, variant: 'compact' as const })),
+    ...[...TABLE_SECTIONS, ['Table boundary', tableBoundaryNodes()] as const].map(([, nodes]) => ({ nodes, variant: 'table' as const })),
   ];
   for (const { nodes, variant } of sets) {
     for (const node of nodes) {

@@ -36,6 +36,22 @@ export const boundaryNodes = (): DiagramNode[] => [
   { id: 'boundary-over', type: 'cache', card: fitTo(template, 'over') },
 ];
 
+const tableTemplate: CardData = {
+  title: FILLER,
+  subtitle: FILLER,
+  columns: [
+    { name: FILLER, type: 'uuid', pk: true, fk: true },
+    { name: 'id', type: FILLER, unique: true },
+    { name: FILLER, type: 'timestamptz', nullable: true },
+    { name: 'note', type: FILLER, nullable: true },
+  ],
+  footer: { left: { text: FILLER, icon: 'region' }, right: { text: FILLER } },
+};
+export const tableBoundaryNodes = (): DiagramNode[] => [
+  { id: 'boundary-table-under', type: 'table', card: fitTo(tableTemplate, 'under', 'table') },
+  { id: 'boundary-table-over', type: 'view', card: fitTo(tableTemplate, 'over', 'table') },
+];
+
 const compactTemplate: CardData = { title: FILLER, subtitle: FILLER, tag: FILLER };
 export const compactBoundaryNodes = (): DiagramNode[] => [
   { id: 'boundary-compact-under', type: 'queue', card: fitTo(compactTemplate, 'under', 'compact') },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLaneKind, type Point, type Rect } from '@stackmap/core';
+import { cardVariant, isLaneKind, relationOf, type Point, type Rect } from '@stackmap/core';
 import { layoutDiagram } from '../src/index';
 import { CORPUS } from './corpus';
 
@@ -19,9 +19,10 @@ describe.each(laid)('layout quality of %s', (_name, draft, out) => {
     for (const e of draft.edges) {
       const pts = out.edges[e.id]!;
       const style = `${e.tone ?? ''}|${e.kind ?? 'sync'}`;
+      const ends = draft.kind === 'database' ? relationOf(draft, e) : { from: 'out', to: 'in' };
       for (const [node, p, role] of [
-        [e.from, pts[0]!, 'out'],
-        [e.to, pts.at(-1)!, 'in'],
+        [e.from, pts[0]!, ends.from],
+        [e.to, pts.at(-1)!, ends.to],
       ] as const) {
         const key = `${node}@${p.x},${p.y}`;
         at.set(key, (at.get(key) ?? new Set()).add(`${role}:${style}`));
@@ -57,7 +58,7 @@ describe.each(laid)('layout quality of %s', (_name, draft, out) => {
   });
 
   // Archetypal noise: two ports a few px out of line drawn as a step instead of one straight line.
-  it('draws no shallow step between ports that could line up', () => {
+  it.skipIf(cardVariant(draft) === 'table')('draws no shallow step between ports that could line up', () => {
     for (const [id, pts] of Object.entries(out.edges)) {
       if (pts.length !== 4) continue;
       const step = pts[1]!.x === pts[2]!.x ? Math.abs(pts[1]!.y - pts[2]!.y) : Math.abs(pts[1]!.x - pts[2]!.x);

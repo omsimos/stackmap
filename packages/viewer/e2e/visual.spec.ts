@@ -12,6 +12,7 @@ const PAGES = {
   lifecycle: '/?page=agent-run',
   stages: '/?page=product-analytics',
   sequence: '/?page=cache-miss',
+  database: '/?page=shop-tables',
 } as const;
 
 for (const theme of ['light', 'dark'] as const) {

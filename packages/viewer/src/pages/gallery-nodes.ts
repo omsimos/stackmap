@@ -1,4 +1,4 @@
-import { INFRA_TYPES, NODE_TYPES, TYPE_LABELS, type DiagramNode, type NodeType } from '@stackmap/core';
+import { INFRA_TYPES, NODE_TYPES, TABLE_TYPES, TYPE_LABELS, type DiagramNode, type NodeType } from '@stackmap/core';
 
 const BRAND: Partial<Record<NodeType, string>> = {
   client: 'nextdotjs',
@@ -60,6 +60,30 @@ export const GALLERY_SECTIONS: [string, DiagramNode[]][] = [
   ['Bare', INFRA_TYPES.map(bare)],
   ['Rich', INFRA_TYPES.map(rich)],
   ['Stress', [stress]],
+];
+
+/** Table cards: every type with every column mark, and a table that lists no columns. */
+export const TABLE_SECTIONS: [string, DiagramNode[]][] = [
+  [
+    'Tables',
+    TABLE_TYPES.map((type) => ({
+      id: `table-${type}`,
+      type,
+      card: {
+        title: `shop_${type}`,
+        subtitle: TYPE_LABELS[type],
+        columns: [
+          { name: 'id', type: 'uuid', pk: true },
+          { name: 'order_id', type: 'uuid', pk: true, fk: true },
+          { name: 'email', type: 'citext', unique: true },
+          { name: 'coupon_id', type: 'uuid', fk: true, unique: true, nullable: true },
+          { name: 'untyped' },
+        ],
+        footer: { left: { text: 'public' } },
+      },
+    })),
+  ],
+  ['Bare table', [{ id: 'table-bare', type: 'table', card: { title: 'audit_log' } }]],
 ];
 
 const TAGS: Partial<Record<NodeType, string>> = { security: 'human gate', decision: 'gate', waiting: 'pause', failure: 'terminal' };
