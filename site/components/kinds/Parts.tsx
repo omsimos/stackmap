@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { INFRA_TYPES, STATE_TYPES, TABLE_TYPES, type DiagramKind, type DiagramNode, type NodeType } from '@stackmap/core';
+import { INFRA_TYPES, STATE_TYPES, SPAN, TABLE_TYPES, type DiagramKind, type DiagramNode, type NodeType } from '@stackmap/core';
 import { NodeCard } from '@stackmap/viewer/src/card/NodeCard';
 import { RELATION_ENDS, RelationGlyph } from '@stackmap/viewer/src/canvas/RelationEnd';
+import { SpanRow } from '@stackmap/viewer/src/card/SpanRow';
 import { StepCard } from '@stackmap/viewer/src/card/StepCard';
 import { TableCard } from '@stackmap/viewer/src/card/TableCard';
 import { TypeChip } from '@/components/ui/TypeChip';
@@ -47,6 +48,38 @@ function Pill({ x, y, children, text = false }: { x: number; y: number; children
     <span className="absolute -translate-1/2 rounded-full bg-panel px-2 py-0.5 text-[11px] leading-normal whitespace-nowrap text-fg-muted shadow-[inset_0_0_0_1px_var(--sm-panel-border)]" style={style}>
       {children}
     </span>
+  );
+}
+
+type Bar = [x: number, width: number];
+interface SpanSketch {
+  node: DiagramNode;
+  depth?: number;
+  ms: number;
+  bar: Bar;
+  was?: Bar;
+}
+
+/** Spans as a waterfall draws them, on gridlines at `ticks`. */
+function Spans({ spans, ticks = [] }: { spans: SpanSketch[]; ticks?: number[] }) {
+  const width = 470;
+  const pitch = SPAN.height + 8;
+  const at = (i: number, [x, w]: Bar) => ({ x, y: i * pitch + 11, width: w, height: 18 });
+  const height = spans.length * pitch;
+  return (
+    <Place x={(300 - width * 0.68) / 2} y={(150 - height * 0.68) / 2} w={width} h={height} scale={0.68}>
+      {ticks.map((x) => (
+        <div key={x} className="absolute w-px" style={{ left: x, top: -6, height: height + 4, background: 'var(--sm-group-border)' }} />
+      ))}
+      {spans.map(({ node: n, depth = 0, ms, bar, was }, i) => {
+        const row = { x: 0, y: i * pitch, width, height: SPAN.height };
+        return (
+          <div key={n.id} className="absolute" style={{ top: row.y }}>
+            <SpanRow node={{ ...n, start: 0, duration: ms }} row={row} span={{ depth, bar: at(i, bar), was: was && at(i, was), label: Math.max(bar[0] + bar[1], was ? was[0] + was[1] : 0) + SPAN.label.gap }} />
+          </div>
+        );
+      })}
+    </Place>
   );
 }
 
@@ -207,6 +240,29 @@ const VISUALS: Record<DiagramKind, ReactNode[]> = {
         </span>
       ))}
     </div>,
+  ],
+  waterfall: [
+    centred(
+      <Spans
+        ticks={[240, 320, 400]}
+        spans={[
+          { node: node('service', 'shop-api', 'POST /checkout'), ms: 596, bar: [240, 170] },
+          { node: node('external', 'Charge the card', 'Stripe'), ms: 430, bar: [250, 122] },
+          { node: node('database', 'Insert order', 'PostgreSQL'), ms: 84, bar: [376, 24] },
+        ]}
+      />,
+    ),
+    centred(
+      <Spans
+        spans={[
+          { node: node('gateway', 'API gateway', 'Route'), ms: 604, bar: [300, 100] },
+          { node: node('service', 'shop-api', 'POST /checkout'), depth: 1, ms: 596, bar: [303, 94] },
+          { node: node('cache', 'Read cart', 'Redis'), depth: 2, ms: 12, bar: [306, 4] },
+        ]}
+      />,
+    ),
+    centred(<Spans spans={[{ node: node('database', 'SELECT product', 'Once per cart line', 'N+1'), ms: 420, bar: [230, 110] }]} />),
+    centred(<Spans spans={[{ node: node('service', 'Price the cart', 'catalog service'), ms: 56, bar: [230, 30], was: [230, 150] }]} />),
   ],
 };
 

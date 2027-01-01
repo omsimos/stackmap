@@ -11,11 +11,11 @@ interface SchemaSample {
 
 export const INTROS: Record<string, string> = {
   diagram: 'The top level. `kind` picks the layout; the arrays hold everything the diagram draws. Objects are strict, so an unknown key is an error.',
-  nodes: 'One per runtime unit the reader must tell apart: a service, a store, a queue, a person, a state, a table.',
+  nodes: 'One per runtime unit the reader must tell apart: a service, a store, a queue, a person, a state, a table, a span.',
   columns: 'A table’s columns, in order, in a database diagram. Relations join them by name, and the marks say how many rows go with how many.',
   evidence: 'Where a node came from: a file, a line and a note. The inspector lists it, and with `source.url` set, every entry links to its line.',
   source: 'Set `source.url` on the diagram and every evidence entry links to `<url>/<file>#L<line>`. Use a commit, not a branch, so the lines stay right.',
-  edges: 'From the initiator to what it calls (architecture), the way the data moves (dataflow), or from a foreign key to what it references (database). Plain for a call, `async` for queues and events, `return` for a reply or a roll back.',
+  edges: 'From the initiator to what it calls (architecture), the way the data moves (dataflow), from a foreign key to what it references (database), or from a span to those it starts (waterfall). Plain for a call, `async` for queues and events, `return` for a reply or a roll back.',
   groups: 'Boundaries a reader should see: tiers, trust zones, VPCs, clusters. Nest them with `parent`; `"tone": "security"` marks a trust zone.',
   lanes: 'Workflow and lifecycle swimlanes: full-width rows, top to bottom in the order you list them.',
   phases: 'Labelled stretches: columns over lanes (workflow), stages of a pipeline (architecture, dataflow), bands of time (sequence).',

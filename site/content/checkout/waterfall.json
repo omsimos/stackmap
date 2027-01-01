@@ -1,0 +1,20 @@
+{
+  "kind": "waterfall",
+  "title": "Checkout",
+  "subtitle": "One checkout, as time spent",
+  "nodes": [
+    { "id": "storefront", "type": "client", "start": 0, "duration": 640, "card": { "title": "Storefront", "subtitle": "Next.js" } },
+    { "id": "api", "type": "service", "start": 24, "duration": 596, "card": { "title": "shop-api", "subtitle": "POST /checkout" } },
+    { "id": "cart", "type": "cache", "start": 36, "duration": 12, "card": { "title": "Read cart", "subtitle": "Redis", "brand": "redis" } },
+    { "id": "stripe", "type": "external", "start": 58, "duration": 430, "card": { "title": "Charge the card", "subtitle": "Stripe", "brand": "stripe" } },
+    { "id": "orders", "type": "database", "start": 496, "duration": 84, "card": { "title": "Insert order", "subtitle": "PostgreSQL", "brand": "postgresql" } },
+    { "id": "receipt", "type": "queue", "start": 590, "duration": 160, "card": { "title": "Send receipt", "subtitle": "Worker" } }
+  ],
+  "edges": [
+    { "id": "t1", "from": "storefront", "to": "api" },
+    { "id": "t2", "from": "api", "to": "cart" },
+    { "id": "t3", "from": "api", "to": "stripe" },
+    { "id": "t4", "from": "api", "to": "orders" },
+    { "id": "t5", "from": "api", "to": "receipt", "kind": "async" }
+  ]
+}

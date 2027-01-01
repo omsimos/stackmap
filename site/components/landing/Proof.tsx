@@ -105,7 +105,7 @@ export function Proof({ receipt }: { receipt: Receipt }) {
               </>
             }
           >
-            The agent names nodes, connections, groups and views. ELK lays out architecture and dataflow; stackmap lays out lanes and lifelines.
+            The agent names nodes, connections, groups and views. ELK lays out architecture, dataflow and database; stackmap lays out lanes, lifelines and time.
           </Card>
           <Card
             d={120}

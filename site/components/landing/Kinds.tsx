@@ -14,6 +14,7 @@ const ABOUT: Record<DiagramKind, { def: string; layout: string }> = {
   lifecycle: { def: 'The states of one thing.', layout: 'States in lanes, laid out by stackmap.' },
   sequence: { def: 'Messages over time.', layout: 'Lifelines laid out by stackmap.' },
   database: { def: 'Tables and the keys that join them.', layout: 'Laid out by ELK, joined column to column.' },
+  waterfall: { def: 'What ran when, and for how long.', layout: 'Bars on one time axis, laid out by stackmap.' },
 };
 
 /**
