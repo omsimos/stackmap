@@ -28,6 +28,12 @@ export default function ViewerPage() {
       <P muted>This is the viewer, on the diagram from the landing page. Pick a feature to see it, or use the viewer directly; every control works.</P>
       <ViewerTry diagram={DEMO} still={stillOf('demo')} />
 
+      <H2 id="changes">See what changed</H2>
+      <P>
+        Ask your agent what changed between two versions and it delivers a viewer that shows both: added in green, removed in red and dashed, changed in amber, each with its
+        own sign. Hover a count in the inspector to see only those, or select a card to read its old and new values. Trace, route and playback follow the later version.
+      </P>
+
       <H2 id="share">Share a view</H2>
       <P>
         The address keeps what you are looking at, so a link opens the same view, selection, route and playback. Ids the diagram doesn’t have are dropped rather than

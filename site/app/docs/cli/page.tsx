@@ -77,7 +77,7 @@ export default function CliPage() {
       <div className="d-fig">
         <Terminal title="stackmap deliver" lines={[`$ stackmap deliver ${DEMO}`, `delivered ${file} · sha256 ${sha256} · ${bytes} bytes`]} />
       </div>
-      <P muted>The receipt is the only thing on stdout. Warnings go to stderr, and so does a notice when a large diagram starts laying out; with errors, nothing is written and the command exits 1.</P>
+      <P muted>The receipt is the only thing on stdout, with one more line after it when you <a href="#compare">compare versions</a>. Warnings go to stderr, and so does a notice when a large diagram starts laying out; with errors, nothing is written and the command exits 1.</P>
 
       <H2 id="serve">serve</H2>
       <Synopsis name="serve" />
@@ -97,6 +97,27 @@ export default function CliPage() {
           ]}
         />
       </div>
+
+      <H2 id="compare">Compare versions</H2>
+      <P>
+        Give <C>deliver</C> or <C>serve</C> an earlier version with <C>--compare</C> and the viewer draws both as one diagram, with everything that was added, removed or
+        changed marked and listed.
+      </P>
+      <div className="d-fig">
+        <Terminal
+          title="stackmap deliver"
+          lines={[
+            '$ git show main:diagram.json > before.json',
+            '$ stackmap deliver diagram.json --compare before.json -o changes.html',
+            `delivered changes.html · sha256 ${sha256} · ${bytes} bytes`,
+            'compared with before.json · 2 added, 2 removed, 2 changed',
+          ]}
+        />
+      </div>
+      <P muted>
+        Nodes are matched by id, and connections by what they join and say. Both files have to be valid and of the same kind. Evidence, layout direction, card density, footer icons and the order of
+        nodes don’t count as changes; the order of a sequence’s messages does.
+      </P>
 
       <H2 id="options">Options</H2>
       <Table head={['Option', 'For', 'Does']} rows={CLI_OPTIONS.map((o) => [<C key="f">{o.flag}</C>, o.for, o.does])} />
