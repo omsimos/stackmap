@@ -121,7 +121,7 @@ Tables and the keys that join them. `nodes` are the tables, each listing its `co
 | `view` | a view or a materialized view; its edges go to the tables it reads |
 
 - **Groups** are domains or database schemas (*Sales*, *Catalog*, `auth`). Use them where most relations stay inside one; where they cross all the time, leave groups out and give each domain a view. Add a **view** per question ("Placing an order").
-- Cards hold `title`, `subtitle`, `brand`, `columns` and `footer`; labels are rarely needed. No lanes, phases or `direction`. For an overview of many tables, use `"density": "compact"` and leave out the columns.
+- Cards hold `title`, `subtitle`, `brand`, `columns` and `footer`; labels are rarely needed. No lanes, phases or `direction`. For an overview of many tables, use `"density": "compact"` and keep the `columns`: the cards don't draw them, but the inspector lists them and the line ends follow from them. Where you leave them out, set `cardinality` on relations that aren't many-to-one.
 
 ## Compact cards
 

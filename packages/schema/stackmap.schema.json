@@ -248,7 +248,7 @@
                 }
               },
               "columns": {
-                "description": "Database only: the table's columns, in order.",
+                "description": "Database only: the table's columns, in order. Compact cards don't draw them; the inspector lists them.",
                 "maxItems": 30,
                 "type": "array",
                 "items": {

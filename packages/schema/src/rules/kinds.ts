@@ -56,7 +56,9 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   const types = nodeTypes(d.kind);
   const laneIds = (d.lanes ?? []).map((l) => l.id);
   const staged = stagedNodes(d);
-  const hidden = (n: DiagramNode, as: CardVariant) => SECTIONS.filter((section) => n.card[section] !== undefined && !SHOWN[as].includes(section));
+  // An overview's tables keep their columns undrawn: the relations follow from them and the inspector lists them.
+  const takes = (as: CardVariant, section: (typeof SECTIONS)[number]) => SHOWN[as].includes(section) || (section === 'columns' && d.kind === 'database');
+  const hidden = (n: DiagramNode, as: CardVariant) => SECTIONS.filter((section) => n.card[section] !== undefined && !takes(as, section));
   // The other density has to take every card as it is, or the fix would only trade one error for others.
   const canBeFull = d.density === 'compact' && !isCompactKind(d.kind) && d.nodes.every((n) => n.card.tag === undefined && !hidden(n, roomy).length && showsAll(n.card, roomy));
   const canBeCompact = variant !== 'compact' && d.nodes.every((n) => !hidden(n, 'compact').length && showsAll(n.card, 'compact'));
