@@ -318,6 +318,20 @@ test('the focused stage pans with arrows and zooms with + / - / 0', async ({ pag
   expect(await viewportOf(page)).toEqual(start);
 });
 
+for (const width of [360, 390, 500, 520, 640]) {
+  test(`the name of a picked card keeps clear of the zoom bar in a ${width}px window`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/?page=checkout-trace');
+    await settle(page);
+    await card(page, 'payment').click();
+    await settle(page);
+    const pill = (await inspector(page).boundingBox())!;
+    const minimap = (await page.getByRole('button', { name: 'Toggle minimap (M)' }).boundingBox())!;
+    const overlap = pill.x < minimap.x + minimap.width && pill.y < minimap.y + minimap.height && pill.y + pill.height > minimap.y;
+    expect(overlap).toBe(false);
+  });
+}
+
 test('the inspector starts collapsed on a narrow window and can be opened', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.reload();

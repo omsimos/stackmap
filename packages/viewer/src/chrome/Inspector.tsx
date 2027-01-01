@@ -554,6 +554,7 @@ function RouteDetail({ onClear, toggle }: { onClear: () => void; toggle: ReactNo
 // Narrow, a 300px column would leave the canvas a sliver: the inspector floats over the stage instead,
 // its toggle where the stage's bottom-right panel would sit and its body as a sheet along the bottom.
 const NARROW_COLLAPSED = '@max-2xl:absolute @max-2xl:right-[27px] @max-2xl:bottom-[27px] @max-2xl:z-20';
+const ABOVE_ZOOM_BAR = '@max-lg:bottom-[83px]';
 const NARROW_OPEN = '@max-2xl:absolute @max-2xl:inset-x-5 @max-2xl:bottom-5 @max-2xl:z-20 @max-2xl:max-h-[min(60%,480px)] @max-2xl:w-auto';
 
 /**
@@ -622,7 +623,7 @@ export function Inspector({
     const route = routeOf(state.mode);
     const showing = route ? `${name(route.from)} → ${name(route.to)}` : selected?.card.title;
     return (
-      <aside aria-label="Inspector" onKeyDown={onKeyDown} className={`shrink-0 self-start rounded-2xl bg-panel p-1.5 ${narrow ? NARROW_COLLAPSED : ''}`} style={PANEL_STYLE}>
+      <aside aria-label="Inspector" onKeyDown={onKeyDown} className={`shrink-0 self-start rounded-2xl bg-panel p-1.5 ${narrow ? NARROW_COLLAPSED : ''} ${narrow && showing ? ABOVE_ZOOM_BAR : ''}`} style={PANEL_STYLE}>
         {showing ? (
           <button
             ref={toggleRef}
