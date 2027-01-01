@@ -1,4 +1,4 @@
-<!-- Target `staging`. The title follows Conventional Commits, e.g. `fix(viewer): keep the radar in view`. -->
+<!-- The title follows Conventional Commits, e.g. `fix(viewer): keep the radar in view`. -->
 
 ## What and why
 
