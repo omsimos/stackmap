@@ -130,8 +130,10 @@ describe('compareDiagrams', () => {
   });
 
   it('reports made-up figures replaced by measured ones', () => {
-    const { changes } = compareDiagrams(draft([node('a')], [], { illustrative: true }), draft([node('a')]));
-    expect(changes.diagram).toEqual([{ field: 'Figures', before: 'illustrative', after: undefined }]);
+    const of = (illustrative?: boolean) => draft([node('a')], [], { illustrative });
+    expect(compareDiagrams(of(true), of()).changes.diagram).toEqual([{ field: 'Figures', before: 'illustrative', after: undefined }]);
+    expect(compareDiagrams(of(), of(true)).changes.diagram).toEqual([{ field: 'Figures', before: undefined, after: 'illustrative' }]);
+    expect(compareDiagrams(of(false), of()).changes.diagram).toEqual(compareDiagrams(of(), of()).changes.diagram);
   });
 
   it('reports lanes that changed places or purpose', () => {

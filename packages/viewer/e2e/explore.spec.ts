@@ -334,6 +334,19 @@ for (const width of [360, 390, 447, 448, 500, 511, 512, 535, 536, 640]) {
   });
 }
 
+test('an illustrative diagram keeps its title readable beside the badge at every width', async ({ page }) => {
+  await page.goto('/?page=checkout-trace');
+  for (const width of [390, 448, 500, 560, 640, 768, 895, 896, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByText('Illustrative', { exact: true })).toBeVisible();
+    const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    const badge = (await page.getByText('Illustrative', { exact: true }).boundingBox())!;
+    const tabs = (await page.getByRole('tab').first().boundingBox())!;
+    expect(title.width, `${width}px`).toBeGreaterThan(75);
+    if (tabs.y < title.y + title.height) expect(badge.x + badge.width, `${width}px`).toBeLessThan(tabs.x);
+  }
+});
+
 test('the inspector starts collapsed on a narrow window and can be opened', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.reload();

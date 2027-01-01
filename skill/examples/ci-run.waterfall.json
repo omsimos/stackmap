@@ -3,6 +3,7 @@
   "kind": "waterfall",
   "title": "CI run",
   "subtitle": "One push to main, in seconds",
+  "illustrative": true,
   "unit": "s",
   "nodes": [
     { "id": "run", "type": "service", "start": 0, "duration": 412, "card": { "title": "CI run", "subtitle": "Push to main", "brand": "githubactions" } },
