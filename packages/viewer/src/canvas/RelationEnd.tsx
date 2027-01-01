@@ -1,9 +1,8 @@
-import type { RelationEnd } from '@stackmap/core';
+import { RELATION_SYMBOL, type RelationEnd } from '@stackmap/core';
 import { COLORS, edgeStroke, type EdgeColor } from './ArrowMarker';
 
 /** A relation's end symbol in crow's foot notation, drawn towards a card whose side is at x = REACH. */
-const REACH = 20;
-const HALF = 6;
+const { length: REACH, half: HALF } = RELATION_SYMBOL;
 const BAR = REACH - 8;
 const FOOT = REACH - 11;
 const RADIUS = 3.5;

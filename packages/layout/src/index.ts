@@ -1,5 +1,5 @@
 import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
-import { CARD, cardSize, cardVariant, columnCentre, flowDirection, isLaneKind, measureText, relationOf, round, type CardVariant, type DiagramDraft, type DiagramEdge, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
+import { CARD, cardSize, cardVariant, columnCentre, flowDirection, isLaneKind, measureText, RELATION_SYMBOL, relationOf, round, type CardVariant, type DiagramDraft, type DiagramEdge, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
 import { createElk } from './elk';
 import { isLarge, LARGE_LAYOUT, reversedEdges, stagePartitions } from './graph';
 import { boundsWithLabels, placeLabels } from './labels';
@@ -65,7 +65,7 @@ const CANVAS = { width: 1060, aspect: 1.4 } as const;
 const maxUnwrapped = (direction: Direction) => (direction === 'RIGHT' ? 1600 : Math.round(1600 / CANVAS.aspect));
 const along = (direction: Direction, size: { width?: number; height?: number }) => (direction === 'RIGHT' ? size.width : size.height) ?? 0;
 const FOLD_GAIN = 1.15;
-/** How much longer than the way between its two cards an edge may run before a fold isn't worth it. */
+/** How much longer than the way between its two tables a relation may run before a fold isn't worth it. */
 const DETOUR = { times: 2.5, allowance: 300 } as const;
 /** The zoom at which a layout fits the canvas. */
 const fit = (size: { width?: number; height?: number }) => Math.min(CANVAS.width / (size.width || 1), CANVAS.width / CANVAS.aspect / (size.height || 1));
@@ -114,7 +114,8 @@ interface RelationPort {
 /** Relations meeting a column by the same side share a port when they look alike there: tone and end symbol. */
 function relationPort(draft: DiagramDraft, e: DiagramEdge, end: 'from' | 'to', side: PortSide): RelationPort {
   const column = end === 'from' ? e.fromColumn : e.toColumn;
-  const row = draft.nodes.find((n) => n.id === e[end])!.card.columns?.findIndex((c) => c.name === column) ?? -1;
+  const drawn = cardVariant(draft) === 'table' ? draft.nodes.find((n) => n.id === e[end])!.card.columns : undefined;
+  const row = drawn?.findIndex((c) => c.name === column) ?? -1;
   // A table that references itself leaves and comes back by one side: on one port, the loop would have no length.
   const loop = e.from === e.to ? end : '';
   return { key: JSON.stringify([e[end], side, row, e.tone ?? '', relationOf(draft, e)[end], loop]), row };
@@ -281,7 +282,7 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
       // then reads clearly larger on the canvas.
       const rows = folded !== null && fit(folded) > FOLD_GAIN * fit(flat) ? collect(draft, folded, direction, false, reversed) : null;
       // `flat` only when it isn't what was collected: the layout before wrapping.
-      if (rows && !takesLongDetour(draft, rows)) return { laid: rows, flat };
+      if (rows && !(draft.kind === 'database' && takesLongDetour(draft, rows))) return { laid: rows, flat };
       return { laid: collect(draft, flat, direction, stages !== null, reversed), flat: null };
     };
     const run = async (room?: Room) => {
@@ -305,7 +306,7 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
       ({ laid } = await run());
     }
     const frames = (l: LaidOutDiagram) => (draft.groups ?? []).map((g) => ({ rect: l.groups[g.id]!, band: GROUP_LABEL_BAND, title: titleWidth(g) }));
-    const place = (l: LaidOutDiagram) => placeLabels(draft.edges, l.edges, Object.values(l.nodes), !compact, frames(l));
+    const place = (l: LaidOutDiagram) => placeLabels(draft.edges, l.edges, Object.values(l.nodes), !compact, frames(l), draft.kind === 'database' ? relationSymbols(l) : []);
     let spots = place(laid);
     // A label that found no room to sit widens the layer gaps: compact layouts start tight on purpose, and a full
     // layout's gap can still be narrower than a label beside a branch. Two ways to make room are tried: wider gaps,
@@ -361,6 +362,21 @@ const LABEL_GAP = 5;
 function giveHeadroom(card: ElkNode, by: number): void {
   const height = (card.labels?.[0]?.height ?? -LABEL_GAP) + by;
   card.labels = [{ id: `headroom:${card.id}`, text: ' ', width: 1, height, layoutOptions: { 'elk.nodeLabels.placement': 'H_CENTER V_TOP OUTSIDE' } }];
+}
+
+/** The boxes of the symbols at both ends of every relation. */
+function relationSymbols({ edges }: LaidOutDiagram): Rect[] {
+  const { length, half } = RELATION_SYMBOL;
+  const at = (end: Point, next: Point): Rect => {
+    const [dx, dy] = [Math.sign(next.x - end.x), Math.sign(next.y - end.y)];
+    return {
+      x: dx ? Math.min(end.x, end.x + dx * length) : end.x - half,
+      y: dy ? Math.min(end.y, end.y + dy * length) : end.y - half,
+      width: dx ? length : 2 * half,
+      height: dy ? length : 2 * half,
+    };
+  };
+  return Object.values(edges).flatMap((route) => [at(route[0]!, route[1]!), at(route.at(-1)!, route.at(-2)!)]);
 }
 
 function takesLongDetour(draft: DiagramDraft, { nodes, edges }: LaidOutDiagram): boolean {

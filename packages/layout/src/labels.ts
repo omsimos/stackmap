@@ -4,7 +4,7 @@ import { crosses } from './route';
 // Edge label placement shared by the lane and ELK layouts: the viewer's pill (11px Geist, 8px padding each side,
 // 20px tall) on a run of the route, clear of cards, other labels and other edges' lines.
 
-const LABEL_H = 20;
+export const LABEL_H = 20;
 export const labelWidth = (text: string) => Math.ceil(measureText(text, 'sans400', 11)) + 16;
 
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -138,7 +138,7 @@ function biases(edges: { id: string; from?: string; to?: string }[]): Map<string
  * Horizontal runs are preferred. Where no spot clears the lines, one that clears cards and labels does,
  * and failing that the middle of the longest run. With `keepMidpoints`, a label whose route midpoint is already
  * clear stays there (where the viewer drew it before full layouts placed labels), so only the crowded ones move.
- * Frames' borders count as lines and their titles as cards. On a fan-out or fan-in a label sits as near the far card
+ * Frames' borders count as lines; their titles and the `symbols` at the ends of lines as cards. On a fan-out or fan-in a label sits as near the far card
  * as it fits, so it reads with the card it names instead of joining a cluster at the shared one.
  * `misfit` is the widest label that found no fully clear spot, 0 when all did; `unseated` counts them, and
  * `forced` counts those that could only go over a card or another label.
@@ -149,10 +149,11 @@ export function placeLabels(
   cardRects: Rect[],
   keepMidpoints = false,
   frames: LabelFrame[] = [],
+  symbols: Rect[] = [],
 ): { labels: Record<string, Point>; misfit: number; unseated: number; forced: number } {
   const labelled = edges.filter((e) => e.label && routes[e.id]);
   const { lines: borders, titles } = frameObstacles(frames);
-  const cards = indexRects([...cardRects, ...titles]);
+  const cards = indexRects([...cardRects, ...titles, ...symbols]);
   const bias = biases(edges);
   const drawn = Object.entries(routes).map(([id, pts]) => ({ id, pts }));
   const rivals = indexRuns(drawn);
