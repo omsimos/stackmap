@@ -40,7 +40,7 @@ Unless the user names a location, each diagram lives in `.stackmap/<slug>/` unde
    - `lifecycle`: the *states of one thing* and the transitions between them (a job, an order, a deployment). States are nodes with state types.
    - `sequence`: *messages over time* between a few participants, for one scenario (a request with a cache miss, an async job roundtrip). Participants are nodes; the edges are the messages, in time order.
    - `database`: *tables and the keys that join them* (a Postgres schema, an ORM's models, an ERD). Tables are nodes that list their `columns`; the edges are the foreign keys. For which service uses which database, draw an `architecture`.
-   - `waterfall`: *what ran when, and for how long* (a trace of one request, a CI run, a page load, a startup). Spans are nodes with a `start` and a `duration`; the edges say which span started which. It needs real times: without them, draw a `sequence`.
+   - `waterfall`: *what ran when, and for how long* (a trace of one request, a CI run, a page load, a startup). Spans are nodes with a `start` and a `duration`; the edges say which span started which. It needs real times: without them, draw a `sequence`, or, if the user wants an example, set `"illustrative": true`.
    - If unsure between architecture and dataflow, use `architecture`.
 2. **Gather facts.** For a real codebase, follow [Repository diagrams](references/authoring-contract.md#repository-diagrams): every node and edge should be backed by code or config you read. For a described system, use only what the user said plus unavoidable glue; don't invent components. For Mermaid or other diagram text, use the [Mermaid mapping](references/authoring-contract.md#from-mermaid).
 3. **Write the complete `diagram.json` once**, following [the authoring contract](references/authoring-contract.md). Field rules and limits: [schema reference](references/schema.md). Shapes: [examples](examples/) — they teach shape, not facts.
@@ -78,5 +78,6 @@ When the user asks what changed, for a before and after, or for the effect of a 
 - No coordinates, sizes, colours or styling fields: the schema is strict and rejects them. Layout and colour come from `direction`, `groups`, `lanes`, `phases`, node `type` and edge `tone`.
 - Don't colour by brand: `type` sets the colour; `brand` only puts a logo in the icon tile.
 - **Never copy secrets** into the diagram: no credentials, tokens, keys, connection strings with passwords, or internal hostnames/IPs from `.env` files or config. The HTML is made to be shared.
+- Don't pass made-up figures off as real. Leave out numbers nobody gave you; where the user asks for example ones, set `"illustrative": true` and the viewer says so.
 - Don't pad the diagram. No node, edge or group count is a target; past ~40 nodes, split (see [Size](references/authoring-contract.md#size)).
 - Don't edit the delivered HTML. It is output; the JSON is the source of truth.

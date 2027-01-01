@@ -182,6 +182,8 @@ export interface DiagramDraft {
   density?: 'compact';
   title: string;
   subtitle?: string;
+  /** its figures are examples, not measurements: the viewer says so */
+  illustrative?: boolean;
   direction?: Direction;
   /** base URL evidence files are linked under, e.g. "https://github.com/acme/shop/blob/main" */
   source?: { url: string };

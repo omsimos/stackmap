@@ -331,7 +331,7 @@ function viewChanges(before: DiagramDraft, after: DiagramDraft): FieldChange[] {
 }
 
 const diagramFields = (d: DiagramDraft) =>
-  fieldsOf([['Title', d.title], ['Subtitle', d.subtitle], ...(d.notes ?? []).map((n): [string, string, string] => [`Note: ${n.title}`, n.items.join(' · '), 'note'])]);
+  fieldsOf([['Title', d.title], ['Subtitle', d.subtitle], ['Figures', d.illustrative ? 'illustrative' : undefined], ...(d.notes ?? []).map((n): [string, string, string] => [`Note: ${n.title}`, n.items.join(' · '), 'note'])]);
 
 function diagramChanges(before: DiagramDraft, after: DiagramDraft): FieldChange[] {
   return [

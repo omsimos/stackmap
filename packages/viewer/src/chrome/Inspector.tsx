@@ -659,6 +659,7 @@ export function Inspector({
           </div>
           <Title className="mt-1 text-[18px] font-semibold tracking-tight text-fg">{draft.title}</Title>
           {draft.subtitle && <p className="mt-1 text-[13px] text-fg-muted">{draft.subtitle}</p>}
+          {draft.illustrative && <p className="mt-1 text-[13px] text-fg-muted">Illustrative: the figures are examples, not measurements.</p>}
           {extra}
           {changes && (
             <Section title="Changes">

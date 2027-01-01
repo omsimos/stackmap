@@ -17,6 +17,16 @@ describe('ViewerShell', () => {
     expect(screen.getByText('6 nodes · 9 connections')).toBeInTheDocument();
   });
 
+  it('says when the figures are made up, and only then', () => {
+    const show = (illustrative?: boolean) => render(<ViewerShell diagram={{ ...commerceApiLayout, draft: { ...commerceApiLayout.draft, illustrative } }} theme="light" onToggleTheme={() => {}} />);
+    const { unmount } = show(true);
+    expect(screen.getByText('Illustrative')).toBeInTheDocument();
+    expect(screen.getByText(/the figures are examples/)).toBeInTheDocument();
+    unmount();
+    show();
+    expect(screen.queryByText(/illustrative/i)).not.toBeInTheDocument();
+  });
+
   it('titles the diagram one level down when embedded in a page with its own h1', () => {
     const { container } = render(<ViewerShell diagram={commerceApiLayout} theme="light" onToggleTheme={() => {}} titleAs="h2" />);
     expect(within(container.querySelector('header')!).getByRole('heading', { level: 2, name: 'Commerce API' })).toBeInTheDocument();

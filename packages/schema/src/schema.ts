@@ -155,6 +155,7 @@ export const DiagramDraftSchema = z
       .meta({ description: 'Architecture, dataflow and database: compact cards (title, subtitle, brand, tag) for long chains or summaries.' }),
     title: text,
     subtitle: text.optional(),
+    illustrative: z.boolean().optional().meta({ description: 'The figures (times, counts, sizes) are examples, not measurements; the viewer marks the diagram "Illustrative".' }),
     source: z
       .strictObject({ url: httpUrl })
       .optional()

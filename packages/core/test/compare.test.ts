@@ -129,6 +129,11 @@ describe('compareDiagrams', () => {
     ]);
   });
 
+  it('reports made-up figures replaced by measured ones', () => {
+    const { changes } = compareDiagrams(draft([node('a')], [], { illustrative: true }), draft([node('a')]));
+    expect(changes.diagram).toEqual([{ field: 'Figures', before: 'illustrative', after: undefined }]);
+  });
+
   it('reports lanes that changed places or purpose', () => {
     const [main, retry] = [{ id: 'm', label: 'Main' }, { id: 'r', label: 'Retry' }];
     const of = (lanes: DiagramDraft['lanes']) => draft([node('a', { lane: 'm' })], [], { kind: 'workflow', lanes });
