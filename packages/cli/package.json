@@ -1,6 +1,6 @@
 {
   "name": "@omsimos/stackmap",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Interactive system diagrams your coding agent writes, as one offline HTML file",
   "keywords": [
     "architecture",
