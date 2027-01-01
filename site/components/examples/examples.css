@@ -451,6 +451,19 @@
 .exp-doc {
   margin-top: 28px;
 }
+.exp-jump {
+  display: flex;
+  gap: 14px;
+}
+.exp-jump a {
+  color: var(--sm-text);
+  text-decoration: none;
+  font-weight: 500;
+}
+.exp-jump a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .exp-json .cb {
   margin-top: 16px;
 }
