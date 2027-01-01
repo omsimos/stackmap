@@ -76,12 +76,13 @@ describe('the commands and options the docs list', () => {
   });
 
   it('go together as listed: every other command refuses the option and names the one it is for', async () => {
-    for (const { flag, for: owner } of CLI_OPTIONS) {
+    for (const { flag, for: listed } of CLI_OPTIONS) {
+      const owners: string[] = listed.split(', ');
       const takesValue = new RegExp(`\\b${long(flag).slice(2)}: \\{ type: 'string'`).test(source);
-      for (const { name } of CLI_COMMANDS.filter((c) => c.name !== owner)) {
+      for (const { name } of CLI_COMMANDS.filter((c) => !owners.includes(c.name))) {
         const { code, stderr } = await run([name, 'no-such.json', long(flag), ...(takesValue ? ['1'] : [])], '1.2.3');
-        if (owner === 'any') expect(code, `${name} ${flag}`).toBe(0);
-        else expect([code, stderr.split('\n')[0]], `${name} ${flag}`).toEqual([2, expect.stringContaining(`${long(flag)} applies to ${owner}`)]);
+        if (listed === 'any') expect(code, `${name} ${flag}`).toBe(0);
+        else expect([code, stderr.split('\n')[0]], `${name} ${flag}`).toEqual([2, expect.stringContaining(`${long(flag)} applies to ${owners.join(' and ')}`)]);
       }
     }
   });

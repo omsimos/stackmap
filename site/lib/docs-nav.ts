@@ -41,6 +41,7 @@ export const DOC_PAGES: DocPage[] = [
     group: 'Get started',
     sections: [
       s('try', 'Try it'),
+      s('changes', 'See what changed'),
       s('share', 'Share a view'),
       s('present', 'Present and focus'),
       s('export', 'Export'),
@@ -58,6 +59,7 @@ export const DOC_PAGES: DocPage[] = [
       s('validate', 'validate'),
       s('deliver', 'deliver'),
       s('serve', 'serve'),
+      s('compare', 'Compare versions'),
       s('options', 'Options'),
       s('diagnostics', 'Diagnostics'),
       s('codes', 'Diagnostic codes'),
