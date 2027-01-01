@@ -59,6 +59,14 @@ function Counts({ draft, changes }: { draft: DiagramDraft; changes?: DiagramChan
   );
 }
 
+function Badge({ className = '', children }: { className?: string; children: string }) {
+  return (
+    <span className={`shrink-0 rounded-lg bg-panel px-2 py-0.5 text-[13px] text-fg-muted ${className}`} style={{ boxShadow: 'inset 0 0 0 1px var(--sm-panel-border)' }}>
+      {children}
+    </span>
+  );
+}
+
 export function ViewerShell({
   diagram,
   theme,
@@ -160,12 +168,8 @@ export function ViewerShell({
               <span className="sr-only">stackmap website (opens in a new tab)</span>
             </a>
             <Title className="truncate text-[20px] leading-7 font-semibold tracking-tight">{draft.title}</Title>
-            <span
-              className="shrink-0 rounded-lg bg-panel px-2 py-0.5 text-[13px] text-fg-muted"
-              style={{ boxShadow: 'inset 0 0 0 1px var(--sm-panel-border)' }}
-            >
-              {KIND_LABELS[draft.kind]}
-            </span>
+            <Badge className={draft.illustrative ? '@max-md:hidden' : ''}>{KIND_LABELS[draft.kind]}</Badge>
+            {draft.illustrative && <Badge>Illustrative</Badge>}
           </div>
           <ViewTabs controls={DIAGRAM_ID} />
           <Counts draft={draft} changes={changes} />

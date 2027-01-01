@@ -45,6 +45,10 @@
       "type": "string",
       "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
     },
+    "illustrative": {
+      "description": "The figures (times, counts, sizes) are examples, not measurements; the viewer marks the diagram \"Illustrative\".",
+      "type": "boolean"
+    },
     "source": {
       "description": "Base URL for evidence links: `<url>/<file>#L<line>`.",
       "type": "object",

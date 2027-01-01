@@ -73,6 +73,7 @@ export const draftOf = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
           unit: maybe(fc.constantFrom(...TIME_UNITS), waterfall ? 1 : 60),
           title: word,
           source: maybe(fc.constant({ url: 'https://github.com/acme/shop' }), rare),
+          illustrative: maybe(fc.boolean(), rare),
           notes: maybe(fc.array(fc.record({ title: word, items: fc.array(word, { minLength: 1, maxLength: 3 }) }), { maxLength: 2 }), rare),
           density: n.dense ? fc.constant('compact' as const) : fc.constant(undefined),
           direction: maybe(fc.constantFrom('RIGHT' as const, 'DOWN' as const), rare),

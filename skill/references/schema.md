@@ -13,6 +13,7 @@ Agent-authored diagram. Layout is computed by stackmap; never give coordinates. 
 | `density` | enum | no | Architecture, dataflow and database: compact cards (title, subtitle, brand, tag) for long chains or summaries. one of `compact` |
 | `title` | string | yes | non-blank |
 | `subtitle` | string | no | non-blank |
+| `illustrative` | boolean | no | The figures (times, counts, sizes) are examples, not measurements; the viewer marks the diagram "Illustrative" |
 | `source` | object | no | Base URL for evidence links: `<url>/<file>#L<line>`. see [source](#source) |
 | `direction` | enum | no | Layout flow. Default RIGHT; prefer DOWN for tiered/grouped diagrams. Architecture and dataflow only. one of `RIGHT`, `DOWN` |
 | `groups` | array | no | at most 200. see [groups[]](#groups) |

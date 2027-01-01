@@ -130,7 +130,7 @@ Tables and the keys that join them. `nodes` are the tables, each listing its `co
 
 One run of one thing, drawn to scale. `nodes` are the spans: each has a `start`, counted from the start of the whole, and a `duration`, both in the diagram's `unit` (`ms` unless you set it). stackmap draws one row per span, under the span that started it, and a bar on a shared time axis.
 
-- **Use measured times:** an OpenTelemetry or Jaeger trace, a CI log, a browser's network panel, a profiler. Take one real run, not an average of several, and say which one in `subtitle` or `notes`. Never make up a time: if there are none, draw a `sequence`, which needs only the order.
+- **Use measured times:** an OpenTelemetry or Jaeger trace, a CI log, a browser's network panel, a profiler. Take one real run, not an average of several, and say which one in `subtitle` or `notes`. Without any, draw a `sequence`, which needs only the order. Make times up only when the user asks for an example, and then set `"illustrative": true`.
 - **Convert to offsets.** Subtract the first span's timestamp from every `start`, so the whole begins at 0, and give every time in the one `unit`.
 - **Edges** say which span started which, as a trace's parent ids do: `{ "from": "request", "to": "query" }`. Each span is started by at most one other and none is its own ancestor. The top span has no edge into it, and there can be several. Edges carry no label, and there are no replies: a span returns where its bar ends.
 - **Order doesn't matter:** rows follow the edges, then `start`.

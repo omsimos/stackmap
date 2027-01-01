@@ -615,6 +615,7 @@ export const shopTables: DiagramDraft = {
 export const checkoutTrace: DiagramDraft = {
   kind: 'waterfall',
   title: 'Checkout request',
+  illustrative: true,
   subtitle: 'POST /checkout, one slow trace',
   nodes: [
     { id: 'request', type: 'client', start: 0, duration: 1240, card: { title: 'POST /checkout', subtitle: 'Browser' } },
