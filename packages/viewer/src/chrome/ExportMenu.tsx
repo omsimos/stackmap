@@ -146,11 +146,11 @@ export function ExportMenu() {
             toggle(true);
           }
         }}
-        className="sm-press flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-[14px] font-medium text-primary-fg disabled:opacity-60 @max-md:px-2.5"
+        className="sm-press flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-[14px] font-medium text-primary-fg disabled:opacity-60 @max-lg:px-2.5"
       >
         <Download size={16} strokeWidth={2} aria-hidden="true" />
         {/* Phone width: the icon alone keeps the toolbar to one row. */}
-        <span className="@max-md:sr-only">{status.kind === 'busy' ? status.text : 'Export'}</span>
+        <span className="@max-lg:sr-only">{status.kind === 'busy' ? status.text : 'Export'}</span>
       </button>
       {open && (
         <div
