@@ -32,7 +32,7 @@ export function DocsFooter() {
           ))}
         </nav>
         <p className="df-c">
-          A successor to{' '}
+          Inspired by{' '}
           <Item link={LINKS.archify} />{' '}
           by tt-a1i.
         </p>
@@ -68,7 +68,7 @@ export function Footer() {
         </div>
         <div className="f-base">
           <p>
-            A successor to{' '}
+            Inspired by{' '}
             <Item link={LINKS.archify} />{' '}
             by tt-a1i. Layout by Eclipse ELK, type in Geist, logos from Simple Icons.
           </p>
