@@ -1,3 +1,5 @@
+import type { DiagramChanges } from './compare';
+
 /** Components: every kind except lifecycle and database. */
 export const INFRA_TYPES = [
   'client',
@@ -207,6 +209,8 @@ export interface LaidOutDiagram {
   /** where an edge's label sits, when the layout places it (else the route's midpoint) */
   labels?: Record<string, Point>;
   sequence?: SequenceLayout;
+  /** set on a comparison: `draft` is then both versions in one (see `compareDiagrams`) */
+  changes?: DiagramChanges;
 }
 
 export interface SequenceLayout {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { KIND_LABELS, type LaidOutDiagram } from '@stackmap/core';
+import { CHANGE_STATUSES, countChanges, KIND_LABELS, type DiagramChanges, type DiagramDraft, type LaidOutDiagram } from '@stackmap/core';
+import { ChangeSign } from '../card/ChangeMark';
 import { CanvasPanel } from '../canvas/CanvasPanel';
 import { DiagramCanvas } from '../canvas/DiagramCanvas';
 import { ExploreProvider, useExplore } from '../explore/ExploreContext';
@@ -36,6 +37,28 @@ function ViewCaption() {
   return caption ? <p className="px-8 pt-3 text-[13px] text-fg-muted">{caption}</p> : null;
 }
 
+const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** What the diagram holds now: a comparison's removed parts are counted beside it, not in it. */
+function Counts({ draft, changes }: { draft: DiagramDraft; changes?: DiagramChanges }) {
+  const gone = (list: 'nodes' | 'edges') => Object.values(changes?.[list] ?? {}).filter((c) => c.status === 'removed').length;
+  const counts = changes && countChanges(changes);
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-3 self-center text-[14px] whitespace-nowrap text-fg-muted max-md:hidden">
+      {counts &&
+        CHANGE_STATUSES.filter((s) => counts[s]).map((s) => (
+          <span key={s} className="flex items-center gap-0.5 tabular-nums">
+            <ChangeSign status={s} />
+            {counts[s]} <span className="sr-only">{s}</span>
+          </span>
+        ))}
+      <span>
+        {counted(draft.nodes.length - gone('nodes'), 'node')} · {counted(draft.edges.length - gone('edges'), 'connection')}
+      </span>
+    </span>
+  );
+}
+
 export function ViewerShell({
   diagram,
   theme,
@@ -48,7 +71,7 @@ export function ViewerShell({
   /** h2 when the shell sits in a page that has its own h1 and main landmark (the website); its main is then a plain div */
   titleAs?: 'h1' | 'h2';
 }) {
-  const { draft } = diagram;
+  const { draft, changes } = diagram;
   const Main = Title === 'h1' ? 'main' : 'div';
   const [inspectorCollapsed, setInspectorCollapsed] = useState(() => innerWidth < INSPECTOR_BREAKPOINT);
   const shell = useRef<HTMLDivElement>(null);
@@ -120,7 +143,7 @@ export function ViewerShell({
     return () => motion.cancel();
   }, [reloaded]);
   return (
-    <ExploreProvider draft={draft}>
+    <ExploreProvider draft={draft} changes={changes}>
       <div ref={shell} data-presenting={presenting || undefined} data-focused={focused || undefined} className="@container flex h-full flex-col bg-page font-sans text-fg">
         {!presenting && !focused && (
         <header className="mx-8 mt-4 flex gap-8 border-b border-divider @max-2xl:mx-4 @max-2xl:mt-2 @max-md:flex-wrap @max-md:gap-x-4 @max-md:gap-y-0">
@@ -145,9 +168,7 @@ export function ViewerShell({
             </span>
           </div>
           <ViewTabs controls={DIAGRAM_ID} />
-          <span className="ml-auto shrink-0 self-center text-[14px] whitespace-nowrap text-fg-muted max-md:hidden">
-            {draft.nodes.length} {draft.nodes.length === 1 ? 'node' : 'nodes'} · {draft.edges.length} {draft.edges.length === 1 ? 'connection' : 'connections'}
-          </span>
+          <Counts draft={draft} changes={changes} />
         </header>
         )}
         {!presenting && !focused && <ViewCaption />}

@@ -1,4 +1,4 @@
-import { countByType, TYPE_LABELS } from '@stackmap/core';
+import { countByType, isRemoved, TYPE_LABELS } from '@stackmap/core';
 import { useExplore } from '../explore/ExploreContext';
 import { useRef } from 'react';
 import { popIn } from '../motion/motion';
@@ -7,7 +7,7 @@ import { PANEL_CLASS, PANEL_STYLE } from './ui';
 
 /** `origin`: the trigger's centre to grow from; omitted (opened from the keyboard), the panel just appears. */
 export function LensPanel({ origin }: { origin?: string }) {
-  const { draft, state, dispatch } = useExplore();
+  const { draft, changes, state, dispatch } = useExplore();
   const panel = useRef<HTMLFieldSetElement>(null);
   useEnter(panel, (el) => popIn(el, origin!), !!origin);
   return (
@@ -32,7 +32,7 @@ export function LensPanel({ origin }: { origin?: string }) {
           </button>
         )}
       </div>
-      {countByType(draft.nodes).map(([type, count]) => (
+      {countByType(draft.nodes, (n) => !isRemoved(changes?.nodes, n.id)).map(([type, count]) => (
         <label key={type} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-[13px] text-fg hover:bg-page">
           <input
             type="checkbox"

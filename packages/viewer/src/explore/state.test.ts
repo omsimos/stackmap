@@ -21,10 +21,10 @@ describe('explorer reducer', () => {
   });
 
   it('peeks at a type and back, without touching the hash', () => {
-    const s = explore(INITIAL, { type: 'peek', nodeType: 'database' });
+    const s = explore(INITIAL, { type: 'peek', at: 'database' });
     expect(s.peek).toBe('database');
     expect(formatHash(s)).toBe('');
-    expect(explore(s, { type: 'peek', nodeType: null }).peek).toBeNull();
+    expect(explore(s, { type: 'peek', at: null }).peek).toBeNull();
   });
 
   it('toggles lens types and switches views', () => {

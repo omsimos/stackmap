@@ -13,6 +13,8 @@ const PAGES = {
   stages: '/?page=product-analytics',
   sequence: '/?page=cache-miss',
   database: '/?page=shop-tables',
+  comparison: '/?page=platform-change',
+  'comparison-tables': '/?page=shop-tables-change',
 } as const;
 
 for (const theme of ['light', 'dark'] as const) {

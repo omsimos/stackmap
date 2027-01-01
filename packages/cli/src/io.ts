@@ -4,6 +4,9 @@ import { dirname } from 'node:path';
 
 export class CliError extends Error {}
 
+/** The two versions of a comparison can't be drawn as one, though each is fine by itself. */
+export class CompareError extends CliError {}
+
 export const reason = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
 
 /** The text of `path`, read `at` another spelling of it if one is given. */

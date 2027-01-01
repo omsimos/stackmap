@@ -49,7 +49,7 @@ describe('ExploreProvider', () => {
         const id = (i: number) => draft.nodes[i % draft.nodes.length]!.id;
         send(...actions);
         expect(now().emphasis).toEqual(emphasis(draft, graph, now().state));
-        send({ type: 'peek', nodeType: null }, { type: 'clear' }, { type: 'toggleRoute' }, { type: 'select', id: id(a) }, { type: 'select', id: id(b) });
+        send({ type: 'peek', at: null }, { type: 'clear' }, { type: 'toggleRoute' }, { type: 'select', id: id(a) }, { type: 'select', id: id(b) });
         expect(now().emphasis).toEqual(emphasis(draft, graph, now().state));
       }),
       { numRuns: 150 },

@@ -1,6 +1,7 @@
 import { ArrowDownLeft, ArrowUpRight, Copy, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { columnBadges, countByType, NULLABLE_MARK, relationOf, TYPE_LABELS, type Cardinality, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence, type RelationEnd, type TableColumn } from '@stackmap/core';
+import { CHANGE_LABELS, CHANGE_STATUSES, changeOf, columnBadges, countByType, countChanges, isRemoved, NULLABLE_MARK, relationOf, TYPE_LABELS, type Cardinality, type Change, type DiagramChanges, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence, type FieldChange, type RelationEnd, type TableColumn } from '@stackmap/core';
+import { ChangePill, ChangeSign } from '../card/ChangeMark';
 import { RELATION_ENDS, RelationGlyph } from '../canvas/RelationEnd';
 import { focusCard } from '../canvas/SceneLayers';
 import { routeBetween } from '../explore/graph';
@@ -49,8 +50,9 @@ const describeMarks = (c: TableColumn) => marksOf(c).map((mark, i) => (i ? MARK_
 
 /** What the line ends and column marks of a database diagram stand for, those it uses. */
 function TableLegend({ draft }: { draft: DiagramDraft }) {
+  const { changes } = useExplore();
   const ends = new Set(draft.edges.flatMap((e) => {
-    const { from, to } = relationOf(draft, e);
+    const { from, to } = relationOf(draft, e, changes?.relations);
     return [from, to];
   }));
   const marks = new Set(draft.density ? [] : draft.nodes.flatMap((n) => n.card.columns ?? []).flatMap(marksOf));
@@ -81,18 +83,18 @@ function TableLegend({ draft }: { draft: DiagramDraft }) {
 }
 
 function Legend({ draft }: { draft: DiagramDraft }) {
-  const { dispatch } = useExplore();
+  const { changes, dispatch } = useExplore();
   const lines = LINE_STYLES.filter((l) => draft.edges.some(l.test));
   // A row that unmounts under the pointer never gets its mouseleave.
-  useEffect(() => () => dispatch({ type: 'peek', nodeType: null }), [dispatch]);
+  useEffect(() => () => dispatch({ type: 'peek', at: null }), [dispatch]);
   return (
     <>
       <ul aria-label="Legend" className="space-y-0.5">
-        {countByType(draft.nodes).map(([type, count]) => (
+        {countByType(draft.nodes, (n) => !isRemoved(changes?.nodes, n.id)).map(([type, count]) => (
           <li
             key={type}
-            onMouseEnter={() => dispatch({ type: 'peek', nodeType: type })}
-            onMouseLeave={() => dispatch({ type: 'peek', nodeType: null })}
+            onMouseEnter={() => dispatch({ type: 'peek', at: type })}
+            onMouseLeave={() => dispatch({ type: 'peek', at: null })}
             className="-mx-2 flex items-center justify-between rounded-lg px-2 py-1 text-[13px] text-fg transition-colors duration-150 hover:bg-page"
           >
             <span className="flex items-center gap-2.5">
@@ -116,6 +118,103 @@ function Legend({ draft }: { draft: DiagramDraft }) {
         </ul>
       )}
       {draft.kind === 'database' && <TableLegend draft={draft} />}
+    </>
+  );
+}
+
+function Value({ value, was }: { value?: string; was?: boolean }) {
+  if (value === undefined) return null;
+  return was ? <del className="text-fg-muted">{value}</del> : <ins className="text-fg no-underline">{value}</ins>;
+}
+
+/** What differs, one line each: the value there was, struck through, then the one there is. */
+function Fields({ fields, label }: { fields: FieldChange[]; label: string }) {
+  return (
+    <ul aria-label={label} className="space-y-2 text-[13px]">
+      {fields.map(({ field, before, after }, i) => (
+        <li key={i}>
+          <span className="block text-[12px] text-fg-muted">{field}</span>
+          <span className="block break-words">
+            <Value value={before} was />
+            {before !== undefined && after !== undefined && <span className="text-fg-muted"> → </span>}
+            <Value value={after} />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A comparison: how much was added, removed and changed (a row spotlights its own), then each of those. */
+function Changes({ draft, changes }: { draft: DiagramDraft; changes: DiagramChanges }) {
+  const { dispatch } = useExplore();
+  useEffect(() => () => dispatch({ type: 'peek', at: null }), [dispatch]);
+  const counts = countChanges(changes);
+  const statuses = CHANGE_STATUSES.filter((s) => counts[s] > 0);
+  if (!statuses.length && !changes.diagram.length) return <p className="text-[13px] text-fg-muted">Nothing differs from the earlier version.</p>;
+  const title = new Map(draft.nodes.map((n) => [n.id, n.card.title]));
+  const changed = <T extends { id: string }>(items: T[], record: Record<string, Change>, nameOf: (item: T) => string, cardOf: (item: T) => string, labelOf: (item: T) => string | undefined = () => undefined) =>
+    items.flatMap((item) => {
+      const change = changeOf(record, item.id);
+      return change ? [{ key: item.id, status: change.status, name: nameOf(item), label: labelOf(item), card: cardOf(item) }] : [];
+    });
+  const lists = [
+    ['Changed nodes', changed(draft.nodes, changes.nodes, (n) => n.card.title, (n) => n.id)],
+    ['Changed connections', changed(draft.edges, changes.edges, (e) => `${title.get(e.from)} → ${title.get(e.to)}`, (e) => e.from, (e) => e.label)],
+  ] as const;
+  return (
+    <>
+      {statuses.length > 0 && (
+        <ul aria-label="Changes" className="space-y-0.5">
+          {statuses.map((status) => (
+            <li
+              key={status}
+              onMouseEnter={() => dispatch({ type: 'peek', at: status })}
+              onMouseLeave={() => dispatch({ type: 'peek', at: null })}
+              className="-mx-2 flex items-center justify-between rounded-lg px-2 py-1 text-[13px] text-fg transition-colors duration-150 hover:bg-page"
+            >
+              <span className="flex items-center gap-2">
+                <ChangeSign status={status} />
+                {CHANGE_LABELS[status]}
+              </span>
+              <span className="text-fg-muted tabular-nums">{counts[status]}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {changes.diagram.length > 0 && (
+        <div className={statuses.length ? 'mt-4' : ''}>
+          <Fields label="Changes to the diagram" fields={changes.diagram} />
+        </div>
+      )}
+      {lists.map(
+        ([label, items]) =>
+          items.length > 0 && (
+            <div key={label} className="mt-4">
+              <p aria-hidden="true" className="text-[12px] text-fg-muted">
+                {label === 'Changed nodes' ? 'Nodes' : 'Connections'}
+              </p>
+              <ul aria-label={label} className="-mx-2 mt-1 space-y-0.5">
+                {items.map(({ key, status, name, label: says, card }) => (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      onClick={() => dispatch({ type: 'select', id: card, reveal: true })}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-fg hover:bg-page"
+                    >
+                      <ChangeSign status={status} />
+                      <span className="min-w-0">
+                        <span className="block truncate" title={name}>{name}</span>
+                        {says && <span className="block truncate text-[12px] text-fg-muted" title={says}>{says}</span>}
+                      </span>
+                      <span className="sr-only">, {CHANGE_LABELS[status].toLowerCase()}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ),
+      )}
     </>
   );
 }
@@ -177,8 +276,8 @@ const REVERSED: Record<Cardinality, Cardinality> = { 'one-to-one': 'one-to-one',
 
 /** A relation read from the selected table: its own column, the other table's, and how many rows go with how many. */
 function Relation({ edge, dir }: { edge: DiagramEdge; dir: 'in' | 'out' }) {
-  const { draft } = useExplore();
-  const { cardinality } = relationOf(draft, edge);
+  const { draft, changes } = useExplore();
+  const { cardinality } = relationOf(draft, edge, changes?.relations);
   const columns = dir === 'out' ? [edge.fromColumn, edge.toColumn] : [edge.toColumn, edge.fromColumn];
   const join = columns[0] && columns[1] ? `${columns[0]} = ${columns[1]}` : (columns[0] ?? columns[1]);
   return (
@@ -190,17 +289,16 @@ function Relation({ edge, dir }: { edge: DiagramEdge; dir: 'in' | 'out' }) {
 }
 
 function Connections({ node }: { node: DiagramNode }) {
-  const { draft, graph, dispatch } = useExplore();
+  const { draft, changes, dispatch } = useExplore();
   const database = draft.kind === 'database';
   const byId = new Map(draft.nodes.map((n) => [n.id, n]));
-  const edgeById = new Map(draft.edges.map((e) => [e.id, e]));
-  const list = (ids: string[], dir: 'in' | 'out') =>
-    ids.map((eid) => {
-      const e = edgeById.get(eid)!;
+  const list = (edges: DiagramEdge[], dir: 'in' | 'out') =>
+    edges.map((e) => {
+      const change = changeOf(changes?.edges, e.id);
       const other = byId.get(dir === 'in' ? e.from : e.to)!;
       const Icon = dir === 'in' ? ArrowDownLeft : ArrowUpRight;
       return (
-        <li key={eid}>
+        <li key={e.id}>
           <button
             type="button"
             onClick={() => dispatch({ type: 'select', id: other.id, reveal: true })}
@@ -214,12 +312,23 @@ function Connections({ node }: { node: DiagramNode }) {
             </span>
             {e.label && <span className="ml-auto shrink-0 text-[12px] text-fg-muted">{e.label}</span>}
             {e.kind && e.kind !== 'sync' && !e.label && <span className="ml-auto shrink-0 text-[12px] text-fg-muted">{e.kind === 'async' ? 'async' : 'reply'}</span>}
+            {change && (
+              <>
+                <ChangeSign status={change.status} />
+                <span className="sr-only">, {CHANGE_LABELS[change.status].toLowerCase()}</span>
+              </>
+            )}
           </button>
+          {change?.fields && (
+            <div className="pt-0.5 pr-2 pb-2 pl-8">
+              <Fields label="What changed on the connection" fields={change.fields} />
+            </div>
+          )}
         </li>
       );
     });
-  const incoming = graph.in.get(node.id) ?? [];
-  const outgoing = graph.out.get(node.id) ?? [];
+  const incoming = draft.edges.filter((e) => e.to === node.id);
+  const outgoing = draft.edges.filter((e) => e.from === node.id);
   if (!incoming.length && !outgoing.length) return <p className="text-[13px] text-fg-muted">No connections.</p>;
   return (
     <ul aria-label="Connections" className="-mx-2 space-y-0.5">
@@ -230,8 +339,11 @@ function Connections({ node }: { node: DiagramNode }) {
 }
 
 function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () => void; toggle: ReactNode }) {
-  const { draft } = useExplore();
+  const { draft, changes } = useExplore();
   const { card } = node;
+  const change = changeOf(changes?.nodes, node.id);
+  const columnStatus = (name: string) => change?.columns?.find((c) => c.name === name)?.status;
+  const sourceUrl = (change?.status === 'removed' ? changes : undefined)?.source?.url ?? draft.source?.url;
   const lane = node.lane ? draft.lanes?.find((l) => l.id === node.lane)?.label : undefined;
   const H = useHeading(0);
   const details = !!(card.columns?.length || card.rows?.length || card.stats?.length || card.footer);
@@ -241,6 +353,7 @@ function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () 
         <div className={`${eyebrow} flex items-center gap-2`}>
           <span aria-hidden="true" className="size-2 rounded-full" style={{ background: `var(--sm-${node.type}-accent)` }} />
           {TYPE_LABELS[node.type]}
+          {change && <ChangePill status={change.status} />}
         </div>
         <div className="flex">
           <IconButton label="Clear selection (Esc)" onClick={onClear}>
@@ -261,13 +374,18 @@ function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () 
           {lane && <span>{lane}</span>}
         </p>
       )}
+      {change?.fields && (
+        <Section title="What changed">
+          <Fields label="What changed" fields={change.fields} />
+        </Section>
+      )}
       {(details || card.cta?.href) && (
         <Section title="Details">
           {details && (
             <dl className="space-y-2 text-[13px]">
               {card.columns?.map((c) => (
                 <div key={`c:${c.name}`} className="flex justify-between gap-4">
-                  <dt className={`break-all text-fg ${c.pk ? 'font-medium' : ''}`}>{c.name}</dt>
+                  <dt className={`break-all text-fg ${c.pk ? 'font-medium' : ''} ${columnStatus(c.name) === 'removed' ? 'line-through' : ''}`}>{c.name}</dt>
                   <dd className="shrink-0 text-right text-fg-muted">
                     {c.type && <span className="block font-mono text-[12px]">{c.type}</span>}
                     {marksOf(c).length > 0 && <span className="block text-[12px]">{describeMarks(c)}</span>}
@@ -305,7 +423,7 @@ function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () 
         <Section title="Evidence">
           <ul className="space-y-2.5">
             {node.evidence.map((e, i) => (
-              <EvidenceItem key={i} item={e} base={draft.source?.url} />
+              <EvidenceItem key={i} item={e} base={sourceUrl} />
             ))}
           </ul>
         </Section>
@@ -418,7 +536,7 @@ export function Inspector({
   headingLevel?: 2 | 3;
   extra?: ReactNode;
 }) {
-  const { draft, state, dispatch } = useExplore();
+  const { draft, changes, state, dispatch } = useExplore();
   const root = useViewerRoot();
   const selected = state.selected ? draft.nodes.find((n) => n.id === state.selected) : undefined;
   // The toggle re-renders as its counterpart; keep keyboard focus on it across the switch.
@@ -503,6 +621,11 @@ export function Inspector({
           <Title className="mt-1 text-[18px] font-semibold tracking-tight text-fg">{draft.title}</Title>
           {draft.subtitle && <p className="mt-1 text-[13px] text-fg-muted">{draft.subtitle}</p>}
           {extra}
+          {changes && (
+            <Section title="Changes">
+              <Changes draft={draft} changes={changes} />
+            </Section>
+          )}
           {!!draft.notes?.length && (
             <Section title="Notes">
               <Notes draft={draft} />

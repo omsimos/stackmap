@@ -3,8 +3,8 @@ import type { Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename } from 'node:path';
 import type { Diagnostic } from '@stackmap/schema';
-import { buildHtml } from './commands';
-import { CliError, reason } from './io';
+import { buildHtml, readEarlier } from './commands';
+import { CliError, CompareError, reason } from './io';
 import { watchFile } from './watch';
 
 /** Present only in served pages: the viewer opens an EventSource when it finds this block. */
@@ -22,6 +22,8 @@ interface ServeOptions {
   template: string;
   /** 0 = any free port */
   port: number;
+  /** an earlier version to show the changes from, read once: it is the fixed point the edits are compared with */
+  compare?: string;
   log?: (line: string) => void;
 }
 
@@ -39,6 +41,12 @@ const diagnostic = (code: string, message: string, fix: string, path: string): D
   evidence: { path },
   allowedFixes: [fix],
 });
+
+function failedBuild(e: Error, path: string): Diagnostic {
+  if (e instanceof CompareError) return diagnostic('compare/mismatch', e.message, 'start stackmap serve again without --compare, or with another earlier version', path);
+  if (e instanceof CliError) return diagnostic('io/unreadable', e.message, `restore ${basename(path)}`, path);
+  return diagnostic('layout/failed', `layout failed: ${e.message}`, 'report this with the diagram attached', path);
+}
 
 /** DNS rebinding: a foreign page resolving its own name to 127.0.0.1 would send its own Host. */
 export function isLocalHost(host: string | undefined, port: number): boolean {
@@ -68,7 +76,8 @@ function listen(server: Server, port: number): Promise<number> {
   });
 }
 
-export async function serve(path: string, { template, port, log = () => {} }: ServeOptions): Promise<ServeHandle> {
+export async function serve(path: string, { template, port, compare, log = () => {} }: ServeOptions): Promise<ServeHandle> {
+  const earlier = compare === undefined ? undefined : readEarlier(compare);
   let build = 'none';
   let page = withLive(template, build);
   let state: { ok: boolean; diagnostics: Diagnostic[]; build: string } = { ok: false, diagnostics: [], build };
@@ -99,18 +108,10 @@ export async function serve(path: string, { template, port, log = () => {} }: Se
 
   const rebuild = async (read: () => string) => {
     try {
-      const result = await buildHtml(read(), template, log);
+      const result = await buildHtml(read(), template, log, earlier);
       publish({ ok: result.ok, diagnostics: result.diagnostics }, result.html);
     } catch (e) {
-      const unreadable = e instanceof CliError;
-      publish({
-        ok: false,
-        diagnostics: [
-          unreadable
-            ? diagnostic('io/unreadable', (e as Error).message, `restore ${basename(path)}`, path)
-            : diagnostic('layout/failed', `layout failed: ${(e as Error).message}`, 'report this with the diagram attached', path),
-        ],
-      });
+      publish({ ok: false, diagnostics: [failedBuild(e as Error, path)] });
     }
   };
 

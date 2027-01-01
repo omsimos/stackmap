@@ -1,3 +1,4 @@
+import type { ChangeStatus } from './compare';
 import type { InfraType, NodeType, StateType, TableType } from './types';
 
 export type ThemeName = 'light' | 'dark';
@@ -28,6 +29,8 @@ export interface ThemeTokens {
   groupFill: string;
   groupBorder: string;
   tints: Record<NodeType, Tint>;
+  /** a comparison's outlines, pills and lines */
+  changes: Record<ChangeStatus, string>;
 }
 
 // Lifecycle states reuse the infra palette, picked for meaning: success green, failure red, waiting amber.
@@ -78,6 +81,7 @@ const light: ThemeTokens = {
     external: { fill: '#efefed', border: '#e1e1de', tile: '#e1e1de', accent: '#5f5f5c' },
     security: { fill: '#f8e6ef', border: '#edd0df', tile: '#efd1e0', accent: '#b83c74' },
   }),
+  changes: { added: '#1a7f37', removed: '#cf222e', changed: '#9a6700' },
 };
 
 const dark: ThemeTokens = {
@@ -105,6 +109,7 @@ const dark: ThemeTokens = {
     external: { fill: '#1a1a1a', border: '#383838', tile: '#262626', accent: '#b3b3b1' },
     security: { fill: '#1f1419', border: '#55293f', tile: '#331d29', accent: '#f07db4' },
   }),
+  changes: { added: '#4ac26b', removed: '#ff7b72', changed: '#e3b341' },
 };
 
 export const tokens: Record<ThemeName, ThemeTokens> = { light, dark };
@@ -113,12 +118,13 @@ const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** One theme's `--sm-*` declarations, without a selector. */
 export function themeVars(t: ThemeTokens): string {
-  const { tints, ...base } = t;
+  const { tints, changes, ...base } = t;
   let out = '';
   for (const [key, value] of Object.entries(base)) out += `--sm-${kebab(key)}:${value};`;
   for (const [type, tint] of Object.entries(tints)) {
     for (const [key, value] of Object.entries(tint)) out += `--sm-${type}-${key}:${value};`;
   }
+  for (const [status, value] of Object.entries(changes)) out += `--sm-${status}-accent:${value};`;
   return out;
 }
 

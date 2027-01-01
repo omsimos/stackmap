@@ -1,12 +1,15 @@
-import type { NodeType } from '@stackmap/core';
+import type { ChangeStatus, NodeType } from '@stackmap/core';
+
+/** What a row under the pointer stands for on the canvas: nodes of a type, or whatever came out of a comparison that way. */
+export type Peek = NodeType | ChangeStatus;
 
 export interface ExploreState {
   selected: string | null;
   /** null = search closed; '' = open, nothing typed */
   query: string | null;
   hiddenTypes: ReadonlySet<NodeType>;
-  /** a legend row under the pointer: only that type stays lit while it is (never in the hash) */
-  peek: NodeType | null;
+  /** a legend row under the pointer: only what it counts stays lit while it is (never in the hash) */
+  peek: Peek | null;
   /** what a card click does and what a selection lights: one at a time */
   mode: Mode;
   /** null = Overview */
@@ -68,7 +71,7 @@ export type ExploreAction =
   | { type: 'search'; query: string | null }
   | { type: 'toggleType'; nodeType: NodeType }
   | { type: 'showAllTypes' }
-  | { type: 'peek'; nodeType: NodeType | null }
+  | { type: 'peek'; at: Peek | null }
   | { type: 'toggleTrace' }
   | { type: 'view'; id: string | null }
   | { type: 'toggleRoute' }
@@ -104,7 +107,7 @@ export function explore(s: ExploreState, a: ExploreAction): ExploreState {
     case 'showAllTypes':
       return s.hiddenTypes.size ? { ...s, hiddenTypes: new Set() } : s;
     case 'peek':
-      return { ...s, peek: a.nodeType };
+      return { ...s, peek: a.at };
     case 'toggleTrace':
       // A route owns the emphasis while it is picked or shown.
       if (isRouting(s.mode)) return s;

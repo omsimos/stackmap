@@ -54,7 +54,7 @@ export const userActions = (d: DiagramDraft): fc.Arbitrary<ExploreAction> => {
     fc.constantFrom<ExploreAction>({ type: 'clear' }, { type: 'toggleTrace' }, { type: 'togglePlay' }, { type: 'cycleSpeed' }, { type: 'showAllTypes' }),
     fc.record({ type: fc.constant('search' as const), query: fc.option(fc.string({ maxLength: 3 })) }),
     fc.record({ type: fc.constant('toggleType' as const), nodeType }),
-    fc.record({ type: fc.constant('peek' as const), nodeType: fc.option(nodeType) }),
+    fc.record({ type: fc.constant('peek' as const), at: fc.option(nodeType) }),
     fc.record({ type: fc.constant('view' as const), id: fc.option(fc.constantFrom(...(d.views ?? []).map((v) => v.id), 'n0')) }).filter((a) => a.id === null || !!d.views?.some((v) => v.id === a.id)),
   );
 };
