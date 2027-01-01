@@ -82,7 +82,7 @@ describe('what plays', () => {
             expect(!!p.glow).toBe(under.length > 0);
             if (p.glow) expect(under.filter((a) => a.depth === Math.max(...under.map((b) => b.depth))).map((a) => a.rect)).toContainEqual(p.glow.rect);
           } else {
-            expect(p.glow!.rect).toEqual(d.nodes[e.to]);
+            expect(p.glow!.rect).toEqual(d.waterfall?.spans[e.to]!.bar ?? d.nodes[e.to]);
             expect(p.glow!.tint).toBe(typeOf.get(e.to));
           }
         }

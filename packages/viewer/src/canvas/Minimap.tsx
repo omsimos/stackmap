@@ -45,8 +45,8 @@ const RadarLayer = memo(function RadarLayer({ scene, emphasis }: { scene: Scene;
             key={card.node.id}
             className="sm-minimap-card"
             data-dim={emphasis.nodes.get(card.node.id) === 'dim' || undefined}
-            {...card.rect}
-            rx={14}
+            {...(card.span?.bar ?? card.rect)}
+            rx={card.span ? 4 : 14}
             style={{ fill: `var(--sm-${card.node.type}-accent)`, opacity: emphasis.nodes.get(card.node.id) === 'dim' ? 0.2 : 0.8 }}
           />
         ))}

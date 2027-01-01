@@ -7,6 +7,7 @@ export const KIND_LABELS: Record<DiagramKind, string> = {
   lifecycle: 'Lifecycle',
   sequence: 'Sequence',
   database: 'Database',
+  waterfall: 'Waterfall',
 };
 
 export const TYPE_LABELS: Record<NodeType, string> = {

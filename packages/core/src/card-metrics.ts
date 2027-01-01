@@ -28,9 +28,25 @@ export const TABLE = {
   column: 28,
 } as const;
 
-export type CardVariant = 'full' | 'compact' | 'table';
+/** Span rows (waterfall): an icon tile, title and subtitle indented under the span that started it, then its bar on the time axis. */
+export const SPAN = {
+  height: 40,
+  padX: 8,
+  indent: 30,
+  tile: 26,
+  gap: 10,
+  text: 190,
+  /** what is written after a bar: its time and tag */
+  label: { gap: 8, time: 11.5, tag: 110, tagPad: 7 },
+  radius: 10,
+} as const;
+
+export type CardVariant = 'full' | 'compact' | 'table' | 'span';
 /** The card a diagram's nodes are drawn as. */
-export const cardVariant = (d: Pick<DiagramDraft, 'kind' | 'density'>): CardVariant => (usesCompactCards(d) ? 'compact' : d.kind === 'database' ? 'table' : 'full');
+export const cardVariant = (d: Pick<DiagramDraft, 'kind' | 'density'>): CardVariant => 
+  d.kind === 'waterfall' ? 'span' : usesCompactCards(d) ? 'compact' : d.kind === 'database' ? 'table' : 'full';
+
+export const CARD_RADIUS: Record<CardVariant, number> = { full: CARD.radius, table: CARD.radius, compact: COMPACT.radius, span: SPAN.radius };
 
 export function cardSize(card: CardData, variant: CardVariant = 'full'): { width: number; height: number } {
   if (variant === 'compact') return { width: COMPACT.width, height: COMPACT.header + (card.tag ? COMPACT.tagRow : 0) };
@@ -38,6 +54,7 @@ export function cardSize(card: CardData, variant: CardVariant = 'full'): { width
     const columns = card.columns?.length ? CARD.rowsPad * 2 + card.columns.length * TABLE.column : 0;
     return { width: TABLE.width, height: CARD.header + columns + (card.footer ? CARD.footer : 0) };
   }
+  if (variant === 'span') return { width: SPAN.padX + SPAN.tile + SPAN.gap + SPAN.text, height: SPAN.height };
   let height = CARD.header;
   if (card.rows?.length) height += CARD.rowsPad * 2 + card.rows.length * CARD.row;
   if (card.stats?.length) {

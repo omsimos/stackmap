@@ -17,7 +17,7 @@
 
 Ask your coding agent to diagram a codebase, a system, a process or a request. It writes a small typed JSON, stackmap validates it with repair hints the agent acts on, lays it out, and delivers one self-contained HTML viewer. No server, no account, nothing to install to open it.
 
-Six kinds of diagram: **architecture** (components and what they call), **dataflow** (data moving through stages), **workflow** (steps across owner lanes), **lifecycle** (the states of one thing), **sequence** (messages over time) and **database** (tables and the keys that join them).
+Seven kinds of diagram: **architecture** (components and what they call), **dataflow** (data moving through stages), **workflow** (steps across owner lanes), **lifecycle** (the states of one thing), **sequence** (messages over time), **database** (tables and the keys that join them) and **waterfall** (what ran when, and for how long).
 
 https://github.com/user-attachments/assets/4dd05dfc-fa5a-42e7-ad1a-6150aeb9ad9f
 
@@ -87,7 +87,7 @@ The agent writes `.stackmap/<name>/diagram.json`, validates and repairs it, and 
 
 - **Nodes:** nine types set the colour (`client`, `gateway`, `service`, `database`, `cache`, `queue`, `storage`, `external`, `security`), lifecycles have seven state types, and databases have four table types. Cards can add rows, stats, a footer, a link and one of 146 [Simple Icons](https://simpleicons.org) logos.
 - **Edges** can be `async` or a `return`, with a `tone` for the main path, security crossings and failure paths. Between tables they join a column to a column, and the line ends show how many rows go with how many.
-- **No coordinates:** stackmap lays everything out, with [ELK](https://eclipse.dev/elk/) for architecture, dataflow and database and its own layout for lanes and sequences.
+- **No coordinates:** stackmap lays everything out, with [ELK](https://eclipse.dev/elk/) for architecture, dataflow and database and its own layout for lanes, sequences and waterfalls.
 
 Full reference: [skill/references/schema.md](skill/references/schema.md), or the [schema reference](https://stackmap.omsimos.com/docs/schema) on the website. Modelling guidance: [authoring contract](skill/references/authoring-contract.md).
 

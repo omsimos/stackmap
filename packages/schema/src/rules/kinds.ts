@@ -2,6 +2,7 @@ import {
   assignColumns,
   backEdges,
   cardVariant,
+  hasGroups,
   INFRA_TYPES,
   isCompactKind,
   isLaneKind,
@@ -20,6 +21,7 @@ import { LIMITS } from '../schema';
 import { showsAll, takesRow } from './card-fit';
 import { lanesOfGroup, numbered, phaseCanTake, phaseLists, stagedNodes, timeBands } from './fix-limits';
 import { cycles } from './semantics';
+import { timeDiagnostics, waterfallDiagnostics } from './waterfall';
 
 const error = (code: string, subject: string, message: string, evidence: Record<string, unknown>, allowedFixes: string[]): Diagnostic => ({
   code,
@@ -44,6 +46,7 @@ const SHOWN: Record<CardVariant, readonly (typeof SECTIONS)[number][]> = {
   full: ['rows', 'stats', 'statsNote', 'footer', 'cta'],
   table: ['columns', 'footer'],
   compact: [],
+  span: [],
 };
 const RELATION_FIELDS = ['fromColumn', 'toColumn', 'cardinality'] as const;
 
@@ -60,8 +63,8 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   const takes = (as: CardVariant, section: (typeof SECTIONS)[number]) => SHOWN[as].includes(section) || (section === 'columns' && d.kind === 'database');
   const hidden = (n: DiagramNode, as: CardVariant) => SECTIONS.filter((section) => n.card[section] !== undefined && !takes(as, section));
   // The other density has to take every card as it is, or the fix would only trade one error for others.
-  const canBeFull = d.density === 'compact' && !isCompactKind(d.kind) && d.nodes.every((n) => n.card.tag === undefined && !hidden(n, roomy).length && showsAll(n.card, roomy));
-  const canBeCompact = variant !== 'compact' && d.nodes.every((n) => !hidden(n, 'compact').length && showsAll(n.card, 'compact'));
+  const canBeFull = variant === 'compact' && d.density === 'compact' && !isCompactKind(d.kind) && d.nodes.every((n) => n.card.tag === undefined && !hidden(n, roomy).length && showsAll(n.card, roomy));
+  const canBeCompact = variant !== 'compact' && variant !== 'span' && d.nodes.every((n) => !hidden(n, 'compact').length && showsAll(n.card, 'compact'));
 
   d.nodes.forEach((n, i) => {
     if (!types.includes(n.type)) {
@@ -79,16 +82,16 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
       out.push(error('semantics/missing-lane', `/nodes/${i}`, `Node "${n.id}" has no lane`, { id: n.id, lanes: laneIds }, fits.map((l) => `set "lane": "${l}"`)));
     }
     if (!lanes && n.lane !== undefined)
-      out.push(error('semantics/lane-for-kind', `/nodes/${i}/lane`, `Only workflow and lifecycle nodes sit in lanes`, { kind: d.kind }, ['remove "lane"', ...(d.kind === 'sequence' || staged.has(n.id) ? [] : ['use "group" instead'])]));
+      out.push(error('semantics/lane-for-kind', `/nodes/${i}/lane`, `Only workflow and lifecycle nodes sit in lanes`, { kind: d.kind }, ['remove "lane"', ...(!hasGroups(d.kind) || staged.has(n.id) ? [] : ['use "group" instead'])]));
     for (const section of hidden(n, variant))
       out.push(
-        error('semantics/card-section-for-kind', `/nodes/${i}/card/${section}`, `${d.density && !isCompactKind(d.kind) ? 'Compact' : d.kind} cards show no ${section}`, { section, kind: d.kind }, [
+        error('semantics/card-section-for-kind', `/nodes/${i}/card/${section}`, `${variant === 'span' ? 'The spans of a waterfall' : `${d.density && !isCompactKind(d.kind) ? 'Compact' : d.kind} cards`} show no ${section}`, { section, kind: d.kind }, [
           `remove "${section}"`,
           'move the detail into an evidence note',
           ...(canBeFull ? ['remove "density" to use full cards'] : []),
         ]),
       );
-    if (variant !== 'compact' && n.card.tag !== undefined) {
+    if (variant !== 'compact' && variant !== 'span' && n.card.tag !== undefined) {
       out.push(error('semantics/tag-for-kind', `/nodes/${i}/card/tag`, 'Only compact cards show a tag', { kind: d.kind }, [
         ...(variant === 'full' && takesRow(n.card, n.card.tag) ? ['move it into a card row'] : []),
         'remove "tag"',
@@ -97,8 +100,8 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
     }
   });
 
-  if (isCompactKind(d.kind) && d.density !== undefined)
-    out.push(warning('semantics/density-ignored', '/density', `${d.kind} cards are always compact`, { kind: d.kind }, ['remove "density"']));
+  if ((isCompactKind(d.kind) || variant === 'span') && d.density !== undefined)
+    out.push(warning('semantics/density-ignored', '/density', variant === 'span' ? 'The spans of a waterfall have one size' : `${d.kind} cards are always compact`, { kind: d.kind }, ['remove "density"']));
 
   // Swimlanes are routed edge by edge; past this they're slow to lay out and too dense to read anyway.
   if (lanes && d.nodes.length > LIMITS.laneNodes)
@@ -111,7 +114,7 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   if (!lanes && d.lanes)
     out.push(error('semantics/lanes-for-kind', '/lanes', 'Only workflow and lifecycle diagrams have lanes', { kind: d.kind }, [
       'remove "lanes"',
-      ...(d.kind === 'sequence' || d.nodes.some((n) => n.lane !== undefined && staged.has(n.id)) ? [] : ['use "groups" instead']),
+      ...(!hasGroups(d.kind) || d.nodes.some((n) => n.lane !== undefined && staged.has(n.id)) ? [] : ['use "groups" instead']),
     ]));
   if (lanes) {
     const used = new Set(d.nodes.map((n) => n.lane));
@@ -128,14 +131,14 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
   }
 
-  if ((lanes || d.kind === 'sequence' || d.kind === 'database') && d.direction !== undefined)
+  if ((lanes || !hasGroups(d.kind) || d.kind === 'database') && d.direction !== undefined)
     out.push(
-      warning('semantics/direction-ignored', '/direction', `${d.kind} diagrams always flow left to right${d.kind === 'sequence' ? ' and top to bottom' : ''}`, { kind: d.kind }, ['remove "direction"']),
+      warning('semantics/direction-ignored', '/direction', `${d.kind} diagrams always flow left to right${hasGroups(d.kind) ? '' : ' and top to bottom'}`, { kind: d.kind }, ['remove "direction"']),
     );
 
-  if (d.kind === 'sequence' && d.groups) {
+  if (!hasGroups(d.kind) && d.groups) {
     const members = d.nodes.some((n) => n.group !== undefined) ? ' and the "group" of its nodes' : '';
-    out.push(error('semantics/groups-for-kind', '/groups', 'Sequence diagrams have no groups', { kind: d.kind }, [`remove "groups"${members}`, 'use "phases" to band messages']));
+    out.push(error('semantics/groups-for-kind', '/groups', `A ${d.kind} diagram has no groups`, { kind: d.kind }, [`remove "groups"${members}`, ...(d.kind === 'sequence' ? ['use "phases" to band messages'] : [])]));
   }
   if (lanes) {
     d.groups?.forEach((g, i) => {
@@ -163,11 +166,13 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
         out.push(error('semantics/relation-for-kind', `/edges/${i}/${field}`, `Only the relations of a database diagram have a "${field}"`, { id: e.id, kind: d.kind }, [`remove "${field}"`]));
   });
 
-  if (d.kind === 'database' && d.phases)
-    out.push(error('semantics/phases-for-kind', '/phases', 'Database diagrams have no phases', { kind: d.kind }, ['remove "phases"']));
+  if ((d.kind === 'database' || d.kind === 'waterfall') && d.phases)
+    out.push(error('semantics/phases-for-kind', '/phases', `A ${d.kind} diagram has no phases`, { kind: d.kind }, ['remove "phases"']));
   else out.push(...phaseDiagnostics(d));
   if (lanes && d.lanes?.length) out.push(...laneGroupDiagnostics(d));
   if (d.kind === 'sequence') out.push(...sequenceDiagnostics(d));
+  out.push(...timeDiagnostics(d));
+  if (d.kind === 'waterfall') out.push(...waterfallDiagnostics(d));
   return out;
 }
 

@@ -101,6 +101,15 @@ describe('the inspector', () => {
     ));
 });
 
+it('the inspector of a waterfall tells when a span runs, and what of it is its own', () => {
+  const send = open(GALLERY['checkout-trace']);
+  const timing = () => [...screen.getByRole('heading', { name: 'Timing' }).parentElement!.querySelectorAll('dl > div')].map((row) => [...row.children].map((c) => c.textContent).join(' '));
+  send({ type: 'select', id: 'prices' });
+  expect(timing()).toEqual(['Start 98 ms', 'End 534 ms', 'Duration 436 ms', 'Share of the whole 31%', 'Own time 16 ms']);
+  send({ type: 'select', id: 'products' });
+  expect(timing()).toEqual(['Start 106 ms', 'End 526 ms', 'Duration 420 ms', 'Share of the whole 30%']);
+});
+
 describe('the inspector of a database diagram', () => {
   const items = (list: string) => within(screen.getByRole('list', { name: list })).getAllByRole('listitem').map((li) => li.textContent);
 

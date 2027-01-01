@@ -1,4 +1,4 @@
-import { CARD, COMPACT, TABLE, type CardVariant } from './card-metrics';
+import { CARD, COMPACT, SPAN, TABLE, type CardVariant } from './card-metrics';
 import { measureText, type FontFace } from './text-measure';
 import type { CardData, TableColumn } from './types';
 
@@ -54,6 +54,13 @@ export function cardTextSlots(card: CardData, variant: CardVariant = 'full'): Te
     add('/title', card.title, 'sans500', 13, C_TEXT);
     add('/subtitle', card.subtitle, 'sans400', 11.5, C_TEXT);
     add('/tag', card.tag, 'sans500', 11, C_TEXT - 2 * 8);
+    return slots;
+  }
+
+  if (variant === 'span') {
+    add('/title', card.title, 'sans500', 13, SPAN.text);
+    add('/subtitle', card.subtitle, 'sans400', 11.5, SPAN.text);
+    add('/tag', card.tag, 'sans500', 11, SPAN.label.tag);
     return slots;
   }
 

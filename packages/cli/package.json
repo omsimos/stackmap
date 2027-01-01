@@ -15,7 +15,8 @@
     "workflow",
     "lifecycle",
     "sequence",
-    "database"
+    "database",
+    "waterfall"
   ],
   "homepage": "https://stackmap.omsimos.com",
   "repository": {

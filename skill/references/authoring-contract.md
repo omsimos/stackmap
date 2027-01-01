@@ -12,6 +12,7 @@ How to model a system as a stackmap diagram. The [schema reference](schema.md) s
   - `architecture`: from the **initiator** to what it calls or uses — `api → db` even when the api only reads. Queues and streams are the exception: draw `producer → queue → consumer` (the queue delivers), even though consumers technically pull.
   - `dataflow`: the direction **data moves** — `db → cdc → kafka → job → store`; a reader of a store is `store → reader`.
   - `database`: from the table that **holds the foreign key** to the table it references — `orders → customers`.
+  - `waterfall`: from the span that **starts or waits** to the one it starts — `request → query`.
 - `kind: "async"` for queues, events, fire-and-forget and callbacks — it renders dashed. Don't use it for "happens at build time" or "optional"; say that in a label or in the node's subtitle.
 - `kind: "return"` for a reply, a roll back or a retry that loops back to an earlier step — it renders dotted, and layout never lets it push its target to a later column. Mark every reply this way: a client that sends a request and shows the response (`picker → api`, `api → feed`) only stays upstream of the API when the response is a `return`.
 - **`tone`** marks the few edges the reader must tell apart: `main` for the happy path (drawn in ink), `security` for a trust crossing or a policy check, `error` for a failure path. Leave the rest untoned; a diagram where everything has a tone has none.
@@ -69,6 +70,8 @@ A Mermaid `erDiagram` becomes `kind: "database"`:
 | `\|o` on the referenced side | `"nullable": true` on the foreign key column |
 | `}o--o{` without a join table | edge with `"cardinality": "many-to-many"` |
 
+A Mermaid `gantt` becomes `kind: "waterfall"` when it shows something that ran (a build, a request): each task is a span, and its section is the span that started it. A project plan is not supported.
+
 ## Workflows and lifecycles
 
 Both are drawn as **swimlanes**: `lanes` are full-width rows in the order you list them, and stackmap picks the columns from the edges (a step's successor in the same lane moves right; a hand-off to another lane may drop straight down). Every node needs a `lane`.
@@ -122,6 +125,19 @@ Tables and the keys that join them. `nodes` are the tables, each listing its `co
 
 - **Groups** are domains or database schemas (*Sales*, *Catalog*, `auth`). Use them where most relations stay inside one; where they cross all the time, leave groups out and give each domain a view. Add a **view** per question ("Placing an order").
 - Cards hold `title`, `subtitle`, `brand`, `columns` and `footer`; labels are rarely needed. No lanes, phases or `direction`. For an overview of many tables, use `"density": "compact"` and keep the `columns`: the cards don't draw them, but the inspector lists them and the line ends follow from them. Where you leave them out, set `cardinality` on relations that aren't many-to-one.
+
+## Waterfalls
+
+One run of one thing, drawn to scale. `nodes` are the spans: each has a `start`, counted from the start of the whole, and a `duration`, both in the diagram's `unit` (`ms` unless you set it). stackmap draws one row per span, under the span that started it, and a bar on a shared time axis.
+
+- **Use measured times:** an OpenTelemetry or Jaeger trace, a CI log, a browser's network panel, a profiler. Take one real run, not an average of several, and say which one in `subtitle` or `notes`. Never make up a time: if there are none, draw a `sequence`, which needs only the order.
+- **Convert to offsets.** Subtract the first span's timestamp from every `start`, so the whole begins at 0, and give every time in the one `unit`.
+- **Edges** say which span started which, as a trace's parent ids do: `{ "from": "request", "to": "query" }`. Each span is started by at most one other and none is its own ancestor. The top span has no edge into it, and there can be several. Edges carry no label, and there are no replies: a span returns where its bar ends.
+- **Order doesn't matter:** rows follow the edges, then `start`.
+- **`"kind": "async"`** marks a span that nothing waits for (an email after the reply, a background refresh). Any other span that ends after the one that started it is a warning (`semantics/outlasts-parent`), and usually means a wrong time or a missing `async`. Clocks on different machines can also put a span slightly before its parent (`semantics/starts-before-parent`): move it, with what is inside it.
+- **Keep what explains the time.** Ten to twenty spans read well. Fold a loop of the same call into one span and say how many in its `tag` (`24 queries`), and leave out spans too short to see unless they are the point.
+- Use the component types, by what the span spends its time on (`database` for a query, `external` for a third party). Cards hold `title`, `subtitle`, `brand` and a short `tag` (`N+1`, `cache hit`). The duration is drawn for you, so don't repeat it. No groups, lanes, phases, `direction` or `density`.
+- Add a **view** for the slow path, and say in `notes` where the time goes. To show an improvement, compare the trace before with the one after: each bar is drawn over where it was.
 
 ## Compact cards
 

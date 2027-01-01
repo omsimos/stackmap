@@ -4,8 +4,10 @@ import {
   cardSize,
   cardVariant,
   DIAGRAM_KINDS,
+  hasGroups,
   INFRA_TYPES,
   isLaneKind,
+  SPAN,
   STATE_TYPES,
   TABLE_TYPES,
   type CardData,
@@ -98,11 +100,13 @@ export const laidOut = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
     const { kind } = s;
     const sequence = kind === 'sequence';
     const database = kind === 'database';
+    const waterfall = kind === 'waterfall';
     const types = kind === 'lifecycle' ? STATE_TYPES : database ? TABLE_TYPES : INFRA_TYPES;
-    const nodes = s.cells.map((_, i) => ({ id: `n${i}`, type: types[s.types[i]! % types.length]!, card: s.cards[i]! }));
+    const nodes = s.cells.map((_, i) => ({ id: `n${i}`, type: types[s.types[i]! % types.length]!, card: s.cards[i]!, ...(waterfall && { start: s.cells[i]!, duration: s.types[i]! % 20 }) }));
     const rects = nodes.map((n, i): Rect => {
       const cell = s.cells[i]!;
       const size = cardSize(n.card, cardVariant(s));
+      if (waterfall) return { x: 0, y: HEADER + i * (SPAN.height + 8), width: 900, height: SPAN.height };
       return sequence ? { x: i * COLUMN, y: 0, ...size } : { x: (cell % 4) * COLUMN, y: Math.floor(cell / 4) * ROW, ...size };
     });
     const line = (i: number) => rects[i]!.x + rects[i]!.width / 2;
@@ -110,6 +114,15 @@ export const laidOut = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
     const edges: DiagramEdge[] = [];
     const routes: Point[][] = [];
     s.edges.forEach((e, i) => {
+      if (waterfall) {
+        // Every span but the first is started by one above it.
+        if (i + 1 >= nodes.length) return;
+        const [from, to] = [e.from % (i + 1), i + 1];
+        edges.push({ id: `e${i}`, from: `n${from}`, to: `n${to}`, kind: e.kind === 'async' ? e.kind : undefined, tone: e.tone });
+        const y = rects[to]!.y + SPAN.height / 2;
+        routes.push([{ x: 21, y: rects[from]!.y + SPAN.height }, { x: 21, y }, { x: 38, y }]);
+        return;
+      }
       const [from, to] = [e.from % nodes.length, e.to % nodes.length];
       const column = (node: number, at: number) => nodes[node]!.card.columns?.[at]?.name;
       const relation = database && { fromColumn: column(from, e.columns[0]), toColumn: column(to, e.columns[1]), cardinality: e.cardinality };
@@ -132,9 +145,9 @@ export const laidOut = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
       density: s.density,
       title: 'Generated',
       direction: s.direction,
-      groups: sequence ? undefined : s.childFirst ? groups.reverse() : groups,
+      groups: !hasGroups(kind) ? undefined : s.childFirst ? groups.reverse() : groups,
       lanes: isLaneKind(kind) ? s.lanes.map((_, i) => ({ id: `l${i}`, label: `Lane ${i}`, tone: i % 2 ? ('exception' as const) : undefined })) : undefined,
-      phases: s.phases.map((_, i) => ({ id: `p${i}`, label: `Phase ${i}` })),
+      phases: waterfall ? undefined : s.phases.map((_, i) => ({ id: `p${i}`, label: `Phase ${i}` })),
       nodes,
       edges,
       views: s.views.map((v, i) => ({ id: `v${i}`, label: `View ${i}`, nodes: [...new Set(v.map((n) => `n${n % nodes.length}`))] })),
@@ -146,7 +159,16 @@ export const laidOut = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
       edges: record('e', routes),
       bounds: { width: 4 * COLUMN, height: 4 * ROW },
       lanes: isLaneKind(kind) ? record('l', s.lanes) : undefined,
-      phases: record('p', s.phases),
+      phases: waterfall ? undefined : record('p', s.phases),
+      waterfall: waterfall
+        ? {
+            axis: { top: HEADER, bottom: HEADER + nodes.length * (SPAN.height + 8), ticks: [0, 20, 40].map((t) => ({ x: 300 + t * 10, label: `${t} ms` })) },
+            spans: record('n', rects.map((r, i) => {
+              const bar = { x: 300 + nodes[i]!.start! * 10, y: r.y + 11, width: 3 + nodes[i]!.duration! * 10, height: 18 };
+              return { depth: 0, bar, label: bar.x + bar.width + SPAN.label.gap };
+            })),
+          }
+        : undefined,
       sequence: sequence
         ? {
             lifelines: record('n', rects.map((r, i) => ({ x: line(i), top: r.height, bottom: 900 }))),

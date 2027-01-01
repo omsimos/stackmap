@@ -14,7 +14,20 @@
         "workflow",
         "lifecycle",
         "sequence",
-        "database"
+        "database",
+        "waterfall"
+      ]
+    },
+    "unit": {
+      "description": "Waterfall: what every `start` and `duration` is in. Default ms.",
+      "type": "string",
+      "enum": [
+        "us",
+        "ms",
+        "s",
+        "min",
+        "h",
+        "d"
       ]
     },
     "density": {
@@ -205,6 +218,18 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]*$"
           },
+          "start": {
+            "description": "Waterfall: when the span starts, counted from the start of the whole, in the diagram's `unit` (required there).",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          },
+          "duration": {
+            "description": "Waterfall: how long the span runs, in the same `unit` (required there).",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          },
           "card": {
             "type": "object",
             "properties": {
@@ -378,7 +403,7 @@
                 "additionalProperties": false
               },
               "tag": {
-                "description": "Compact cards only (workflow, lifecycle, sequence, or density \"compact\"): a short pill, e.g. \"human gate\".",
+                "description": "Compact cards (workflow, lifecycle, sequence, or density \"compact\") and waterfall spans only: a short pill, e.g. \"human gate\".",
                 "type": "string",
                 "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
               }
@@ -497,7 +522,7 @@
         ],
         "additionalProperties": false
       },
-      "description": "Connections. In a sequence, the messages, in time order; in a database, the relations, from the table that holds the foreign key."
+      "description": "Connections. In a sequence, the messages, in time order; in a database, the relations, from the table that holds the foreign key; in a waterfall, from each span to those it starts."
     },
     "views": {
       "maxItems": 50,

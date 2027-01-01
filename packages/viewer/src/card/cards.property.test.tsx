@@ -1,16 +1,21 @@
 import { render } from '@testing-library/react';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { cardSize, cardTextSlots, NODE_TYPES, type CardVariant, type DiagramNode } from '@stackmap/core';
+import { cardSize, cardTextSlots, SPAN, NODE_TYPES, type CardVariant, type DiagramNode } from '@stackmap/core';
 import { cardData } from '../canvas/diagram.arbitrary';
 import { hasBrand } from '../icons/BrandIcon';
 import { NodeCard } from './NodeCard';
+import { SpanRow } from './SpanRow';
 import { StepCard } from './StepCard';
 import { TableCard } from './TableCard';
 
 const node: fc.Arbitrary<DiagramNode> = fc.record({ id: fc.constant('n'), type: fc.constantFrom(...NODE_TYPES), card: cardData });
-const variant = fc.constantFrom<CardVariant>('full', 'compact', 'table');
-const CARDS = { full: NodeCard, compact: StepCard, table: TableCard };
+const stacked = fc.constantFrom<CardVariant>('full', 'compact', 'table');
+const variant = fc.oneof(stacked, fc.constant<CardVariant>('span'));
+const Span = ({ node: n }: { node: DiagramNode }) => (
+  <SpanRow node={{ ...n, start: 0, duration: 5 }} row={{ x: 0, y: 0, width: 600, height: SPAN.height }} span={{ depth: 1, bar: { x: 300, y: 11, width: 90, height: 18 }, label: 398 }} />
+);
+const CARDS = { full: NodeCard, compact: StepCard, table: TableCard, span: Span };
 const card = (n: DiagramNode, v: CardVariant) => {
   const Card = CARDS[v];
   return render(<Card node={n} />);
@@ -31,7 +36,7 @@ describe('a card', () => {
 
   it('is exactly as tall as the layout reserved, and its sections add up to it', () =>
     fc.assert(
-      fc.property(node, variant, (n, v) => {
+      fc.property(node, stacked, (n, v) => {
         const { container, unmount } = card(n, v);
         const root = container.firstElementChild as HTMLElement;
         const { width, height } = cardSize(n.card, v);

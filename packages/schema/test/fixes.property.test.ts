@@ -60,6 +60,8 @@ function trouble({ value, found: before, taken, ids }: Before, finding: Finding,
     if (unread && !d.code.startsWith('schema/')) return proposed && d.severity === 'error' && d.subject === finding.subject;
     // With one of two that share an id gone, a phase that lists the id means the other.
     if (d.path[0] === 'phases' && /remove the|merge|describe the loop/.test(fix) && idAt(finding).length > 1) return false;
+    // What started a span is gone, so a second edge to it counts, and may lead back.
+    if (d.code === 'semantics/span-parent' && /^remove the edge|^use "/.test(fix)) return false;
     // An error on the same item kept this from being looked for.
     if (d.severity === 'warning' && before.some((b) => b.severity === 'error' && b.subject === d.subject)) return false;
     return d.severity === 'error' || (d.code === finding.code && !REVEALS.has(fix));

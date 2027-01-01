@@ -6,10 +6,10 @@ import { isLaneKind, LARGE_DIAGRAM, type DiagramDraft } from '@stackmap/core';
 const LARGE_EDGES = 3 * LARGE_DIAGRAM;
 /**
  * A diagram the layout treats as large: the CLI says so before laying one out, since it can still take a while.
- * Never a lane or sequence kind: those have their own layouts, which take a second at their largest.
+ * Never a lane, sequence or waterfall kind: those have their own layouts, which take a second at their largest.
  */
 export const isLarge = (draft: DiagramDraft) =>
-  !isLaneKind(draft.kind) && draft.kind !== 'sequence' && (draft.nodes.length > LARGE_DIAGRAM || draft.edges.length > LARGE_EDGES);
+  !isLaneKind(draft.kind) && draft.kind !== 'sequence' && draft.kind !== 'waterfall' && (draft.nodes.length > LARGE_DIAGRAM || draft.edges.length > LARGE_EDGES);
 
 /**
  * ELK's cheaper settings for a large diagram. Keeping draft order costs ELK more than everything else together (60s

@@ -8,7 +8,8 @@ Agent-authored diagram. Layout is computed by stackmap; never give coordinates. 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `$schema` | string | no | Optional; set it to `https://unpkg.com/@omsimos/stackmap@0.8.1/dist/stackmap.schema.json` for editor completion |
-| `kind` | enum | yes | one of `architecture`, `dataflow`, `workflow`, `lifecycle`, `sequence`, `database` |
+| `kind` | enum | yes | one of `architecture`, `dataflow`, `workflow`, `lifecycle`, `sequence`, `database`, `waterfall` |
+| `unit` | enum | no | Waterfall: what every `start` and `duration` is in. Default ms. one of `us`, `ms`, `s`, `min`, `h`, `d` |
 | `density` | enum | no | Architecture, dataflow and database: compact cards (title, subtitle, brand, tag) for long chains or summaries. one of `compact` |
 | `title` | string | yes | non-blank |
 | `subtitle` | string | no | non-blank |
@@ -18,7 +19,7 @@ Agent-authored diagram. Layout is computed by stackmap; never give coordinates. 
 | `lanes` | array | no | Workflow and lifecycle: swimlanes, top to bottom. at most 20. see [lanes[]](#lanes) |
 | `phases` | array | no | Ordered stages: header bands over columns (workflow, lifecycle), stage bands in flow order (architecture, dataflow) or time bands (sequence). at most 20. see [phases[]](#phases) |
 | `nodes` | array | yes | at least 1. at most 500. see [nodes[]](#nodes) |
-| `edges` | array | yes | Connections. In a sequence, the messages, in time order; in a database, the relations, from the table that holds the foreign key. at most 2000. see [edges[]](#edges) |
+| `edges` | array | yes | Connections. In a sequence, the messages, in time order; in a database, the relations, from the table that holds the foreign key; in a waterfall, from each span to those it starts. at most 2000. see [edges[]](#edges) |
 | `views` | array | no | at most 50. see [views[]](#views) |
 | `notes` | array | no | Takeaways about the diagram, shown in the inspector. at most 6. see [notes[]](#notes) |
 
@@ -64,6 +65,8 @@ Base URL for evidence links: `<url>/<file>#L<line>`.
 | `type` | enum | yes | Sets the card color. Never color by brand. Lifecycle diagrams use the state types (start, active, waiting, decision, success, failure, neutral) and database diagrams the table types (table, join, lookup, view); every other kind uses the component types. one of `client`, `service`, `gateway`, `database`, `cache`, `queue`, `storage`, `external`, `security`, `start`, `active`, `waiting`, `decision`, `success`, `failure`, `neutral`, `table`, `join`, `lookup`, `view` |
 | `group` | string | no | Id of the group the node sits in |
 | `lane` | string | no | Workflow and lifecycle: id of the lane the node sits in (required there) |
+| `start` | number | no | Waterfall: when the span starts, counted from the start of the whole, in the diagram's `unit` (required there). ≥ 0 |
+| `duration` | number | no | Waterfall: how long the span runs, in the same `unit` (required there). ≥ 0 |
 | `card` | object | yes | see [nodes[].card](#nodescard) |
 | `evidence` | array | no | Source locations backing this node; listed in the inspector. at most 8. see [nodes[].evidence[]](#nodesevidence) |
 
@@ -80,7 +83,7 @@ Base URL for evidence links: `<url>/<file>#L<line>`.
 | `statsNote` | string | no | Line under the stat tiles; only shown with stats. non-blank |
 | `footer` | object | no | see [nodes[].card.footer](#nodescardfooter) |
 | `cta` | object | no | see [nodes[].card.cta](#nodescardcta) |
-| `tag` | string | no | Compact cards only (workflow, lifecycle, sequence, or density "compact"): a short pill, e.g. "human gate". non-blank |
+| `tag` | string | no | Compact cards (workflow, lifecycle, sequence, or density "compact") and waterfall spans only: a short pill, e.g. "human gate". non-blank |
 
 ## nodes[].card.rows[]
 

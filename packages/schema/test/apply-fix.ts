@@ -25,7 +25,7 @@ function least(schema: JsonSchema | undefined): unknown {
   if (schema?.enum) return schema.enum[0];
   if (schema?.type === 'object') return Object.fromEntries((schema.required ?? []).map((k) => [k, least(schema.properties![k])]));
   if (schema?.type === 'array') return Array.from({ length: schema.minItems ?? 0 }, () => least(schema.items));
-  if (schema?.type === 'integer') return 1;
+  if (schema?.type === 'integer' || schema?.type === 'number') return 1;
   if (schema?.type === 'boolean') return true;
   return ['x', 'https://acme.dev'].find((s) => new RegExp(schema?.pattern ?? '', 'u').test(s));
 }
@@ -159,7 +159,7 @@ const RULES: Rule[] = [
     ([, id, tail], { d, path }) => {
       const lane = isLaneKind(d.kind) ? d.lanes?.[0]?.id : undefined;
       const type = d.kind === 'lifecycle' ? 'active' : d.kind === 'database' ? 'table' : 'service';
-      return [{ ...d, nodes: [...d.nodes, { id, type, ...(lane ? { lane } : {}), card: { title: 'x' } }] }, withoutEdge(d, path[1] as number, tail)];
+      return [{ ...d, nodes: [...d.nodes, { id, type, ...(lane ? { lane } : {}), ...(d.kind === 'waterfall' ? { start: 0, duration: 0 } : {}), card: { title: 'x' } }] }, withoutEdge(d, path[1] as number, tail)];
     },
   ],
   [/^remove "(.+)" from the (?:phase|view)$/, ([, id], { input, path }) => [edited(input, path.slice(0, -1), without(valueAt(input, path.slice(0, -1)) as string[], id!))]],
@@ -294,6 +294,18 @@ const RULES: Rule[] = [
     const stages = phases!.map((p, i) => ({ id: `stage-${i}`, label: p.label })).filter((g) => nodes.some((n) => n.group === g.id));
     return [{ ...rest, groups: [...(d.groups ?? []), ...stages], nodes }];
   }],
+  [/^add "(start|duration)": /, ([, field], { input, path }) => [edited(input, [...path, field!], 0)]],
+  [/^set "(?:start|duration)" to ([\d.e+-]+)$/, ([, n], { input, path }) => [edited(input, path, Number(n))]],
+  [
+    /^add ([\d.e+-]+) to the "start" of "(.+)" and of every span inside it$/,
+    ([, late, id], { d }) => {
+      const moved = new Set([id!]);
+      for (const from of moved) for (const e of d.edges) if (e.from === from && d.edges.find((x) => x.to === e.to) === e) moved.add(e.to);
+      return [{ ...d, nodes: d.nodes.map((n) => (moved.has(n.id) && n.start !== undefined ? { ...n, start: n.start + Number(late) } : n)) }];
+    },
+  ],
+  [/^mark the edge ".+" "kind": "async" if nothing waits for it$/, (_, { input, diagnostic }) => [edited(input, [...pathOf(diagnostic.evidence.edge as string), 'kind'], 'async')]],
+  [/^subtract ([\d.e+-]+) from every "start"$/, ([, n], { d }) => [{ ...d, nodes: d.nodes.map((x) => ({ ...x, start: x.start! - Number(n) })) }]],
   [/^use "group" instead$/, (_, { d, path }) => {
     const n = d.nodes[path[1] as number]!;
     const groups = d.groups?.some((g) => g.id === n.lane) ? d.groups : [...(d.groups ?? []), { id: n.lane!, label: 'x' }];

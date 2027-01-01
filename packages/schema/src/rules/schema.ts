@@ -111,6 +111,8 @@ function fixes(issue: z.core.$ZodIssue, received: unknown, input: unknown): stri
     case 'invalid_value': {
       const kind = valueAt(input, ['kind']) as DiagramKind;
       if (issue.path[0] === 'edges' && key === 'cardinality' && DIAGRAM_KINDS.includes(kind) && kind !== 'database') return ['remove "cardinality"'];
+      if (issue.path[0] === 'edges' && key === 'kind' && kind === 'database') return ['remove "kind"'];
+      if (issue.path[0] === 'edges' && key === 'kind' && kind === 'waterfall') return ['use one of: sync, async'];
       const values = issue.path[0] === 'nodes' && key === 'type' && DIAGRAM_KINDS.includes(kind) ? nodeTypes(kind) : issue.values.map(String);
       return [`use one of: ${values.join(', ')}`];
     }

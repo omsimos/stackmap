@@ -1,0 +1,39 @@
+{
+  "$schema": "https://unpkg.com/@omsimos/stackmap@0.8.1/dist/stackmap.schema.json",
+  "kind": "waterfall",
+  "title": "CI run",
+  "subtitle": "One push to main, in seconds",
+  "unit": "s",
+  "nodes": [
+    { "id": "run", "type": "service", "start": 0, "duration": 412, "card": { "title": "CI run", "subtitle": "Push to main", "brand": "githubactions" } },
+    { "id": "install", "type": "storage", "start": 6, "duration": 38, "card": { "title": "Install", "subtitle": "Packages from the cache", "tag": "cache hit" } },
+    { "id": "lint", "type": "security", "start": 46, "duration": 31, "card": { "title": "Lint and types", "subtitle": "Required check" } },
+    {
+      "id": "tests",
+      "type": "security",
+      "start": 46,
+      "duration": 284,
+      "card": { "title": "Tests", "subtitle": "Required check", "tag": "slowest" },
+      "evidence": [{ "file": ".github/workflows/ci.yml", "line": 31, "note": "the test job" }]
+    },
+    { "id": "database", "type": "database", "start": 48, "duration": 22, "card": { "title": "Start Postgres", "subtitle": "Service container", "brand": "postgresql" } },
+    { "id": "unit", "type": "service", "start": 71, "duration": 64, "card": { "title": "Unit tests" } },
+    { "id": "browser", "type": "service", "start": 136, "duration": 192, "card": { "title": "Browser tests", "subtitle": "One worker" } },
+    { "id": "build", "type": "service", "start": 46, "duration": 118, "card": { "title": "Build the image", "brand": "docker" } },
+    { "id": "deploy", "type": "external", "start": 332, "duration": 78, "card": { "title": "Deploy", "subtitle": "After every check" } },
+    { "id": "smoke", "type": "service", "start": 410, "duration": 45, "card": { "title": "Smoke test", "subtitle": "After the run ends" } }
+  ],
+  "edges": [
+    { "id": "run-install", "from": "run", "to": "install" },
+    { "id": "run-lint", "from": "run", "to": "lint" },
+    { "id": "run-tests", "from": "run", "to": "tests" },
+    { "id": "tests-database", "from": "tests", "to": "database" },
+    { "id": "tests-unit", "from": "tests", "to": "unit" },
+    { "id": "tests-browser", "from": "tests", "to": "browser" },
+    { "id": "run-build", "from": "run", "to": "build" },
+    { "id": "run-deploy", "from": "run", "to": "deploy" },
+    { "id": "deploy-smoke", "from": "deploy", "to": "smoke", "kind": "async" }
+  ],
+  "views": [{ "id": "slow", "label": "The slow part", "caption": "The deploy waits for the browser tests", "nodes": ["tests", "browser", "deploy"] }],
+  "notes": [{ "title": "Where the time goes", "items": ["The browser tests run in one worker", "The image is ready 2.8 minutes before it is deployed"] }]
+}

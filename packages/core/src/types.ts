@@ -25,7 +25,7 @@ export type TableType = (typeof TABLE_TYPES)[number];
 export const NODE_TYPES = [...INFRA_TYPES, ...STATE_TYPES, ...TABLE_TYPES] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
-export const DIAGRAM_KINDS = ['architecture', 'dataflow', 'workflow', 'lifecycle', 'sequence', 'database'] as const;
+export const DIAGRAM_KINDS = ['architecture', 'dataflow', 'workflow', 'lifecycle', 'sequence', 'database', 'waterfall'] as const;
 export type DiagramKind = (typeof DIAGRAM_KINDS)[number];
 
 /** Kinds drawn as swimlanes: nodes sit in `lanes`, columns follow the flow. */
@@ -37,8 +37,11 @@ export const isCompactKind = (k: DiagramKind): k is (typeof COMPACT_KINDS)[numbe
 /** Whether the diagram's nodes render as compact cards: always in compact kinds, on request (`density`) elsewhere. */
 export const usesCompactCards = (d: { kind: DiagramKind; density?: 'compact' }) => isCompactKind(d.kind) || d.density === 'compact';
 
-/** Which way a diagram flows: only architecture and dataflow diagrams choose, the rest run left to right. */
-export const flowDirection = (d: { kind: DiagramKind; direction?: Direction }): Direction => ((d.kind === 'architecture' || d.kind === 'dataflow') && d.direction) || 'RIGHT';
+/** Kinds whose nodes sit in no frame: participants stand side by side, and spans are inside the span that started them. */
+export const hasGroups = (k: DiagramKind) => k !== 'sequence' && k !== 'waterfall';
+
+/** Which way a diagram flows: only architecture and dataflow diagrams choose, a waterfall's rows run down, the rest left to right. */
+export const flowDirection = (d: { kind: DiagramKind; direction?: Direction }): Direction => ((d.kind === 'architecture' || d.kind === 'dataflow') && d.direction) || (d.kind === 'waterfall' ? 'DOWN' : 'RIGHT');
 
 export type FooterIcon = 'region' | 'secure' | 'members';
 
@@ -81,7 +84,7 @@ export interface CardData {
   statsNote?: string;
   footer?: { left?: FooterItem; right?: FooterItem };
   cta?: { label: string; href?: string };
-  /** compact cards only (workflow, lifecycle, sequence): a short pill such as "human gate" */
+  /** compact cards and spans only: a short pill such as "human gate" */
   tag?: string;
 }
 
@@ -99,6 +102,9 @@ export interface DiagramNode {
   group?: string;
   /** workflow and lifecycle: the lane the node sits in */
   lane?: string;
+  /** waterfall: when the span starts, from the start of the whole, and how long it runs; in the diagram's `unit` */
+  start?: number;
+  duration?: number;
   card: CardData;
   evidence?: Evidence[];
 }
@@ -165,8 +171,13 @@ export interface DiagramView {
 
 export type Direction = 'RIGHT' | 'DOWN';
 
+export const TIME_UNITS = ['us', 'ms', 's', 'min', 'h', 'd'] as const;
+export type TimeUnit = (typeof TIME_UNITS)[number];
+
 export interface DiagramDraft {
   kind: DiagramKind;
+  /** waterfall: what `start` and `duration` are in; milliseconds when left out */
+  unit?: TimeUnit;
   /** architecture, dataflow and database: compact cards (title, subtitle, brand, tag) for wide or summary diagrams */
   density?: 'compact';
   title: string;
@@ -209,6 +220,7 @@ export interface LaidOutDiagram {
   /** where an edge's label sits, when the layout places it (else the route's midpoint) */
   labels?: Record<string, Point>;
   sequence?: SequenceLayout;
+  waterfall?: WaterfallLayout;
   /** set on a comparison: `draft` is then both versions in one (see `compareDiagrams`) */
   changes?: DiagramChanges;
 }
@@ -218,4 +230,20 @@ export interface SequenceLayout {
   lifelines: Record<string, { x: number; top: number; bottom: number }>;
   /** activation bars; depth > 0 is nested (self-calls) */
   activations: { participant: string; rect: Rect; depth: number }[];
+}
+
+export interface WaterfallLayout {
+  /** its marks, each a line from `top` to `bottom` under a label */
+  axis: { top: number; bottom: number; ticks: { x: number; label: string }[] };
+  spans: Record<string, SpanLayout>;
+}
+
+export interface SpanLayout {
+  depth: number;
+  /** when it runs */
+  bar: Rect;
+  /** when it ran in the earlier version of a comparison */
+  was?: Rect;
+  /** the x its time and tag are written from */
+  label: number;
 }

@@ -1,6 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, Copy, PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { CHANGE_LABELS, CHANGE_STATUSES, changeOf, columnBadges, countByType, countChanges, isRemoved, NULLABLE_MARK, relationOf, TYPE_LABELS, type Cardinality, type Change, type DiagramChanges, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence, type FieldChange, type RelationEnd, type TableColumn } from '@stackmap/core';
+import { CHANGE_LABELS, CHANGE_STATUSES, changeOf, columnBadges, countByType, countChanges, exactTime, isRemoved, NULLABLE_MARK, ownTime, relationOf, spanEnd, timeUnit, TYPE_LABELS, type Cardinality, type Change, type DiagramChanges, type DiagramDraft, type DiagramEdge, type DiagramNode, type Evidence, type FieldChange, type RelationEnd, type TableColumn } from '@stackmap/core';
 import { ChangePill, ChangeSign } from '../card/ChangeMark';
 import { RELATION_ENDS, RelationGlyph } from '../canvas/RelationEnd';
 import { focusCard } from '../canvas/SceneLayers';
@@ -338,6 +338,36 @@ function Connections({ node }: { node: DiagramNode }) {
   );
 }
 
+/** When a span of a waterfall runs, its part of the whole, and how long it waits for none of those it started. */
+function SpanTiming({ node }: { node: DiagramNode }) {
+  const { draft, changes } = useExplore();
+  const unit = timeUnit(draft);
+  const present = { ...draft, nodes: draft.nodes.filter((n) => !isRemoved(changes?.nodes, n.id) || n.id === node.id) };
+  const ids = new Set(present.nodes.map((n) => n.id));
+  present.edges = draft.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+  const [start, duration] = [node.start!, node.duration!];
+  const whole = Math.max(...present.nodes.map((n) => spanEnd({ start: n.start!, duration: n.duration! })));
+  const rows = [
+    ['Start', exactTime(start, unit)],
+    ['End', exactTime(spanEnd({ start, duration }), unit)],
+    ['Duration', exactTime(duration, unit)],
+    ...(whole > 0 ? [['Share of the whole', `${Number(((100 * duration) / whole).toPrecision(2))}%`]] : []),
+    ...(present.edges.some((e) => e.from === node.id) ? [['Own time', exactTime(ownTime(present, node.id), unit)]] : []),
+  ];
+  return (
+    <Section title="Timing">
+      <dl className="space-y-2 text-[13px]">
+        {rows.map(([name, value]) => (
+          <div key={name} className="flex justify-between gap-4">
+            <dt className="text-fg-muted">{name}</dt>
+            <dd className="text-fg tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Section>
+  );
+}
+
 function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () => void; toggle: ReactNode }) {
   const { draft, changes } = useExplore();
   const { card } = node;
@@ -379,6 +409,7 @@ function NodeDetail({ node, onClear, toggle }: { node: DiagramNode; onClear: () 
           <Fields label="What changed" fields={change.fields} />
         </Section>
       )}
+      {draft.kind === 'waterfall' && <SpanTiming node={node} />}
       {(details || card.cta?.href) && (
         <Section title="Details">
           {details && (
