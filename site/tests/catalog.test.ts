@@ -11,11 +11,11 @@ const jsonStems = (dir: string) =>
     .map((f) => f.replace(/\.json$/, ''));
 
 describe('example catalog', () => {
-  it('holds the sixteen diagrams the page promises: every gallery sample and every agent-written example', () => {
-    expect(EXAMPLES).toHaveLength(16);
+  it('holds every gallery sample and every agent-written example', () => {
+    expect(EXAMPLES).toHaveLength(17);
     expect(EXAMPLES.filter((e) => e.source === 'gallery').map((e) => e.key).sort()).toEqual(Object.keys(GALLERY).sort());
     expect(EXAMPLES.filter((e) => e.source === 'examples').map((e) => e.key).sort()).toEqual(jsonStems('../content/examples/').sort());
-    expect(new Set(EXAMPLES.map(id)).size).toBe(16);
+    expect(new Set(EXAMPLES.map(id)).size).toBe(17);
   });
 
   it('files each diagram under the kind it declares', () => {

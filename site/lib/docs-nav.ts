@@ -73,6 +73,7 @@ export const DOC_PAGES: DocPage[] = [
       s('nodes', 'Nodes'),
       s('cards', 'Cards'),
       s('card-parts', 'Card parts'),
+      s('columns', 'Columns'),
       s('evidence', 'Evidence'),
       s('source', 'Source links'),
       s('edges', 'Connections'),

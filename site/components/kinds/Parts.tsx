@@ -1,7 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { INFRA_TYPES, STATE_TYPES, type DiagramKind, type DiagramNode, type NodeType } from '@stackmap/core';
+import { INFRA_TYPES, STATE_TYPES, TABLE_TYPES, type DiagramKind, type DiagramNode, type NodeType } from '@stackmap/core';
 import { NodeCard } from '@stackmap/viewer/src/card/NodeCard';
+import { RELATION_ENDS, RelationGlyph } from '@stackmap/viewer/src/canvas/RelationEnd';
 import { StepCard } from '@stackmap/viewer/src/card/StepCard';
+import { TableCard } from '@stackmap/viewer/src/card/TableCard';
 import { TypeChip } from '@/components/ui/TypeChip';
 import type { KindPage } from '@/lib/kinds';
 
@@ -174,6 +176,37 @@ const VISUALS: Record<DiagramKind, ReactNode[]> = {
         <rect x="150" y="56" width="10" height="40" rx="2" fill="currentColor" fillOpacity="0.16" stroke="currentColor" />
       </svg>,
     ),
+  ],
+  database: [
+    <Chips key="t" types={TABLE_TYPES} />,
+    centred(
+      <Place x={38} y={12} w={320} h={156} scale={0.7}>
+        <TableCard
+          node={{
+            id: 'orders',
+            type: 'table',
+            card: { title: 'orders', columns: [{ name: 'id', type: 'uuid', pk: true }, { name: 'customer_id', type: 'uuid', fk: true }, { name: 'paid_at', type: 'timestamptz', nullable: true }] },
+          }}
+        />
+      </Place>,
+    ),
+    centred(
+      <div className="absolute inset-0 flex items-center justify-center font-mono text-[11.5px] text-fg">
+        <span className="rounded-md bg-panel px-2 py-1 shadow-[inset_0_0_0_1px_var(--sm-panel-border)]">customer_id</span>
+        <span className="-scale-x-100">
+          <RelationGlyph end="zero-or-many" />
+        </span>
+        <RelationGlyph end="one" />
+        <span className="rounded-md bg-panel px-2 py-1 shadow-[inset_0_0_0_1px_var(--sm-panel-border)]">id</span>
+      </div>,
+    ),
+    <div key="e" className="absolute inset-0 flex items-center justify-center gap-10">
+      {RELATION_ENDS.map((end) => (
+        <span key={end} className="scale-[1.75]">
+          <RelationGlyph end={end} />
+        </span>
+      ))}
+    </div>,
   ],
 };
 

@@ -13,7 +13,7 @@ export interface Entry {
 
 export const id = (e: Pick<Entry, 'source' | 'key'>) => `${e.source}-${e.key}`;
 
-/** An example's own page; its key alone, since the sixteen keys are unique across both sources. */
+/** An example's own page; its key alone, since the keys are unique across both sources. */
 export const exampleHref = (e: Pick<Entry, 'key'>) => `/examples/${e.key}`;
 
 const gallery = (key: string, kind: DiagramKind): Entry => ({ source: 'gallery', key, kind });
@@ -47,6 +47,7 @@ export const EXAMPLES: Entry[] = [
   ),
   gallery('cache-miss', 'sequence'),
   gallery('async-job', 'sequence'),
+  gallery('shop-tables', 'database'),
   agent('production-vpc', 'architecture', 'Turn this Mermaid into a stackmap diagram.'),
   agent(
     'bookshop',
@@ -62,4 +63,5 @@ export const SKILL_EXAMPLE: Record<DiagramKind, string> = {
   workflow: 'release.workflow',
   lifecycle: 'job.lifecycle',
   sequence: 'checkout.sequence',
+  database: 'issue-tracker.database',
 };

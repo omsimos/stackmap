@@ -11,7 +11,7 @@ import { spell } from '@/lib/words';
 
 export const metadata = pageMeta('/examples', {
   title: 'Examples',
-  description: 'Sixteen diagrams laid out by stackmap across its five kinds, five of them written by coding agents. Open any of them in the viewer.',
+  description: 'Seventeen diagrams laid out by stackmap across its six kinds, five of them written by coding agents. Open any of them in the viewer.',
 });
 
 const agents = EXAMPLES.filter((e) => e.prompt).length;

@@ -1,0 +1,18 @@
+{
+  "kind": "database",
+  "title": "Checkout",
+  "subtitle": "One checkout, as tables",
+  "nodes": [
+    { "id": "payments", "type": "table", "card": { "title": "payments", "subtitle": "One per order", "columns": [{ "name": "id", "type": "uuid", "pk": true }, { "name": "order_id", "type": "uuid", "fk": true, "unique": true }, { "name": "stripe_id", "type": "text", "unique": true }] } },
+    { "id": "order-items", "type": "table", "card": { "title": "order_items", "subtitle": "Lines of an order", "columns": [{ "name": "order_id", "type": "uuid", "pk": true, "fk": true }, { "name": "product_id", "type": "uuid", "pk": true, "fk": true }, { "name": "quantity", "type": "int" }] } },
+    { "id": "orders", "type": "table", "card": { "title": "orders", "subtitle": "Orders DB", "columns": [{ "name": "id", "type": "uuid", "pk": true }, { "name": "customer_id", "type": "uuid", "fk": true, "nullable": true }, { "name": "placed_at", "type": "timestamptz" }] } },
+    { "id": "products", "type": "table", "card": { "title": "products", "subtitle": "Catalog", "columns": [{ "name": "id", "type": "uuid", "pk": true }, { "name": "price", "type": "numeric" }] } },
+    { "id": "customers", "type": "table", "card": { "title": "customers", "subtitle": "Accounts", "columns": [{ "name": "id", "type": "uuid", "pk": true }, { "name": "email", "type": "citext", "unique": true }] } }
+  ],
+  "edges": [
+    { "id": "d1", "from": "payments", "to": "orders", "fromColumn": "order_id", "toColumn": "id" },
+    { "id": "d2", "from": "order-items", "to": "orders", "fromColumn": "order_id", "toColumn": "id" },
+    { "id": "d3", "from": "order-items", "to": "products", "fromColumn": "product_id", "toColumn": "id" },
+    { "id": "d4", "from": "orders", "to": "customers", "fromColumn": "customer_id", "toColumn": "id" }
+  ]
+}

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const KINDS = ['architecture', 'dataflow', 'workflow', 'lifecycle', 'sequence'];
+const KINDS = ['architecture', 'dataflow', 'workflow', 'lifecycle', 'sequence', 'database'];
 const ROUTES = ['/', '/docs', '/docs/viewer', '/docs/cli', '/docs/schema', '/docs/brands', ...KINDS.map((k) => `/docs/${k}`), '/examples', '/examples/food-delivery', '/examples/cache-miss'];
 
 function collectErrors(page: Page): string[] {
@@ -147,9 +147,9 @@ test('T still traces in the viewer after ticking a type in its filter', async ({
 test('the kind tabs swap the stage, by click and by arrow key', async ({ page }) => {
   await page.goto('/');
   const tabs = page.getByRole('tablist', { name: 'Diagram kinds' });
-  await tabs.getByRole('tab', { name: 'Sequence' }).click();
-  await expect(tabs.getByRole('tab', { name: 'Sequence' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('link', { name: /Sequence diagrams/ })).toHaveAttribute('href', '/docs/sequence');
+  await tabs.getByRole('tab', { name: 'Database' }).click();
+  await expect(tabs.getByRole('tab', { name: 'Database' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('link', { name: /Database diagrams/ })).toHaveAttribute('href', '/docs/database');
   await page.keyboard.press('ArrowRight');
   await expect(tabs.getByRole('tab', { name: 'Architecture' })).toHaveAttribute('aria-selected', 'true');
   await expect(tabs.getByRole('tab', { name: 'Architecture' })).toBeFocused();
@@ -177,7 +177,7 @@ test('the theme toggle flips the page and is remembered', async ({ page }) => {
 test('the gallery filters by kind and by agent, and a kind can be linked to', async ({ page }) => {
   await page.goto('/examples');
   const cards = page.locator('.ex-li:visible');
-  await expect(cards).toHaveCount(16);
+  await expect(cards).toHaveCount(17);
   const kinds = page.getByRole('group', { name: 'Filter by kind' });
   await kinds.getByRole('button', { name: /Sequence/ }).click();
   await expect(cards).toHaveCount(2);
@@ -386,7 +386,7 @@ test('the gallery’s filter follows the address when the nav link drops ?kind='
   await page.getByRole('navigation', { name: 'Site', exact: true }).getByRole('link', { name: 'Examples' }).click();
   await expect(page).toHaveURL(/\/examples$/);
   await expect(kinds.getByRole('button', { name: /^All/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.ex-li:visible')).toHaveCount(16);
+  await expect(page.locator('.ex-li:visible')).toHaveCount(17);
 });
 
 test('on a phone the docs sheet marks the section in view', async ({ browser }) => {
