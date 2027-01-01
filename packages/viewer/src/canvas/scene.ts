@@ -8,6 +8,7 @@ import {
   isRemoved,
   relationOf,
   roundedOrthogonalPath,
+  SPAN,
   type CardVariant,
   type Change,
   type DiagramKind,
@@ -62,6 +63,8 @@ export interface SceneCard {
   final: boolean;
   /** waterfall: where its bar is */
   span?: SpanLayout;
+  /** waterfall: where it is named, as a row can be wider than the stage */
+  name?: Rect;
   /** a comparison: what became of it */
   change?: Change;
 }
@@ -140,6 +143,11 @@ export interface Scene {
   unit?: TimeUnit;
   /** pill: a chip on the line; text: plain text above it (sequence messages) */
   labelStyle: 'pill' | 'text';
+}
+
+function nameOf({ nodes, waterfall }: LaidOutDiagram, id: string): Rect | undefined {
+  const [row, span] = [nodes[id], waterfall?.spans[id]];
+  return row && span && { ...row, x: row.x + SPAN.padX + span.depth * SPAN.indent, width: SPAN.tile + SPAN.gap + SPAN.text };
 }
 
 function need<T>(value: T | undefined, what: string): T {
@@ -256,6 +264,7 @@ export function toScene(d: LaidOutDiagram): Scene {
   const cards: SceneCard[] = d.draft.nodes.map((node) => ({
     node,
     rect: need(d.nodes[node.id], `node '${node.id}'`),
+    name: nameOf(d, node.id),
     final: (node.type === 'success' || node.type === 'failure') && !exits.has(node.id),
     span: d.waterfall?.spans[node.id],
     change: changeOf(d.changes?.nodes, node.id),

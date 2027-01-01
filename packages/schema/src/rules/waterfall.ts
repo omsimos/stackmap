@@ -1,4 +1,4 @@
-import { exactTime, formatTime, spanEnd, timeUnit, type DiagramDraft, type DiagramEdge, type DiagramNode, type SpanTimes } from '@stackmap/core';
+import { exactTime, formatTime, settled, spanEnd, timeUnit, type DiagramDraft, type DiagramEdge, type DiagramNode, type SpanTimes } from '@stackmap/core';
 import type { Diagnostic } from '../diagnostics';
 import { goesWith } from './fix-limits';
 
@@ -92,7 +92,7 @@ export function waterfallDiagnostics(d: DiagramDraft): Diagnostic[] {
     const [own, around] = [timesOf(n), timesOf(parent)];
     if (!own || !around || first.get(n.id) !== n) return;
     const children = starts.filter((e) => e.from === n.id);
-    if (own.start < around.start) {
+    if (settled(own.start) < settled(around.start)) {
       const late = spanEnd({ start: around.start, duration: -own.start });
       out.push(
         warning({

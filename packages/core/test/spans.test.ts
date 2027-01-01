@@ -54,6 +54,7 @@ it('ticks are round, evenly spaced, and run from 0 to no further than the end', 
   expect(timeTicks(1396, 8)).toEqual([0, 200, 400, 600, 800, 1000, 1200]);
   expect(timeTicks(0.3, 3)).toEqual([0, 0.1, 0.2, 0.3]);
   expect(timeTicks(0, 8)).toEqual([0]);
+  expect(timeTicks(Number.MIN_VALUE, 8)).toEqual([0]);
   await fc.assert(
     fc.property(fc.double({ min: 1e-6, max: 1e15, noNaN: true }), (end) => {
       const ticks = timeTicks(end, 8);

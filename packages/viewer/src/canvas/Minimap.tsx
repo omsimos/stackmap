@@ -1,4 +1,5 @@
 import { memo, useRef, type PointerEvent } from 'react';
+import { SPAN } from '@stackmap/core';
 import { PANEL_CLASS, PANEL_STYLE } from '../chrome/ui';
 import type { Emphasis } from '../explore/emphasis';
 import { edgeStroke } from './ArrowMarker';
@@ -46,7 +47,7 @@ const RadarLayer = memo(function RadarLayer({ scene, emphasis }: { scene: Scene;
             className="sm-minimap-card"
             data-dim={emphasis.nodes.get(card.node.id) === 'dim' || undefined}
             {...(card.span?.bar ?? card.rect)}
-            rx={card.span ? 4 : 14}
+            rx={card.span ? SPAN.barRadius : 14}
             style={{ fill: `var(--sm-${card.node.type}-accent)`, opacity: emphasis.nodes.get(card.node.id) === 'dim' ? 0.2 : 0.8 }}
           />
         ))}

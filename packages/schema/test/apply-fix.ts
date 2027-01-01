@@ -305,7 +305,7 @@ const RULES: Rule[] = [
     },
   ],
   [/^mark the edge ".+" "kind": "async" if nothing waits for it$/, (_, { input, diagnostic }) => [edited(input, [...pathOf(diagnostic.evidence.edge as string), 'kind'], 'async')]],
-  [/^subtract ([\d.e+-]+) from every "start"$/, ([, n], { d }) => [{ ...d, nodes: d.nodes.map((x) => ({ ...x, start: x.start! - Number(n) })) }]],
+  [/^subtract ([\d.e+-]+) from every "start"$/, ([, n], { d }) => [{ ...d, nodes: d.nodes.map((x) => (typeof x?.start === 'number' ? { ...x, start: x.start - Number(n) } : x)) }]],
   [/^use "group" instead$/, (_, { d, path }) => {
     const n = d.nodes[path[1] as number]!;
     const groups = d.groups?.some((g) => g.id === n.lane) ? d.groups : [...(d.groups ?? []), { id: n.lane!, label: 'x' }];

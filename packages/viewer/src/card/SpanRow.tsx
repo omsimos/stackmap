@@ -3,8 +3,6 @@ import { BrandIcon, hasBrand } from '../icons/BrandIcon';
 import { TypeIcon } from '../icons/TypeIcon';
 import { tintOf } from './CardParts';
 
-export const SPAN_BAR_RADIUS = 5;
-
 /**
  * A span of a waterfall, as wide as its diagram: icon tile, title and subtitle indented under the span that started
  * it, then its bar on the time axis with how long it ran and its tag. Geometry comes from the layout.
@@ -12,7 +10,7 @@ export const SPAN_BAR_RADIUS = 5;
 export function SpanRow({ node, row, span, unit = DEFAULT_TIME_UNIT }: { node: DiagramNode; row: Rect; span: SpanLayout; unit?: TimeUnit }) {
   const { type, card } = node;
   const tint = tintOf(type);
-  const inRow = (bar: Rect) => ({ left: bar.x - row.x, top: bar.y - row.y, width: bar.width, height: bar.height, borderRadius: Math.min(SPAN_BAR_RADIUS, bar.width / 2) });
+  const inRow = (bar: Rect) => ({ left: bar.x - row.x, top: bar.y - row.y, width: bar.width, height: bar.height, borderRadius: Math.min(SPAN.barRadius, bar.width / 2) });
   return (
     <div data-testid="span-row" data-node-id={node.id} data-type={type} className="relative font-sans" style={{ width: row.width, height: row.height }}>
       <div className="absolute inset-y-0 flex items-center" style={{ left: SPAN.padX + span.depth * SPAN.indent, gap: SPAN.gap }}>

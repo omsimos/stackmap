@@ -37,7 +37,7 @@ export const isCompactKind = (k: DiagramKind): k is (typeof COMPACT_KINDS)[numbe
 /** Whether the diagram's nodes render as compact cards: always in compact kinds, on request (`density`) elsewhere. */
 export const usesCompactCards = (d: { kind: DiagramKind; density?: 'compact' }) => isCompactKind(d.kind) || d.density === 'compact';
 
-/** Kinds whose nodes sit in no frame: participants stand side by side, and spans are inside the span that started them. */
+/** Whether nodes can sit in frames: participants stand side by side, and spans are inside the span that started them. */
 export const hasGroups = (k: DiagramKind) => k !== 'sequence' && k !== 'waterfall';
 
 /** Which way a diagram flows: only architecture and dataflow diagrams choose, a waterfall's rows run down, the rest left to right. */

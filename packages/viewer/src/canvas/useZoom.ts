@@ -16,11 +16,12 @@ export interface Camera {
   zoomIn(): void;
   zoomOut(): void;
   fit(): void;
-  centerOn(p: Point, opts?: MoveOptions): void;
+  /** `keep`: what stays on stage, at the least its left edge, where centring on `p` would push it off */
+  centerOn(p: Point, opts?: MoveOptions & { keep?: Rect }): void;
   /** Fit an arbitrary diagram-space rect (e.g. a view's members), never zooming past 100%. */
   fitRect(r: Rect): void;
   panBy(dx: number, dy: number, opts?: MoveOptions): void;
-  /** Pan the least distance that brings `r` fully on stage; no-op when it already is. */
+  /** Pan the least distance that brings `r` fully on stage, or its start where it doesn't fit; no-op when it already is. */
   ensureVisible(r: Rect): void;
 }
 
@@ -48,6 +49,8 @@ const zoomFilter = (wheel: WheelMode) => (event: WheelEvent & TouchEvent & Mouse
 };
 
 const duration = (opts?: MoveOptions) => (opts?.instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150);
+/** Kept between the edge of the stage and what the camera brings there, in px. */
+const STAGE_MARGIN = 24;
 const sizeOf = (el: HTMLElement): Size => ({ width: el.clientWidth, height: el.clientHeight });
 const toZoom = (t: Transform) => zoomIdentity.translate(t.x, t.y).scale(t.k);
 
@@ -151,7 +154,7 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
       fit: () => move((_, size) => fitTransform(content, size, { inset: CHROME_INSET })),
       // Centre between the chrome bands, not on the raw stage, so the node doesn't sit under the toolbar.
       centerOn: (p, opts) =>
-        move(({ k }, { width, height }) => ({ x: width / 2 - p.x * k, y: (height + CHROME_INSET.top - CHROME_INSET.bottom) / 2 - p.y * k, k }), opts),
+        move(({ k }, { width, height }) => ({ x: Math.max(width / 2 - p.x * k, opts?.keep ? STAGE_MARGIN - opts.keep.x * k : -Infinity), y: (height + CHROME_INSET.top - CHROME_INSET.bottom) / 2 - p.y * k, k }), opts),
       fitRect: (r) =>
         move((_, size) => {
           const t = fitTransform(r, size, { inset: CHROME_INSET });
@@ -163,12 +166,14 @@ export function useZoom(stageRef: RefObject<HTMLDivElement | null>, content: Rec
       ensureVisible: (r) =>
         move((from, size) => {
           const { k } = from;
-          const margin = 24 / k;
+          const margin = STAGE_MARGIN / k;
           const full = viewportRect(from, size);
           // Treat the overlay bands as off-screen so a focused card never ends up under the chrome.
           const v = { ...full, y: full.y + CHROME_INSET.top / k, height: full.height - (CHROME_INSET.top + CHROME_INSET.bottom) / k };
-          const shift = (lo: number, length: number, vlo: number, vlength: number) =>
-            lo - margin < vlo ? lo - margin - vlo : lo + length + margin > vlo + vlength ? lo + length + margin - (vlo + vlength) : 0;
+          const shift = (lo: number, length: number, vlo: number, vlength: number) => {
+            if (lo - margin < vlo || length + 2 * margin > vlength) return lo - margin - vlo;
+            return lo + length + margin > vlo + vlength ? lo + length + margin - (vlo + vlength) : 0;
+          };
           const dx = shift(r.x, r.width, v.x, v.width);
           const dy = shift(r.y, r.height, v.y, v.height);
           return dx || dy ? { x: from.x - dx * k, y: from.y - dy * k, k } : null;

@@ -160,6 +160,30 @@ describe('compareDiagrams', () => {
     expect(countChanges(changes)).toEqual({ added: 2, removed: 2, changed: 1 });
   });
 
+  describe('of waterfalls', () => {
+    const span = (id: string, start: number, duration: number, title = id) => node(id, { start, duration, card: { title } });
+    const trace = (nodes: DiagramNode[], edges: DiagramEdge[] = []) => draft(nodes, edges, { kind: 'waterfall' });
+
+    it('tells on the row when nothing waits for a span any more', () => {
+      const nodes = [span('a', 0, 10), span('b', 2, 3)];
+      const { changes } = compareDiagrams(trace(nodes, [edge('e', 'a', 'b')]), trace(nodes, [edge('e', 'a', 'b', { kind: 'async', tone: 'main' })]));
+      expect(changes.nodes).toEqual({ b: { status: 'changed', fields: [{ field: 'Waited for', before: 'yes', after: 'no' }, { field: 'Line tone', before: undefined, after: 'main' }] } });
+    });
+
+    it('tells apart two parents of one title', () => {
+      const nodes = [span('first', 0, 10, 'Retry'), span('second', 0, 10, 'Retry'), span('b', 2, 3)];
+      const { changes } = compareDiagrams(trace(nodes, [edge('e', 'first', 'b')]), trace(nodes, [edge('e', 'second', 'b')]));
+      expect(changes.nodes.b!.fields).toEqual([{ field: 'Started by', before: 'Retry (first)', after: 'Retry (second)' }]);
+    });
+
+    it('measures a removed span against the version it ran in', () => {
+      const before = trace([span('r', 0, 1000), span('p', 0, 900), span('q', 100, 300), span('z', 500, 100)], [edge('1', 'r', 'p'), edge('2', 'p', 'q'), edge('3', 'p', 'z')]);
+      const { changes } = compareDiagrams(before, trace([span('r', 0, 100), span('z', 50, 10)], [edge('3', 'r', 'z')]));
+      expect(changes.nodes.p).toEqual({ status: 'removed', part: { share: 0.9, own: 500 } });
+      expect(changes.nodes.q).toEqual({ status: 'removed', part: { share: 0.3 } });
+    });
+  });
+
   it('refuses two kinds', () => {
     expect(() => compareDiagrams(draft([node('a')]), draft([node('a')], [], { kind: 'workflow' }))).toThrow(/architecture diagram can't be compared with a workflow/);
   });

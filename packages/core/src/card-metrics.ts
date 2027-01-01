@@ -39,6 +39,7 @@ export const SPAN = {
   /** what is written after a bar: its time and tag */
   label: { gap: 8, time: 11.5, tag: 110, tagPad: 7 },
   radius: 10,
+  barRadius: 5,
 } as const;
 
 export type CardVariant = 'full' | 'compact' | 'table' | 'span';
