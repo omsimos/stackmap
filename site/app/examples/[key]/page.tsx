@@ -75,6 +75,7 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
             <span className="tnum">
               {draft.nodes.length} nodes · {draft.edges.length} connections
             </span>
+            {draft.illustrative && <span>Illustrative figures</span>}
             {e.prompt && <AgentMark />}
             <span className="exp-jump">
               <a href="#ask">{e.prompt ? 'See the request' : 'Ask for one like it'}</a>

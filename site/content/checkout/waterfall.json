@@ -2,6 +2,7 @@
   "kind": "waterfall",
   "title": "Checkout",
   "subtitle": "One checkout, as time spent",
+  "illustrative": true,
   "nodes": [
     { "id": "storefront", "type": "client", "start": 0, "duration": 640, "card": { "title": "Storefront", "subtitle": "Next.js" } },
     { "id": "api", "type": "service", "start": 24, "duration": 596, "card": { "title": "shop-api", "subtitle": "POST /checkout" } },
