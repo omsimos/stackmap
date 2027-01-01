@@ -318,16 +318,18 @@ test('the focused stage pans with arrows and zooms with + / - / 0', async ({ pag
   expect(await viewportOf(page)).toEqual(start);
 });
 
-for (const width of [360, 390, 500, 520, 640]) {
-  test(`the name of a picked card keeps clear of the zoom bar in a ${width}px window`, async ({ page }) => {
+for (const width of [360, 390, 447, 448, 500, 511, 512, 535, 536, 640]) {
+  test(`the toolbar, the zoom bar and the name of what is picked keep clear of each other in a ${width}px window`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto('/?page=checkout-trace');
+    await page.goto('/?page=checkout-trace#route=checkout~payment');
     await settle(page);
-    await card(page, 'payment').click();
-    await settle(page);
+    const stage = (await page.getByRole('tabpanel', { name: 'Diagram' }).boundingBox())!;
+    const last = (await page.getByRole('button', { name: 'Export' }).boundingBox())!;
+    expect(last.x + last.width).toBeLessThan(stage.x + stage.width);
     const pill = (await inspector(page).boundingBox())!;
     const minimap = (await page.getByRole('button', { name: 'Toggle minimap (M)' }).boundingBox())!;
     const overlap = pill.x < minimap.x + minimap.width && pill.y < minimap.y + minimap.height && pill.y + pill.height > minimap.y;
+    expect(pill.width).toBeGreaterThan(220);
     expect(overlap).toBe(false);
   });
 }

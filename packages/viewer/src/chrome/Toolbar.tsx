@@ -125,7 +125,7 @@ export function Toolbar({
       ref={root}
       // A click on a popover's padding leaves focus in here, where an embedded viewer still hears its keys.
       tabIndex={-1}
-      className={`${PANEL_CLASS} relative flex shrink-0 items-center gap-0.5 p-1.5 outline-none @max-md:shrink @max-md:flex-wrap`}
+      className={`${PANEL_CLASS} relative flex shrink-0 items-center gap-0.5 p-1.5 outline-none @max-lg:shrink @max-lg:flex-wrap`}
       style={PANEL_STYLE}
     >
       {hidden ? (
@@ -181,7 +181,7 @@ export function Toolbar({
             </IconButton>
           )}
           {/* A phone's toolbar has no room for these; Z and H still work there with a keyboard. */}
-          <span className="contents @max-md:hidden">
+          <span className="contents @max-lg:hidden">
             {onFocus && (
               <IconButton label={focused ? 'Leave focus (Z)' : 'Focus on the canvas (Z)'} pressed={focused} onClick={onFocus}>
                 <Focus size={17} strokeWidth={1.75} />
