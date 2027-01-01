@@ -533,3 +533,14 @@ test('a page looks the same reached from the others as opened on its own', async
     expect(now.filter((l, i) => l !== alone.get(path)![i]), path).toEqual([]);
   }
 });
+
+test('an example links down to its request and its JSON', async ({ page }) => {
+  for (const [key, ask] of [['food-delivery', 'See the request'], ['cache-miss', 'Ask for one like it']] as const) {
+    await page.goto(`/examples/${key}`);
+    for (const [link, target] of [[ask, 'ask'], ['View the JSON', 'json']] as const) {
+      await page.getByRole('link', { name: link, exact: true }).click();
+      await expect(page.locator(`#${target} h2`)).toBeInViewport();
+      await expect(page).toHaveURL(new RegExp(`#${target}$`));
+    }
+  }
+});

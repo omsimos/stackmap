@@ -76,6 +76,10 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
               {draft.nodes.length} nodes · {draft.edges.length} connections
             </span>
             {e.prompt && <AgentMark />}
+            <span className="exp-jump">
+              <a href="#ask">{e.prompt ? 'See the request' : 'Ask for one like it'}</a>
+              <a href="#json">View the JSON</a>
+            </span>
           </p>
         </header>
         <ExampleViewer
@@ -88,7 +92,7 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
           }}
         />
         <div className="exp-cols">
-          <section className="exp-ask">
+          <section className="exp-ask" id="ask">
             {e.prompt ? (
               <>
                 <h2 className="exp-h2">What the agent was asked</h2>
@@ -107,7 +111,7 @@ export default async function ExamplePage({ params }: PageProps<'/examples/[key]
               Read about {label.toLowerCase()} diagrams
             </ArrowLink>
           </section>
-          <section className="exp-json">
+          <section className="exp-json" id="json">
             <h2 className="exp-h2">The JSON</h2>
             <JsonCode file={`${e.key}/diagram.json`} code={code} />
           </section>
