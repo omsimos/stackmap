@@ -132,7 +132,7 @@ export default function QuickStartPage() {
         </div>
         <div className="fact">
           <h3>No coordinates</h3>
-          <p>stackmap lays everything out: ELK for architecture and dataflow, and its own layout for lanes and sequences. The same JSON always gives the same file.</p>
+          <p>stackmap lays everything out: ELK for architecture, dataflow and database, and its own layout for lanes, sequences and waterfalls. The same JSON always gives the same file.</p>
         </div>
       </div>
 

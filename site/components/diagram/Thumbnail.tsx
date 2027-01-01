@@ -1,4 +1,4 @@
-import type { LaidOutDiagram, Rect } from '@stackmap/core';
+import { SPAN, type LaidOutDiagram, type Rect } from '@stackmap/core';
 import { toScene } from '@stackmap/viewer/src/canvas/scene';
 
 const PAD = 40;
@@ -28,7 +28,7 @@ export function Thumbnail({ diagram }: { diagram: LaidOutDiagram }) {
         <polyline key={e.id} points={e.points.map((p) => `${p.x},${p.y}`).join(' ')} vectorEffect="non-scaling-stroke" style={{ fill: 'none', stroke: 'var(--sm-edge)' }} />
       ))}
       {scene.cards.map((c) => (
-        <rect key={c.node.id} {...box(c.span?.bar ?? c.rect)} rx={c.span ? 5 : 14} style={{ fill: `var(--sm-${c.node.type}-accent)`, fillOpacity: 0.55 }} />
+        <rect key={c.node.id} {...box(c.span?.bar ?? c.rect)} rx={c.span ? SPAN.barRadius : 14} style={{ fill: `var(--sm-${c.node.type}-accent)`, fillOpacity: 0.55 }} />
       ))}
     </svg>
   );
