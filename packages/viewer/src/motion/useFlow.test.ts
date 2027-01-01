@@ -24,7 +24,7 @@ const x = { a: 0, d: 0, b: 300, c: 600 } as Record<string, number>;
 const scene = {
   kind: 'architecture',
   direction: 'RIGHT',
-  compact: false,
+  variant: 'full',
   activations: [],
   cards: draft.nodes.map((node) => ({ node, rect: { x: x[node.id]!, y: 0, width: 100, height: 50 } })),
   edges: draft.edges.map((e) => ({ ...e, kind: e.kind ?? 'sync', points: [{ x: x[e.from]! + 100, y: 25 }, { x: x[e.to]!, y: 25 }] })),

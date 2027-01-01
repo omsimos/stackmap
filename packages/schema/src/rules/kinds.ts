@@ -1,12 +1,14 @@
 import {
   assignColumns,
   backEdges,
+  cardVariant,
   INFRA_TYPES,
   isCompactKind,
   isLaneKind,
   phaseViolations,
   STATE_TYPES,
-  usesCompactCards,
+  TABLE_TYPES,
+  type CardVariant,
   type DiagramDraft,
   type DiagramKind,
   type DiagramNode,
@@ -31,28 +33,37 @@ const warning = (...finding: Parameters<typeof error>): Diagnostic => ({ ...erro
 
 // The state a component most often stands for, and back: the fix names a concrete type, not just the list.
 const STATE_FOR: Partial<Record<NodeType, NodeType>> = { client: 'start', external: 'neutral', security: 'decision', queue: 'waiting' };
-const INFRA_FOR: Partial<Record<NodeType, NodeType>> = { start: 'client', active: 'service', waiting: 'queue', decision: 'security', success: 'service', failure: 'external', neutral: 'external' };
+const INFRA_FOR: Partial<Record<NodeType, NodeType>> = { table: 'database', join: 'database', lookup: 'database', view: 'database', start: 'client', active: 'service', waiting: 'queue', decision: 'security', success: 'service', failure: 'external', neutral: 'external' };
 
-export const nodeTypes = (kind: DiagramKind): readonly NodeType[] => (kind === 'lifecycle' ? STATE_TYPES : INFRA_TYPES);
+export const nodeTypes = (kind: DiagramKind): readonly NodeType[] => (kind === 'lifecycle' ? STATE_TYPES : kind === 'database' ? TABLE_TYPES : INFRA_TYPES);
+/** The type of this kind that comes closest to one of another. */
+const nearestType = (kind: DiagramKind, type: NodeType): NodeType | undefined => (kind === 'database' ? 'table' : (kind === 'lifecycle' ? STATE_FOR : INFRA_FOR)[type]);
 
-const COMPACT_ONLY_SECTIONS = ['rows', 'stats', 'statsNote', 'footer', 'cta'] as const;
+const SECTIONS = ['rows', 'columns', 'stats', 'statsNote', 'footer', 'cta'] as const;
+const SHOWN: Record<CardVariant, readonly (typeof SECTIONS)[number][]> = {
+  full: ['rows', 'stats', 'statsNote', 'footer', 'cta'],
+  table: ['columns', 'footer'],
+  compact: [],
+};
+const RELATION_FIELDS = ['fromColumn', 'toColumn', 'cardinality'] as const;
 
 /** Rules that depend on the diagram kind: lanes, phases, compact cards and the node types each kind uses. */
 export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
   const out: Diagnostic[] = [];
   const lanes = isLaneKind(d.kind);
-  const compact = usesCompactCards(d);
+  const variant = cardVariant(d);
+  const roomy = cardVariant({ kind: d.kind });
   const types = nodeTypes(d.kind);
   const laneIds = (d.lanes ?? []).map((l) => l.id);
   const staged = stagedNodes(d);
-  const hasSection = (n: DiagramNode) => COMPACT_ONLY_SECTIONS.some((section) => n.card[section] !== undefined);
+  const hidden = (n: DiagramNode, as: CardVariant) => SECTIONS.filter((section) => n.card[section] !== undefined && !SHOWN[as].includes(section));
   // The other density has to take every card as it is, or the fix would only trade one error for others.
-  const canBeFull = d.density === 'compact' && !isCompactKind(d.kind) && d.nodes.every((n) => n.card.tag === undefined && showsAll(n.card, 'full'));
-  const canBeCompact = !compact && d.nodes.every((n) => !hasSection(n) && showsAll(n.card, 'compact'));
+  const canBeFull = d.density === 'compact' && !isCompactKind(d.kind) && d.nodes.every((n) => n.card.tag === undefined && !hidden(n, roomy).length && showsAll(n.card, roomy));
+  const canBeCompact = variant !== 'compact' && d.nodes.every((n) => !hidden(n, 'compact').length && showsAll(n.card, 'compact'));
 
   d.nodes.forEach((n, i) => {
     if (!types.includes(n.type)) {
-      const near = (d.kind === 'lifecycle' ? STATE_FOR : INFRA_FOR)[n.type];
+      const near = nearestType(d.kind, n.type);
       out.push(
         error('semantics/type-for-kind', `/nodes/${i}/type`, `A ${d.kind} diagram has no "${n.type}" nodes`, { type: n.type, kind: d.kind, allowed: types }, [
           ...(near ? [`use "${near}"`] : []),
@@ -67,20 +78,17 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
     }
     if (!lanes && n.lane !== undefined)
       out.push(error('semantics/lane-for-kind', `/nodes/${i}/lane`, `Only workflow and lifecycle nodes sit in lanes`, { kind: d.kind }, ['remove "lane"', ...(d.kind === 'sequence' || staged.has(n.id) ? [] : ['use "group" instead'])]));
-    if (compact) {
-      for (const section of COMPACT_ONLY_SECTIONS) {
-        if (n.card[section] !== undefined)
-          out.push(
-            error('semantics/card-section-for-kind', `/nodes/${i}/card/${section}`, `${isCompactKind(d.kind) ? d.kind : 'Compact'} cards show no ${section}`, { section, kind: d.kind }, [
-              `remove "${section}"`,
-              'move the detail into an evidence note',
-              ...(canBeFull ? ['remove "density" to use full cards'] : []),
-            ]),
-          );
-      }
-    } else if (n.card.tag !== undefined) {
+    for (const section of hidden(n, variant))
+      out.push(
+        error('semantics/card-section-for-kind', `/nodes/${i}/card/${section}`, `${d.density && !isCompactKind(d.kind) ? 'Compact' : d.kind} cards show no ${section}`, { section, kind: d.kind }, [
+          `remove "${section}"`,
+          'move the detail into an evidence note',
+          ...(canBeFull ? ['remove "density" to use full cards'] : []),
+        ]),
+      );
+    if (variant !== 'compact' && n.card.tag !== undefined) {
       out.push(error('semantics/tag-for-kind', `/nodes/${i}/card/tag`, 'Only compact cards show a tag', { kind: d.kind }, [
-        ...(takesRow(n.card, n.card.tag) ? ['move it into a card row'] : []),
+        ...(variant === 'full' && takesRow(n.card, n.card.tag) ? ['move it into a card row'] : []),
         'remove "tag"',
         ...(canBeCompact ? ['set "density": "compact"'] : []),
       ]));
@@ -118,7 +126,7 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
   }
 
-  if ((lanes || d.kind === 'sequence') && d.direction !== undefined)
+  if ((lanes || d.kind === 'sequence' || d.kind === 'database') && d.direction !== undefined)
     out.push(
       warning('semantics/direction-ignored', '/direction', `${d.kind} diagrams always flow left to right${d.kind === 'sequence' ? ' and top to bottom' : ''}`, { kind: d.kind }, ['remove "direction"']),
     );
@@ -142,7 +150,20 @@ export function kindDiagnostics(d: DiagramDraft): Diagnostic[] {
     });
   }
 
-  out.push(...phaseDiagnostics(d));
+  d.edges.forEach((e, i) => {
+    if (d.kind === 'database') {
+      if (e.kind !== undefined && e.kind !== 'sync')
+        out.push(error('semantics/edge-kind-for-kind', `/edges/${i}/kind`, `A relation between tables is never "${e.kind}"`, { id: e.id, kind: d.kind }, ['remove "kind"']));
+      return;
+    }
+    for (const field of RELATION_FIELDS)
+      if (e[field] !== undefined)
+        out.push(error('semantics/relation-for-kind', `/edges/${i}/${field}`, `Only the relations of a database diagram have a "${field}"`, { id: e.id, kind: d.kind }, [`remove "${field}"`]));
+  });
+
+  if (d.kind === 'database' && d.phases)
+    out.push(error('semantics/phases-for-kind', '/phases', 'Database diagrams have no phases', { kind: d.kind }, ['remove "phases"']));
+  else out.push(...phaseDiagnostics(d));
   if (lanes && d.lanes?.length) out.push(...laneGroupDiagnostics(d));
   if (d.kind === 'sequence') out.push(...sequenceDiagnostics(d));
   return out;

@@ -506,6 +506,111 @@ export const asyncJob: DiagramDraft = {
   ],
 };
 
+// stackmap's own: every table type, a join table, a table that references itself, a one-to-one and an optional reference.
+export const shopTables: DiagramDraft = {
+  kind: 'database',
+  title: 'Shop tables',
+  subtitle: 'Orders, catalog and payments',
+  groups: [
+    { id: 'sales', label: 'Sales' },
+    { id: 'catalog', label: 'Catalog' },
+  ],
+  nodes: [
+    {
+      id: 'payments',
+      type: 'table',
+      group: 'sales',
+      card: {
+        title: 'payments',
+        subtitle: 'One per order',
+        columns: [
+          { name: 'id', type: 'uuid', pk: true },
+          { name: 'order_id', type: 'uuid', fk: true, unique: true },
+          { name: 'provider_ref', type: 'text', unique: true },
+          { name: 'paid_at', type: 'timestamptz', nullable: true },
+        ],
+      },
+    },
+    {
+      id: 'order-items',
+      type: 'table',
+      group: 'sales',
+      card: {
+        title: 'order_items',
+        subtitle: 'Lines of an order',
+        columns: [
+          { name: 'order_id', type: 'uuid', pk: true, fk: true },
+          { name: 'product_id', type: 'uuid', pk: true, fk: true },
+          { name: 'quantity', type: 'int' },
+          { name: 'unit_price', type: 'numeric(10,2)' },
+        ],
+      },
+    },
+    {
+      id: 'orders',
+      type: 'table',
+      group: 'sales',
+      card: {
+        title: 'orders',
+        subtitle: 'public schema',
+        brand: 'postgresql',
+        columns: [
+          { name: 'id', type: 'uuid', pk: true },
+          { name: 'customer_id', type: 'uuid', fk: true },
+          { name: 'coupon_id', type: 'uuid', fk: true, nullable: true },
+          { name: 'status', type: 'text', fk: true },
+          { name: 'placed_at', type: 'timestamptz' },
+        ],
+        footer: { left: { text: 'Partitioned by month' } },
+      },
+    },
+    {
+      id: 'customers',
+      type: 'table',
+      card: {
+        title: 'customers',
+        columns: [
+          { name: 'id', type: 'uuid', pk: true },
+          { name: 'email', type: 'citext', unique: true },
+          { name: 'name', type: 'text', nullable: true },
+        ],
+      },
+    },
+    { id: 'coupons', type: 'table', card: { title: 'coupons', columns: [{ name: 'id', type: 'uuid', pk: true }, { name: 'code', type: 'text', unique: true }, { name: 'percent_off', type: 'int' }] } },
+    { id: 'order-status', type: 'lookup', card: { title: 'order_status', columns: [{ name: 'code', type: 'text', pk: true }, { name: 'label', type: 'text' }] } },
+    { id: 'product-categories', type: 'join', group: 'catalog', card: { title: 'product_categories', columns: [{ name: 'product_id', type: 'uuid', pk: true, fk: true }, { name: 'category_id', type: 'uuid', pk: true, fk: true }] } },
+    {
+      id: 'products',
+      type: 'table',
+      group: 'catalog',
+      card: { title: 'products', columns: [{ name: 'id', type: 'uuid', pk: true }, { name: 'sku', type: 'text', unique: true }, { name: 'name', type: 'text' }, { name: 'price', type: 'numeric(10,2)' }] },
+    },
+    {
+      id: 'categories',
+      type: 'table',
+      group: 'catalog',
+      card: { title: 'categories', columns: [{ name: 'id', type: 'uuid', pk: true }, { name: 'parent_id', type: 'uuid', fk: true, nullable: true }, { name: 'name', type: 'text' }] },
+    },
+    { id: 'daily-sales', type: 'view', card: { title: 'daily_sales', subtitle: 'Materialized, hourly', columns: [{ name: 'day', type: 'date' }, { name: 'product_id', type: 'uuid' }, { name: 'revenue', type: 'numeric' }] } },
+  ],
+  edges: [
+    { id: 'payments-orders', from: 'payments', to: 'orders', fromColumn: 'order_id', toColumn: 'id' },
+    { id: 'items-orders', from: 'order-items', to: 'orders', fromColumn: 'order_id', toColumn: 'id' },
+    { id: 'items-products', from: 'order-items', to: 'products', fromColumn: 'product_id', toColumn: 'id' },
+    { id: 'orders-customers', from: 'orders', to: 'customers', fromColumn: 'customer_id', toColumn: 'id' },
+    { id: 'orders-coupons', from: 'orders', to: 'coupons', fromColumn: 'coupon_id', toColumn: 'id' },
+    { id: 'orders-status', from: 'orders', to: 'order-status', fromColumn: 'status', toColumn: 'code' },
+    { id: 'pc-products', from: 'product-categories', to: 'products', fromColumn: 'product_id', toColumn: 'id' },
+    { id: 'pc-categories', from: 'product-categories', to: 'categories', fromColumn: 'category_id', toColumn: 'id' },
+    { id: 'categories-parent', from: 'categories', to: 'categories', fromColumn: 'parent_id', toColumn: 'id' },
+    { id: 'sales-products', from: 'daily-sales', to: 'products', fromColumn: 'product_id', toColumn: 'id' },
+  ],
+  views: [
+    { id: 'checkout', label: 'Placing an order', caption: 'An order, its lines and its one payment', nodes: ['orders', 'order-items', 'payments', 'customers', 'order-status'] },
+    { id: 'catalog', label: 'Catalog', caption: 'Products sit in any number of nested categories', nodes: ['products', 'product-categories', 'categories'] },
+  ],
+};
+
 export const GALLERY = {
   'release-delivery': releaseDelivery,
   'incident-response': incidentResponse,
@@ -518,4 +623,5 @@ export const GALLERY = {
   'event-stream': eventStream,
   'cache-miss': cacheMiss,
   'async-job': asyncJob,
+  'shop-tables': shopTables,
 } as const satisfies Record<string, DiagramDraft>;

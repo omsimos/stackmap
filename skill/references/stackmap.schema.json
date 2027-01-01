@@ -13,11 +13,12 @@
         "dataflow",
         "workflow",
         "lifecycle",
-        "sequence"
+        "sequence",
+        "database"
       ]
     },
     "density": {
-      "description": "Architecture and dataflow: compact cards (title, subtitle, brand, tag) for long chains or summaries.",
+      "description": "Architecture, dataflow and database: compact cards (title, subtitle, brand, tag) for long chains or summaries.",
       "type": "string",
       "enum": [
         "compact"
@@ -46,7 +47,7 @@
       "additionalProperties": false
     },
     "direction": {
-      "description": "Layout flow. Default RIGHT; prefer DOWN for tiered/grouped diagrams.",
+      "description": "Layout flow. Default RIGHT; prefer DOWN for tiered/grouped diagrams. Architecture and dataflow only.",
       "type": "string",
       "enum": [
         "RIGHT",
@@ -186,9 +187,13 @@
               "decision",
               "success",
               "failure",
-              "neutral"
+              "neutral",
+              "table",
+              "join",
+              "lookup",
+              "view"
             ],
-            "description": "Sets the card color. Never color by brand. Lifecycle diagrams use the state types (start, active, waiting, decision, success, failure, neutral); every other kind uses the component types."
+            "description": "Sets the card color. Never color by brand. Lifecycle diagrams use the state types (start, active, waiting, decision, success, failure, neutral) and database diagrams the table types (table, join, lookup, view); every other kind uses the component types."
           },
           "group": {
             "description": "Id of the group the node sits in.",
@@ -238,6 +243,43 @@
                   "required": [
                     "label",
                     "value"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "columns": {
+                "description": "Database only: the table's columns, in order.",
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
+                    },
+                    "type": {
+                      "description": "As the database names it, e.g. \"timestamptz\".",
+                      "type": "string",
+                      "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
+                    },
+                    "pk": {
+                      "description": "Part of the primary key.",
+                      "type": "boolean"
+                    },
+                    "fk": {
+                      "description": "A foreign key.",
+                      "type": "boolean"
+                    },
+                    "unique": {
+                      "type": "boolean"
+                    },
+                    "nullable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name"
                   ],
                   "additionalProperties": false
                 }
@@ -426,6 +468,26 @@
               "security",
               "error"
             ]
+          },
+          "fromColumn": {
+            "description": "Database only: the joined column of the `from` table, by name.",
+            "type": "string",
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
+          },
+          "toColumn": {
+            "description": "Database only: the joined column of the `to` table, by name.",
+            "type": "string",
+            "pattern": "[^\\s\\u007f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\uffa0\\ufff0-\\ufffb]"
+          },
+          "cardinality": {
+            "description": "Database only, read from → to. Left out, it follows from the columns: many-to-one from a foreign key, one-to-one where that column is unique.",
+            "type": "string",
+            "enum": [
+              "many-to-one",
+              "one-to-one",
+              "one-to-many",
+              "many-to-many"
+            ]
           }
         },
         "required": [
@@ -435,7 +497,7 @@
         ],
         "additionalProperties": false
       },
-      "description": "Connections. In a sequence, the messages, in time order."
+      "description": "Connections. In a sequence, the messages, in time order; in a database, the relations, from the table that holds the foreign key."
     },
     "views": {
       "maxItems": 50,

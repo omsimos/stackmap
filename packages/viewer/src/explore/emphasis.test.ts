@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DiagramDraft } from '@stackmap/core';
+import { GALLERY } from '@stackmap/core/gallery';
 import { emphasis, searchMatches } from './emphasis';
 import { buildGraph } from './graph';
 import { INITIAL } from './state';
@@ -95,6 +96,10 @@ describe('emphasis', () => {
 });
 
 describe('searchMatches', () => {
+  it('finds the tables that have a column', () => {
+    expect(searchMatches(GALLERY['shop-tables'], 'coupon_id').map((n) => n.id)).toEqual(['orders']);
+  });
+
   it('matches title, subtitle, id and type label; title prefixes first', () => {
     expect(searchMatches(draft, 'p').map((n) => n.id)).toEqual(['db', 'web', 'api']);
     expect(searchMatches(draft, 'ORDERS').map((n) => n.id)).toEqual(['api']);

@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { COMPACT_KINDS, DIAGRAM_KINDS, INFRA_TYPES, isLaneKind, STATE_TYPES, type CardData, type DiagramDraft, type DiagramEdge, type DiagramKind, type DiagramNode } from '@stackmap/core';
+import { CARDINALITIES, COMPACT_KINDS, DIAGRAM_KINDS, INFRA_TYPES, isLaneKind, STATE_TYPES, TABLE_TYPES, type CardData, type DiagramDraft, type DiagramEdge, type DiagramKind, type DiagramNode } from '@stackmap/core';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -11,17 +11,22 @@ const dropUndefined = <T extends object>(o: T): T => Object.fromEntries(Object.e
 const rare = 6;
 
 const footerItem = fc.record({ text: word });
-const card = (compact: boolean): fc.Arbitrary<CardData> => {
-  const section = compact ? 12 : 2;
+const columnName = fc.constantFrom('id', 'user_id', 'order_id', 'email', 'created_at', 'the_primary_replica_of_the_orders_database');
+const column = fc
+  .record({ name: columnName, type: maybe(fc.constantFrom('uuid', 'timestamptz', 'character varying(255) collate "C"')), pk: maybe(fc.boolean(), 3), fk: maybe(fc.boolean(), 3), unique: maybe(fc.boolean(), 3), nullable: maybe(fc.boolean(), 3) })
+  .map(dropUndefined);
+const card = (compact: boolean, table: boolean): fc.Arbitrary<CardData> => {
+  const section = compact || table ? 12 : 2;
   return fc
     .record({
       title: word,
       subtitle: maybe(word),
       brand: maybe(fc.constantFrom('postgresql', 'postgres', 'nothing-like-it'), rare),
       rows: maybe(fc.array(fc.record({ label: word, value: word }), { maxLength: 6 }), section),
+      columns: maybe(fc.oneof({ weight: 3, arbitrary: fc.uniqueArray(column, { maxLength: 5, selector: (c) => c.name }) }, { weight: 1, arbitrary: fc.array(column, { maxLength: 3 }) }), table && !compact ? 1 : 30),
       stats: maybe(fc.array(fc.record({ value: word, label: word }), { maxLength: 3 }), section),
       statsNote: maybe(word, section),
-      footer: maybe(fc.record({ left: maybe(footerItem), right: maybe(footerItem) }).map(dropUndefined), section),
+      footer: maybe(fc.record({ left: maybe(footerItem), right: maybe(footerItem) }).map(dropUndefined), compact ? 12 : 2),
       cta: maybe(fc.record({ label: word }), section),
       tag: maybe(word, compact ? 2 : 12),
     })
@@ -39,8 +44,9 @@ export const draftOf = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
       const lane = isLaneKind(n.kind);
       const compact = (COMPACT_KINDS as readonly string[]).includes(n.kind) || n.dense;
       const [nodeIds, edgeIds, groupIds, laneIds] = [idsUpTo(n.nodes, 'n'), idsUpTo(n.edges, 'e'), idsUpTo(n.kind === 'sequence' ? 0 : n.groups, 'group-'), idsUpTo(n.lanes, 'lane-')];
-      const types = n.kind === 'lifecycle' ? STATE_TYPES : INFRA_TYPES;
-      const type = fc.oneof({ weight: 20, arbitrary: fc.constantFrom(...types) }, { weight: 1, arbitrary: fc.constantFrom(...STATE_TYPES, ...INFRA_TYPES) });
+      const database = n.kind === 'database';
+      const types = n.kind === 'lifecycle' ? STATE_TYPES : database ? TABLE_TYPES : INFRA_TYPES;
+      const type = fc.oneof({ weight: 20, arbitrary: fc.constantFrom(...types) }, { weight: 1, arbitrary: fc.constantFrom(...STATE_TYPES, ...INFRA_TYPES, ...TABLE_TYPES) });
       const node = (id: string): fc.Arbitrary<DiagramNode> =>
         fc
           .record({
@@ -48,12 +54,12 @@ export const draftOf = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
             type,
             group: groupIds.length ? maybe(mostly(groupIds, 'group')) : maybe(fc.constant('group'), 30),
             lane: lane ? fc.option(mostly(laneIds, 'lane'), { nil: undefined, freq: 20 }) : maybe(fc.constant('lane-0'), 30),
-            card: card(compact),
+            card: card(compact, database),
             evidence: maybe(fc.array(fc.record({ file: fc.constantFrom('src/api.ts', 'infra/main.tf'), line: maybe(fc.integer({ min: 1, max: 900 })), note: maybe(word) }).map(dropUndefined), { maxLength: 2 }), rare),
           })
           .map(dropUndefined);
       const edge = (id: string): fc.Arbitrary<DiagramEdge> =>
-        fc.record({ id: fc.constant(id), from: mostly(nodeIds, 'n9'), to: mostly(nodeIds, 'node'), label: maybe(shortWord, 3), kind: maybe(fc.constantFrom('sync' as const, 'async' as const, 'return' as const)) }).map(dropUndefined);
+        fc.record({ id: fc.constant(id), from: mostly(nodeIds, 'n9'), to: mostly(nodeIds, 'node'), label: maybe(shortWord, 3), kind: maybe(fc.constantFrom('sync' as const, 'async' as const, 'return' as const), database ? 12 : 1), fromColumn: maybe(columnName, database ? 1 : 40), toColumn: maybe(columnName, database ? 1 : 40), cardinality: maybe(fc.constantFrom(...CARDINALITIES), database ? 1 : 40) }).map(dropUndefined);
       const members = (ids: string[], stray: string) => (ids.length ? fc.array(mostly(ids, stray), { maxLength: 4 }) : fc.constant([]));
       return fc
         .record({

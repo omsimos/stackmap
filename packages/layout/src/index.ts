@@ -1,5 +1,5 @@
-import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
-import { cardSize, isLaneKind, measureText, round, usesCompactCards, type DiagramDraft, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
+import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
+import { CARD, cardSize, cardVariant, columnCentre, flowDirection, isLaneKind, measureText, relationOf, round, type CardVariant, type DiagramDraft, type DiagramEdge, type DiagramGroup, type Direction, type LaidOutDiagram, type Point, type Rect } from '@stackmap/core';
 import { createElk } from './elk';
 import { isLarge, LARGE_LAYOUT, reversedEdges, stagePartitions } from './graph';
 import { boundsWithLabels, placeLabels } from './labels';
@@ -21,6 +21,8 @@ const GROUP_LAYER_GAP = 80;
 const LAYER_GAP = 'elk.layered.spacing.nodeNodeBetweenLayers';
 const EDGE_RUN = 'elk.layered.spacing.edgeNodeBetweenLayers';
 const STRAIGHT_RUN = 24;
+/** A table that references itself: its loop stands off far enough for the symbols at both ends. */
+const RELATION_LOOP = { 'elk.spacing.nodeSelfLoop': '28' };
 const GROUP_PREFIX = 'group:';
 const shieldWidth = (g: DiagramGroup) => (g.tone === 'security' ? 19 : 0);
 /** A group title's width from its frame's left edge, as the viewer draws it: 12.5px medium, 20px in, a shield on a trust boundary. */
@@ -63,6 +65,8 @@ const CANVAS = { width: 1060, aspect: 1.4 } as const;
 const maxUnwrapped = (direction: Direction) => (direction === 'RIGHT' ? 1600 : Math.round(1600 / CANVAS.aspect));
 const along = (direction: Direction, size: { width?: number; height?: number }) => (direction === 'RIGHT' ? size.width : size.height) ?? 0;
 const FOLD_GAIN = 1.15;
+/** How much longer than the way between its two cards an edge may run before a fold isn't worth it. */
+const DETOUR = { times: 2.5, allowance: 300 } as const;
 /** The zoom at which a layout fits the canvas. */
 const fit = (size: { width?: number; height?: number }) => Math.min(CANVAS.width / (size.width || 1), CANVAS.width / CANVAS.aspect / (size.height || 1));
 
@@ -76,7 +80,7 @@ const wrapOptions: Record<string, string> = {
  * The least a layout can measure along the flow: its longest chain of cards, each a layer gap past the one before.
  * Lets a large diagram be known too long without the ELK run that would measure it.
  */
-function leastAlong(draft: DiagramDraft, direction: Direction, variant: 'compact' | 'full', gap: number, reversed: Set<string>): number {
+function leastAlong(draft: DiagramDraft, direction: Direction, variant: CardVariant, gap: number, reversed: Set<string>): number {
   const size = new Map(draft.nodes.map((n) => [n.id, along(direction, cardSize(n.card, variant))]));
   const into = new Map<string, string[]>(draft.nodes.map((n) => [n.id, []]));
   for (const e of draft.edges) {
@@ -98,8 +102,46 @@ function leastAlong(draft: DiagramDraft, direction: Direction, variant: 'compact
  * (see placeLabels). Edges of another tone or line style get their own: on a shared trunk colours would hide each
  * other.
  */
-function portKey(e: DiagramDraft['edges'][number], node: string, role: 'out' | 'in', flipped: boolean): string {
+function portKey(e: DiagramEdge, node: string, role: 'out' | 'in', flipped: boolean): string {
   return `${node}:${role}:${flipped ? 'flipped' : 'flow'}:${e.tone ?? ''}:${e.kind ?? 'sync'}`;
+}
+
+/** Where one end of a relation meets its table: the row (none: the header) and what tells it from others there. */
+interface RelationPort {
+  key: string;
+  row: number;
+}
+/** Relations meeting a column by the same side share a port when they look alike there: tone and end symbol. */
+function relationPort(draft: DiagramDraft, e: DiagramEdge, end: 'from' | 'to', side: PortSide): RelationPort {
+  const column = end === 'from' ? e.fromColumn : e.toColumn;
+  const row = draft.nodes.find((n) => n.id === e[end])!.card.columns?.findIndex((c) => c.name === column) ?? -1;
+  // A table that references itself leaves and comes back by one side: on one port, the loop would have no length.
+  const loop = e.from === e.to ? end : '';
+  return { key: JSON.stringify([e[end], side, row, e.tone ?? '', relationOf(draft, e)[end], loop]), row };
+}
+
+type PortSide = 'EAST' | 'WEST' | 'SOUTH' | 'NORTH';
+const sideFor = (direction: Direction, role: 'out' | 'in'): PortSide => (direction === 'RIGHT' ? (role === 'out' ? 'EAST' : 'WEST') : role === 'out' ? 'SOUTH' : 'NORTH');
+
+/** Room for the end symbols of two relations that meet one row, and the share of a row its ports may take. */
+const ROW_PORT_GAP = 12;
+const ROW_PORT_SPAN = 20;
+/** Table ports sit on the rows they name, those of one row spread evenly about its middle. */
+function placeRowPorts(card: ElkNode, rows: Map<string, number>): void {
+  const sharing = new Map<string, ElkPort[]>();
+  for (const port of card.ports!) {
+    const at = `${port.layoutOptions!['elk.port.side']}:${rows.get(port.id)}`;
+    sharing.set(at, [...(sharing.get(at) ?? []), port]);
+  }
+  for (const ports of sharing.values()) {
+    const row = rows.get(ports[0]!.id)!;
+    const middle = row < 0 ? CARD.header / 2 : columnCentre(row);
+    const gap = Math.min(ROW_PORT_GAP, ROW_PORT_SPAN / (ports.length - 1));
+    ports.forEach((port, i) => {
+      port.x = port.layoutOptions!['elk.port.side'] === 'EAST' ? card.width! : 0;
+      port.y = Math.round(middle + (i - (ports.length - 1) / 2) * gap);
+    });
+  }
 }
 
 /** Wider layer gaps, and the straight run into and out of a card. */
@@ -111,12 +153,13 @@ interface Room {
 export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram> {
   if (isLaneKind(draft.kind)) return layoutLanes(draft);
   if (draft.kind === 'sequence') return layoutSequence(draft);
-  const direction = draft.direction ?? 'RIGHT';
-  const compact = usesCompactCards(draft);
-  const variant = compact ? 'compact' : 'full';
+  const direction = flowDirection(draft);
+  const variant = cardVariant(draft);
+  const compact = variant === 'compact';
   const stages = draft.phases?.length ? stagePartitions(draft) : null;
   const large = isLarge(draft);
   const root: ElkNode = { id: 'root', layoutOptions: rootOptions(direction, compact, large), children: [], edges: [] };
+  if (draft.kind === 'database') Object.assign(root.layoutOptions!, RELATION_LOOP);
   if (stages) {
     // Stages are ELK partitions: every node of stage i is laid out before (left of / above) stage i+1.
     root.layoutOptions!['elk.partitioning.activate'] = 'true';
@@ -138,6 +181,7 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
         [LAYER_GAP]: String(GROUP_LAYER_GAP),
         [EDGE_RUN]: String(STRAIGHT_RUN),
         'elk.spacing.edgeNode': '20',
+        ...(draft.kind === 'database' && RELATION_LOOP),
       },
     });
   }
@@ -160,7 +204,7 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
       height,
       // ELK orders and spaces the ports along the side to keep crossings down. Top-down, a short card would sit
       // centred on a taller neighbour's row; aligning tops keeps the row's titles on one line.
-      layoutOptions: { 'elk.portConstraints': 'FIXED_SIDE', ...(direction === 'DOWN' ? { 'elk.alignment': 'TOP' } : {}), ...(partition === undefined ? {} : { 'elk.partitioning.partition': String(partition) }) },
+      layoutOptions: { 'elk.portConstraints': variant === 'table' ? 'FIXED_POS' : 'FIXED_SIDE', ...(direction === 'DOWN' ? { 'elk.alignment': 'TOP' } : {}), ...(partition === undefined ? {} : { 'elk.partitioning.partition': String(partition) }) },
     };
     cards.set(n.id, card);
     containerOf(n.group, `Node '${n.id}'`).children!.push(card);
@@ -183,20 +227,22 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
   const wire = (reversed: Set<string>) => {
     for (const card of cards.values()) card.ports = [];
     root.edges = [];
-    const portOf = (node: string, role: 'out' | 'in', key: string) => {
-      const owner = cards.get(node)!;
-      if (!owner.ports!.some((p) => p.id === key)) {
-        const side = direction === 'RIGHT' ? (role === 'out' ? 'EAST' : 'WEST') : role === 'out' ? 'SOUTH' : 'NORTH';
-        owner.ports!.push({ id: key, width: 0, height: 0, layoutOptions: { 'elk.port.side': side } });
-      }
+    const rows = new Map<string, number>();
+    const portOf = (e: DiagramEdge, end: 'from' | 'to', role: 'out' | 'in', flipped: boolean) => {
+      const owner = cards.get(e[end])!;
+      const side = sideFor(direction, draft.kind === 'database' && e.from === e.to ? 'out' : role);
+      const { key, row } = draft.kind === 'database' ? relationPort(draft, e, end, side) : { key: portKey(e, e[end], role, flipped), row: -1 };
+      if (!owner.ports!.some((p) => p.id === key)) owner.ports!.push({ id: key, width: 0, height: 0, layoutOptions: { 'elk.port.side': side } });
+      rows.set(key, row);
       return key;
     };
     for (const e of draft.edges) {
       const flipped = reversed.has(e.id);
       // Laid out from its target to its source; collect() turns the route back round.
-      const [a, b] = flipped ? [e.to, e.from] : [e.from, e.to];
-      root.edges.push({ id: e.id, sources: [portOf(a, 'out', portKey(e, a, 'out', flipped))], targets: [portOf(b, 'in', portKey(e, b, 'in', flipped))] });
+      const [a, b] = flipped ? (['to', 'from'] as const) : (['from', 'to'] as const);
+      root.edges.push({ id: e.id, sources: [portOf(e, a, 'out', flipped)], targets: [portOf(e, b, 'in', flipped)] });
     }
+    if (variant === 'table') for (const card of cards.values()) placeRowPorts(card, rows);
   };
   let reversed = reversedEdges(draft);
   wire(reversed);
@@ -233,9 +279,10 @@ export async function layoutDiagram(draft: DiagramDraft): Promise<LaidOutDiagram
       const folded = along(direction, flat) > limit && !stages ? await wrapped() : null;
       // Folding trades one axis for the other and sends edges back across the diagram: kept only when the diagram
       // then reads clearly larger on the canvas.
-      const wrap = folded !== null && fit(folded) > FOLD_GAIN * fit(flat);
+      const rows = folded !== null && fit(folded) > FOLD_GAIN * fit(flat) ? collect(draft, folded, direction, false, reversed) : null;
       // `flat` only when it isn't what was collected: the layout before wrapping.
-      return { laid: collect(draft, wrap ? folded : flat, direction, stages !== null, reversed), flat: wrap ? flat : null };
+      if (rows && !takesLongDetour(draft, rows)) return { laid: rows, flat };
+      return { laid: collect(draft, flat, direction, stages !== null, reversed), flat: null };
     };
     const run = async (room?: Room) => {
       const first = await layOut(room);
@@ -316,6 +363,17 @@ function giveHeadroom(card: ElkNode, by: number): void {
   card.labels = [{ id: `headroom:${card.id}`, text: ' ', width: 1, height, layoutOptions: { 'elk.nodeLabels.placement': 'H_CENTER V_TOP OUTSIDE' } }];
 }
 
+function takesLongDetour(draft: DiagramDraft, { nodes, edges }: LaidOutDiagram): boolean {
+  return draft.edges.some((e) => {
+    if (e.from === e.to) return false;
+    const [a, b] = [nodes[e.from]!, nodes[e.to]!];
+    const direct = Math.abs(a.x + a.width / 2 - b.x - b.width / 2) + Math.abs(a.y + a.height / 2 - b.y - b.height / 2);
+    const route = edges[e.id]!;
+    const length = route.slice(1).reduce((sum, p, i) => sum + Math.abs(p.x - route[i]!.x) + Math.abs(p.y - route[i]!.y), 0);
+    return length > DETOUR.times * direct + DETOUR.allowance;
+  });
+}
+
 /**
  * Edges whose drawing direction disagrees with where their cards ended up: one that is laid out forward but whose
  * target sits wholly before its source along the flow, or one laid out reversed whose target sits wholly after it.
@@ -351,7 +409,8 @@ function collect(draft: DiagramDraft, result: ElkNode, direction: Direction, sta
   visit(result);
   const edges = squared(drawn);
   for (const id of reversed) edges[id]!.reverse();
-  straightenSteps(draft, nodes, edges);
+  // A table's ports stay on the rows they name.
+  if (cardVariant(draft) !== 'table') straightenSteps(draft, nodes, edges);
 
   const bounds = { width: round(result.width ?? 0), height: round(result.height ?? 0) };
   if (!staged) return { draft, nodes, groups, edges, bounds };

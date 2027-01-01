@@ -1,3 +1,4 @@
+import type { LaidOutDiagram } from '@stackmap/core';
 import { ViewerShell } from '../chrome/ViewerShell';
 import { commerceApiLayout } from '../samples/commerce-api.layout';
 import { galleryLayouts } from '../samples/gallery.layout';
@@ -9,6 +10,7 @@ import { GalleryPage } from './GalleryPage';
 export default function DevPages({ theme, toggle }: ReturnType<typeof useTheme>) {
   const page = new URLSearchParams(location.search).get('page');
   if (page === 'gallery') return <GalleryPage theme={theme} onToggleTheme={toggle} />;
-  const diagram = page === 'grouped' ? groupedPlatformLayout : ((page ? galleryLayouts[page] : undefined) ?? commerceApiLayout);
+  const samples: Record<string, LaidOutDiagram> = { ...galleryLayouts, grouped: groupedPlatformLayout };
+  const diagram = samples[page ?? ''] ?? commerceApiLayout;
   return <ViewerShell diagram={diagram} theme={theme} onToggleTheme={toggle} />;
 }

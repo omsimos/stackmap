@@ -1,8 +1,11 @@
 import {
+  cardVariant,
+  flowDirection,
   isLaneKind,
-  usesCompactCards,
   polylineMidpoint,
+  relationOf,
   roundedOrthogonalPath,
+  type CardVariant,
   type DiagramKind,
   type DiagramNode,
   type Direction,
@@ -12,6 +15,7 @@ import {
   type NodeType,
   type Point,
   type Rect,
+  type RelationEnd,
 } from '@stackmap/core';
 
 export const EDGE_RADIUS = 10;
@@ -56,6 +60,8 @@ export interface SceneEdge {
   path: string;
   kind: EdgeKind;
   tone?: EdgeTone;
+  /** database: the symbols that replace the arrowhead and the dots */
+  ends?: { from: RelationEnd; to: RelationEnd };
   label?: string;
   mid?: Point;
   /** where another edge crosses over this one: the viewer breaks this line there */
@@ -97,8 +103,7 @@ interface SceneHandle {
 export interface Scene {
   kind: DiagramKind;
   direction: Direction;
-  /** step, state and participant cards instead of full node cards */
-  compact: boolean;
+  variant: CardVariant;
   /** lane kinds: headers over columns; architecture/dataflow: stage bands; sequence: time bands */
   phaseStyle: 'header' | 'band' | 'time';
   bounds: { width: number; height: number };
@@ -109,7 +114,7 @@ export interface Scene {
   frames: SceneFrame[];
   cards: SceneCard[];
   edges: SceneEdge[];
-  /** One dot per place an edge meets a card (edges attach anywhere along a side); none in a sequence. */
+  /** One dot per place an edge meets a card (edges attach anywhere along a side); none in a sequence or between tables. */
   handles: SceneHandle[];
   /** sequence: one lifeline per participant and the activation bars on them */
   lifelines: SceneLifeline[];
@@ -231,6 +236,7 @@ export function toScene(d: LaidOutDiagram): Scene {
     final: (node.type === 'success' || node.type === 'failure') && !exits.has(node.id),
   }));
 
+  const database = d.draft.kind === 'database';
   const edges: SceneEdge[] = d.draft.edges.map((e) => {
     const points = need(d.edges[e.id], `edge '${e.id}'`);
     return {
@@ -241,6 +247,7 @@ export function toScene(d: LaidOutDiagram): Scene {
       path: roundedOrthogonalPath(points, EDGE_RADIUS),
       kind: e.kind ?? 'sync',
       tone: e.tone,
+      ends: database ? relationOf(d.draft, e) : undefined,
       label: e.label,
       mid: e.label ? (d.labels?.[e.id] ?? polylineMidpoint(points)) : undefined,
       gaps: [],
@@ -270,7 +277,7 @@ export function toScene(d: LaidOutDiagram): Scene {
   }));
   if (!sequence) markCrossings(edges);
   const handles: SceneHandle[] = [];
-  if (!sequence) {
+  if (!sequence && !database) {
     const seen = new Set<string>();
     for (const e of edges) {
       for (const [node, at, role] of [
@@ -287,8 +294,8 @@ export function toScene(d: LaidOutDiagram): Scene {
 
   return {
     kind: d.draft.kind,
-    direction: lanes ? 'RIGHT' : (d.draft.direction ?? 'RIGHT'),
-    compact: usesCompactCards(d.draft),
+    direction: flowDirection(d.draft),
+    variant: cardVariant(d.draft),
     phaseStyle: lanes ? 'header' : sequence ? 'time' : 'band',
     bounds: d.bounds,
     content: union([

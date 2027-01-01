@@ -14,7 +14,8 @@
     "dataflow",
     "workflow",
     "lifecycle",
-    "sequence"
+    "sequence",
+    "database"
   ],
   "homepage": "https://stackmap.omsimos.com",
   "repository": {

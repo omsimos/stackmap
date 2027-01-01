@@ -17,7 +17,7 @@ function flowEdges(scene: Scene): Map<string, FlowEdge> {
 
 function buildFlowEdges(scene: Scene): Map<string, FlowEdge> {
   const cards = new Map(scene.cards.map((c) => [c.node.id, c]));
-  const radius = scene.compact ? COMPACT.radius : CARD.radius;
+  const radius = scene.variant === 'compact' ? COMPACT.radius : CARD.radius;
   return new Map(
     scene.edges.map((e) => {
       const end = e.points.at(-1)!;

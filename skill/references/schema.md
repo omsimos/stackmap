@@ -8,17 +8,17 @@ Agent-authored diagram. Layout is computed by stackmap; never give coordinates. 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `$schema` | string | no | Optional; set it to `https://unpkg.com/@omsimos/stackmap@0.8.1/dist/stackmap.schema.json` for editor completion |
-| `kind` | enum | yes | one of `architecture`, `dataflow`, `workflow`, `lifecycle`, `sequence` |
-| `density` | enum | no | Architecture and dataflow: compact cards (title, subtitle, brand, tag) for long chains or summaries. one of `compact` |
+| `kind` | enum | yes | one of `architecture`, `dataflow`, `workflow`, `lifecycle`, `sequence`, `database` |
+| `density` | enum | no | Architecture, dataflow and database: compact cards (title, subtitle, brand, tag) for long chains or summaries. one of `compact` |
 | `title` | string | yes | non-blank |
 | `subtitle` | string | no | non-blank |
 | `source` | object | no | Base URL for evidence links: `<url>/<file>#L<line>`. see [source](#source) |
-| `direction` | enum | no | Layout flow. Default RIGHT; prefer DOWN for tiered/grouped diagrams. one of `RIGHT`, `DOWN` |
+| `direction` | enum | no | Layout flow. Default RIGHT; prefer DOWN for tiered/grouped diagrams. Architecture and dataflow only. one of `RIGHT`, `DOWN` |
 | `groups` | array | no | at most 200. see [groups[]](#groups) |
 | `lanes` | array | no | Workflow and lifecycle: swimlanes, top to bottom. at most 20. see [lanes[]](#lanes) |
 | `phases` | array | no | Ordered stages: header bands over columns (workflow, lifecycle), stage bands in flow order (architecture, dataflow) or time bands (sequence). at most 20. see [phases[]](#phases) |
 | `nodes` | array | yes | at least 1. at most 500. see [nodes[]](#nodes) |
-| `edges` | array | yes | Connections. In a sequence, the messages, in time order. at most 2000. see [edges[]](#edges) |
+| `edges` | array | yes | Connections. In a sequence, the messages, in time order; in a database, the relations, from the table that holds the foreign key. at most 2000. see [edges[]](#edges) |
 | `views` | array | no | at most 50. see [views[]](#views) |
 | `notes` | array | no | Takeaways about the diagram, shown in the inspector. at most 6. see [notes[]](#notes) |
 
@@ -61,7 +61,7 @@ Base URL for evidence links: `<url>/<file>#L<line>`.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `id` | string | yes | id |
-| `type` | enum | yes | Sets the card color. Never color by brand. Lifecycle diagrams use the state types (start, active, waiting, decision, success, failure, neutral); every other kind uses the component types. one of `client`, `service`, `gateway`, `database`, `cache`, `queue`, `storage`, `external`, `security`, `start`, `active`, `waiting`, `decision`, `success`, `failure`, `neutral` |
+| `type` | enum | yes | Sets the card color. Never color by brand. Lifecycle diagrams use the state types (start, active, waiting, decision, success, failure, neutral) and database diagrams the table types (table, join, lookup, view); every other kind uses the component types. one of `client`, `service`, `gateway`, `database`, `cache`, `queue`, `storage`, `external`, `security`, `start`, `active`, `waiting`, `decision`, `success`, `failure`, `neutral`, `table`, `join`, `lookup`, `view` |
 | `group` | string | no | Id of the group the node sits in |
 | `lane` | string | no | Workflow and lifecycle: id of the lane the node sits in (required there) |
 | `card` | object | yes | see [nodes[].card](#nodescard) |
@@ -75,6 +75,7 @@ Base URL for evidence links: `<url>/<file>#L<line>`.
 | `subtitle` | string | no | non-blank |
 | `brand` | string | no | simple-icons slug shown in the icon tile, e.g. "postgresql" |
 | `rows` | array | no | Key/value rows. `mono` renders the value in Geist Mono (ports, IPs). at most 6. see [nodes[].card.rows[]](#nodescardrows) |
+| `columns` | array | no | Database only: the table's columns, in order. at most 30. see [nodes[].card.columns[]](#nodescardcolumns) |
 | `stats` | array | no | Stat tiles, e.g. replica counts. at most 3. see [nodes[].card.stats[]](#nodescardstats) |
 | `statsNote` | string | no | Line under the stat tiles; only shown with stats. non-blank |
 | `footer` | object | no | see [nodes[].card.footer](#nodescardfooter) |
@@ -88,6 +89,17 @@ Base URL for evidence links: `<url>/<file>#L<line>`.
 | `label` | string | yes | non-blank |
 | `value` | string | yes | non-blank |
 | `mono` | boolean | no | — |
+
+## nodes[].card.columns[]
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | non-blank |
+| `type` | string | no | As the database names it, e.g. "timestamptz". non-blank |
+| `pk` | boolean | no | Part of the primary key |
+| `fk` | boolean | no | A foreign key |
+| `unique` | boolean | no | — |
+| `nullable` | boolean | no | — |
 
 ## nodes[].card.stats[]
 
@@ -142,6 +154,9 @@ Base URL for evidence links: `<url>/<file>#L<line>`.
 | `label` | string | no | Short label; use sparingly. non-blank. at most 24 characters |
 | `kind` | enum | no | async renders dashed; return (a reply, a roll back) renders dotted. one of `sync`, `async`, `return` |
 | `tone` | enum | no | main marks the happy path; security and error paths take those tints. Use sparingly. one of `main`, `security`, `error` |
+| `fromColumn` | string | no | Database only: the joined column of the `from` table, by name. non-blank |
+| `toColumn` | string | no | Database only: the joined column of the `to` table, by name. non-blank |
+| `cardinality` | enum | no | Database only, read from → to. Left out, it follows from the columns: many-to-one from a foreign key, one-to-one where that column is unique. one of `many-to-one`, `one-to-one`, `one-to-many`, `many-to-many` |
 
 ## views[]
 

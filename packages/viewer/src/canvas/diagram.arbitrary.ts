@@ -1,11 +1,13 @@
 import * as fc from 'fast-check';
 import {
+  CARDINALITIES,
   cardSize,
+  cardVariant,
   DIAGRAM_KINDS,
   INFRA_TYPES,
   isLaneKind,
   STATE_TYPES,
-  usesCompactCards,
+  TABLE_TYPES,
   type CardData,
   type DiagramDraft,
   type DiagramEdge,
@@ -13,6 +15,7 @@ import {
   type LaidOutDiagram,
   type Point,
   type Rect,
+  type TableColumn,
 } from '@stackmap/core';
 
 export const int = (min: number, max: number) => fc.integer({ min, max });
@@ -26,6 +29,11 @@ export const visibleText = (maxLength = 40) => fc.string({ unit: 'grapheme', min
 
 const footerItem = fc.record({ text: visibleText(), icon: fc.constantFrom('region' as const, 'secure' as const, 'members' as const) }, { requiredKeys: ['text'] });
 
+const tableColumn: fc.Arbitrary<TableColumn> = fc.record(
+  { name: visibleText(), type: visibleText(), pk: fc.boolean(), fk: fc.boolean(), unique: fc.boolean(), nullable: fc.boolean() },
+  { requiredKeys: ['name'] },
+);
+
 export const cardData: fc.Arbitrary<CardData> = fc.record(
   {
     title: visibleText(),
@@ -37,6 +45,7 @@ export const cardData: fc.Arbitrary<CardData> = fc.record(
     footer: fc.record({ left: footerItem, right: footerItem }, { requiredKeys: [] }),
     cta: fc.record({ label: visibleText(), href: fc.webUrl() }, { requiredKeys: ['label'] }),
     tag: visibleText(),
+    columns: fc.uniqueArray(tableColumn, { maxLength: 6, selector: (c) => c.name }),
   },
   { requiredKeys: ['title'] },
 );
@@ -57,6 +66,8 @@ const edgeSpec = fc.record({
   leave: fc.constantFrom(0.25, 0.5, 0.75),
   arrive: fc.constantFrom(0.25, 0.5, 0.75),
   trunk: int(1, 5),
+  cardinality: maybe(fc.constantFrom(...CARDINALITIES)),
+  columns: fc.tuple(fc.nat(5), fc.nat(5)),
 });
 const areaRect = fc.record({ x: int(-200, 1500), y: int(-200, 2000), width: int(200, 1500), height: int(100, 1200) });
 const placed = fc.array(areaRect, { maxLength: 3 });
@@ -86,12 +97,12 @@ export const laidOut = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
   spec(kinds).map((s) => {
     const { kind } = s;
     const sequence = kind === 'sequence';
-    const types = kind === 'lifecycle' ? STATE_TYPES : INFRA_TYPES;
-    const compact = usesCompactCards(s);
+    const database = kind === 'database';
+    const types = kind === 'lifecycle' ? STATE_TYPES : database ? TABLE_TYPES : INFRA_TYPES;
     const nodes = s.cells.map((_, i) => ({ id: `n${i}`, type: types[s.types[i]! % types.length]!, card: s.cards[i]! }));
     const rects = nodes.map((n, i): Rect => {
       const cell = s.cells[i]!;
-      const size = cardSize(n.card, compact ? 'compact' : 'full');
+      const size = cardSize(n.card, cardVariant(s));
       return sequence ? { x: i * COLUMN, y: 0, ...size } : { x: (cell % 4) * COLUMN, y: Math.floor(cell / 4) * ROW, ...size };
     });
     const line = (i: number) => rects[i]!.x + rects[i]!.width / 2;
@@ -100,7 +111,9 @@ export const laidOut = (kinds: readonly DiagramKind[] = DIAGRAM_KINDS): fc.Arbit
     const routes: Point[][] = [];
     s.edges.forEach((e, i) => {
       const [from, to] = [e.from % nodes.length, e.to % nodes.length];
-      edges.push({ id: `e${i}`, from: `n${from}`, to: `n${to}`, kind: e.kind, tone: e.tone, label: e.label });
+      const column = (node: number, at: number) => nodes[node]!.card.columns?.[at]?.name;
+      const relation = database && { fromColumn: column(from, e.columns[0]), toColumn: column(to, e.columns[1]), cardinality: e.cardinality };
+      edges.push({ id: `e${i}`, from: `n${from}`, to: `n${to}`, kind: database ? undefined : e.kind, tone: e.tone, label: e.label, ...relation });
       if (sequence) {
         const y = 2 * HEADER + 80 + i * 48;
         const [a, b] = [line(from), line(to)];

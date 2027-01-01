@@ -152,7 +152,7 @@ describe('toScene', () => {
   it('lane layouts: lanes, phase headers, compact cards, end states and dots at the route ends', () => {
     const d = galleryLayouts['agent-run']!;
     const lanes = toScene(d);
-    expect(lanes.compact).toBe(true);
+    expect(lanes.variant).toBe('compact');
     expect(lanes.phaseStyle).toBe('header');
     expect(lanes.lanes.map((l) => [l.id, l.tone])).toEqual(d.draft.lanes!.map((l) => [l.id, l.tone]));
     expect(lanes.cards.filter((c) => c.final).map((c) => c.node.id).sort()).toEqual(['cancelled', 'completed', 'expired']);
@@ -165,10 +165,10 @@ describe('toScene', () => {
   });
 
   it('ELK layouts keep full cards; staged dataflows get bands', () => {
-    expect(scene.compact).toBe(false);
+    expect(scene.variant).toBe('full');
     const staged = toScene(galleryLayouts['product-analytics']!);
     expect(staged.phaseStyle).toBe('band');
-    expect(staged.compact).toBe(true);
+    expect(staged.variant).toBe('compact');
     expect(staged.phases.map((p) => p.id)).toEqual(['sources', 'ingest', 'process', 'store', 'consume']);
   });
 

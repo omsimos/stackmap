@@ -1,13 +1,15 @@
 import { Fragment, memo, useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ShieldCheck, TriangleAlert } from 'lucide-react';
-import { TYPE_LABELS, type Rect } from '@stackmap/core';
+import { TYPE_LABELS, type CardVariant, type Rect } from '@stackmap/core';
 import { NodeCard } from '../card/NodeCard';
 import { StepCard } from '../card/StepCard';
+import { TableCard } from '../card/TableCard';
 import type { Emphasis, NodeEmphasis } from '../explore/emphasis';
 import { useExploreDispatch } from '../explore/ExploreContext';
 import { useViewerRoot } from '../explore/scope';
 import { neighbourInDirection, type Direction } from '../explore/graph';
 import { arrowMarkerId, ArrowMarkerDefs, edgeStroke, type EdgeColor } from './ArrowMarker';
+import { RelationMarkerDefs, relationMarkerId } from './RelationEnd';
 import type { Scene, SceneCard, SceneEdge, SceneFrame, SceneGap, SceneLane, ScenePhase } from './scene';
 import { useCamera } from './ViewportContext';
 import type { Flow } from '../motion/flow';
@@ -16,6 +18,7 @@ import { FlowLayer } from './FlowLayer';
 // A selection re-renders the wrapper of every card it dims; the card inside depends only on its node.
 const NodeCardBody = memo(NodeCard);
 const StepCardBody = memo(StepCard);
+const TableCardBody = memo(TableCard);
 
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 export const focusCard = (id: string, within: ParentNode) =>
@@ -148,14 +151,14 @@ function GapMask({ id, edge, gaps }: { id: string; edge: SceneEdge; gaps: SceneG
 // Memoised with stable props: an explorer change re-renders only the cards whose emphasis changed.
 const Card = memo(function Card({
   card,
-  compact,
+  variant,
   state,
   rects,
   tabbable,
   onFocused,
 }: {
   card: SceneCard;
-  compact: boolean;
+  variant: CardVariant;
   state: NodeEmphasis;
   rects: Record<string, Rect>;
   /** roving tabindex: one card is the canvas's tab stop, arrows move between the rest */
@@ -204,7 +207,7 @@ const Card = memo(function Card({
       }}
       onKeyDown={onKeyDown}
     >
-      {compact ? <StepCardBody node={node} final={final} /> : <NodeCardBody node={node} />}
+      {variant === 'compact' ? <StepCardBody node={node} final={final} /> : variant === 'table' ? <TableCardBody node={node} /> : <NodeCardBody node={node} />}
     </div>
   );
 });
@@ -239,7 +242,7 @@ export const SceneLayers = memo(function SceneLayers({
         <Phase key={p.id} phase={p} style={scene.phaseStyle} direction={scene.direction} />
       ))}
       {scene.frames.map((f) => (
-        <Frame key={f.id} frame={f} compact={scene.compact} onLane={scene.lanes.length > 0} />
+        <Frame key={f.id} frame={f} compact={scene.variant === 'compact'} onLane={scene.lanes.length > 0} />
       ))}
       <svg
         aria-hidden="true"
@@ -248,6 +251,7 @@ export const SceneLayers = memo(function SceneLayers({
         height={scene.bounds.height}
       >
         <ArrowMarkerDefs scope={scope} />
+        {scene.kind === 'database' && <RelationMarkerDefs scope={scope} />}
         {scene.lifelines.map((l) => (
           <line
             key={l.node}
@@ -291,7 +295,8 @@ export const SceneLayers = memo(function SceneLayers({
                 className="sm-edge-path"
                 d={e.path}
                 fill="none"
-                markerEnd={`url(#${arrowMarkerId(scope, look.color, e.kind === 'return')})`}
+                markerStart={e.ends && `url(#${relationMarkerId(scope, e.ends.from, look.color)})`}
+                markerEnd={`url(#${e.ends ? relationMarkerId(scope, e.ends.to, look.color) : arrowMarkerId(scope, look.color, e.kind === 'return')})`}
                 mask={gaps.length > 0 ? `url(#${mask})` : undefined}
                 style={{
                   stroke: edgeStroke(look.color),
@@ -324,7 +329,7 @@ export const SceneLayers = memo(function SceneLayers({
           key={c.node.id}
           card={c}
           state={emphasis.nodes.get(c.node.id) ?? 'normal'}
-          compact={scene.compact}
+          variant={scene.variant}
           rects={rects}
           tabbable={c.node.id === tabStop}
           onFocused={setLastFocused}

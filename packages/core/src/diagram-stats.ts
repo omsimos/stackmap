@@ -6,6 +6,7 @@ export const KIND_LABELS: Record<DiagramKind, string> = {
   workflow: 'Workflow',
   lifecycle: 'Lifecycle',
   sequence: 'Sequence',
+  database: 'Database',
 };
 
 export const TYPE_LABELS: Record<NodeType, string> = {
@@ -25,6 +26,10 @@ export const TYPE_LABELS: Record<NodeType, string> = {
   success: 'Success',
   failure: 'Failure',
   neutral: 'Neutral',
+  table: 'Table',
+  join: 'Join table',
+  lookup: 'Lookup',
+  view: 'View',
 };
 
 /** Past this many nodes validation warns to split the diagram, and the layout takes its cheaper settings. */

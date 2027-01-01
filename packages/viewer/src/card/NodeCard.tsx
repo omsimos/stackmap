@@ -1,30 +1,10 @@
-import { ArrowUpRight, GitBranch, Layers, MapPin, ShieldCheck } from 'lucide-react';
-import type { CSSProperties } from 'react';
-import { CARD, cardSize, type DiagramNode, type FooterIcon, type FooterItem } from '@stackmap/core';
-import { BrandIcon, hasBrand } from '../icons/BrandIcon';
-import { TypeIcon } from '../icons/TypeIcon';
-
-const FOOTER_ICONS = { region: MapPin, secure: ShieldCheck, members: Layers } satisfies Record<FooterIcon, unknown>;
-
-// Inset shadows instead of borders: outlines must not change the fixed section heights.
-const ring = (color: string): CSSProperties => ({ boxShadow: `inset 0 0 0 1px ${color}` });
-
-function Footer({ item, align }: { item?: FooterItem; align: 'left' | 'right' }) {
-  if (!item) return <span />;
-  const Icon = item.icon ? FOOTER_ICONS[item.icon] : null;
-  return (
-    <span className={`flex min-w-0 items-center gap-1.5 ${align === 'right' ? 'justify-end' : ''}`}>
-      {Icon && <Icon size={13} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />}
-      <span className="truncate" title={item.text}>
-        {item.text}
-      </span>
-    </span>
-  );
-}
+import { ArrowUpRight, GitBranch } from 'lucide-react';
+import { CARD, cardSize, type DiagramNode } from '@stackmap/core';
+import { CardFooter, CardHeader, ring, tintOf } from './CardParts';
 
 export function NodeCard({ node }: { node: DiagramNode }) {
   const { type, card } = node;
-  const tint = (key: 'fill' | 'border' | 'tile' | 'accent') => `var(--sm-${type}-${key})`;
+  const tint = tintOf(type);
   const { height } = cardSize(card);
 
   return (
@@ -35,24 +15,7 @@ export function NodeCard({ node }: { node: DiagramNode }) {
       className="flex flex-col overflow-hidden font-sans"
       style={{ width: CARD.width, height, borderRadius: CARD.radius, background: tint('fill'), ...ring(tint('border')) }}
     >
-      <header className="flex shrink-0 items-center gap-3 px-4" style={{ height: CARD.header }}>
-        <div
-          className="grid size-9 shrink-0 place-items-center rounded-[10px]"
-          style={{ background: tint('tile'), color: tint('accent') }}
-        >
-          {card.brand && hasBrand(card.brand) ? <BrandIcon slug={card.brand} size={17} /> : <TypeIcon type={type} size={17} />}
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-[13.5px] leading-5 font-medium text-fg" title={card.title}>
-            {card.title}
-          </div>
-          {card.subtitle && (
-            <div className="truncate text-[12px] leading-4 text-fg-muted" title={card.subtitle}>
-              {card.subtitle}
-            </div>
-          )}
-        </div>
-      </header>
+      <CardHeader node={node} />
 
       {!!card.rows?.length && (
         <div data-testid="card-rows" className="shrink-0" style={{ paddingBlock: CARD.rowsPad }}>
@@ -107,16 +70,7 @@ export function NodeCard({ node }: { node: DiagramNode }) {
         </div>
       )}
 
-      {card.footer && (
-        <footer
-          data-testid="card-footer"
-          className="grid shrink-0 grid-cols-2 items-center gap-3 px-4 text-[12px] text-fg-muted"
-          style={{ height: CARD.footer, boxShadow: `inset 0 1px 0 ${tint('border')}` }}
-        >
-          <Footer item={card.footer.left} align="left" />
-          <Footer item={card.footer.right} align="right" />
-        </footer>
-      )}
+      <CardFooter node={node} />
 
       {card.cta && (
         <div data-testid="card-cta" className="shrink-0 px-3" style={{ height: CARD.cta }}>

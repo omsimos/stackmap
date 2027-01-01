@@ -1,0 +1,90 @@
+{
+  "$schema": "https://unpkg.com/@omsimos/stackmap@0.8.1/dist/stackmap.schema.json",
+  "kind": "database",
+  "title": "Issue tracker",
+  "subtitle": "Workspaces, projects and issues",
+  "nodes": [
+    {
+      "id": "comments",
+      "type": "table",
+      "card": {
+        "title": "comments",
+        "columns": [
+          { "name": "id", "type": "uuid", "pk": true },
+          { "name": "issue_id", "type": "uuid", "fk": true },
+          { "name": "author_id", "type": "uuid", "fk": true },
+          { "name": "body", "type": "text" }
+        ]
+      }
+    },
+    {
+      "id": "issues",
+      "type": "table",
+      "card": {
+        "title": "issues",
+        "subtitle": "One row per ticket",
+        "columns": [
+          { "name": "id", "type": "uuid", "pk": true },
+          { "name": "project_id", "type": "uuid", "fk": true },
+          { "name": "assignee_id", "type": "uuid", "fk": true, "nullable": true },
+          { "name": "parent_id", "type": "uuid", "fk": true, "nullable": true },
+          { "name": "status", "type": "text", "fk": true },
+          { "name": "title", "type": "text" }
+        ],
+        "footer": { "left": { "text": "RLS by workspace", "icon": "secure" } }
+      },
+      "evidence": [{ "file": "db/schema/issues.sql", "line": 4, "note": "create table issues" }]
+    },
+    {
+      "id": "projects",
+      "type": "table",
+      "card": {
+        "title": "projects",
+        "columns": [
+          { "name": "id", "type": "uuid", "pk": true },
+          { "name": "workspace_id", "type": "uuid", "fk": true },
+          { "name": "key", "type": "text", "unique": true }
+        ]
+      }
+    },
+    { "id": "issue-status", "type": "lookup", "card": { "title": "issue_status", "columns": [{ "name": "code", "type": "text", "pk": true }, { "name": "label", "type": "text" }] } },
+    {
+      "id": "memberships",
+      "type": "join",
+      "card": {
+        "title": "memberships",
+        "subtitle": "Who is in which workspace",
+        "columns": [
+          { "name": "workspace_id", "type": "uuid", "pk": true, "fk": true },
+          { "name": "user_id", "type": "uuid", "pk": true, "fk": true },
+          { "name": "role", "type": "text" }
+        ]
+      }
+    },
+    {
+      "id": "workspaces",
+      "type": "table",
+      "card": { "title": "workspaces", "brand": "postgresql", "columns": [{ "name": "id", "type": "uuid", "pk": true }, { "name": "slug", "type": "text", "unique": true }] }
+    },
+    {
+      "id": "users",
+      "type": "table",
+      "card": { "title": "users", "columns": [{ "name": "id", "type": "uuid", "pk": true }, { "name": "email", "type": "citext", "unique": true }, { "name": "name", "type": "text", "nullable": true }] }
+    }
+  ],
+  "edges": [
+    { "id": "comments-issue", "from": "comments", "to": "issues", "fromColumn": "issue_id", "toColumn": "id" },
+    { "id": "comments-author", "from": "comments", "to": "users", "fromColumn": "author_id", "toColumn": "id" },
+    { "id": "issues-project", "from": "issues", "to": "projects", "fromColumn": "project_id", "toColumn": "id" },
+    { "id": "issues-assignee", "from": "issues", "to": "users", "fromColumn": "assignee_id", "toColumn": "id" },
+    { "id": "issues-parent", "from": "issues", "to": "issues", "fromColumn": "parent_id", "toColumn": "id" },
+    { "id": "issues-status", "from": "issues", "to": "issue-status", "fromColumn": "status", "toColumn": "code" },
+    { "id": "projects-workspace", "from": "projects", "to": "workspaces", "fromColumn": "workspace_id", "toColumn": "id" },
+    { "id": "memberships-workspace", "from": "memberships", "to": "workspaces", "fromColumn": "workspace_id", "toColumn": "id" },
+    { "id": "memberships-user", "from": "memberships", "to": "users", "fromColumn": "user_id", "toColumn": "id" }
+  ],
+  "views": [
+    { "id": "access", "label": "Access", "caption": "A user reaches a workspace through a membership", "nodes": ["memberships", "workspaces", "users"] },
+    { "id": "ticket", "label": "A ticket", "caption": "What one issue points at", "nodes": ["issues", "projects", "issue-status", "comments", "users"] }
+  ]
+}

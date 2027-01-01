@@ -11,7 +11,7 @@ const LENGTH = 7;
 const HEIGHT = 6;
 // Handle dots are 7px and paint above edges; the tip stops 4px short of the port so the dot can't hide it.
 const TIP_GAP = 4;
-const COLORS: EdgeColor[] = [null, 'ink', ...NODE_TYPES];
+export const COLORS: EdgeColor[] = [null, 'ink', ...NODE_TYPES];
 
 // One marker per colour and shape: `context-stroke` would be neater but isn't reliable in every engine yet.
 export function ArrowMarkerDefs({ scope }: { scope: string }) {

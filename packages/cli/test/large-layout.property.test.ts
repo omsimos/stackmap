@@ -30,11 +30,12 @@ const sized = fc
   .record({ kind: fc.constantFrom(...DIAGRAM_KINDS), nodes: fc.constantFrom(20, NODES - 1, NODES, NODES + 1, 90), edges: fc.constantFrom(0, EDGES - 1, EDGES, EDGES + 1) })
   .map(({ kind, nodes, edges }): DiagramDraft => {
     const lane = isLaneKind(kind) ? { lane: 'l' } : {};
+    const type = kind === 'lifecycle' ? 'active' : kind === 'database' ? 'table' : 'service';
     return {
       kind,
       title: 'Large',
       ...(isLaneKind(kind) ? { lanes: [{ id: 'l', label: 'L' }] } : {}),
-      nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}`, type: kind === 'lifecycle' ? 'active' : 'service', ...lane, card: { title: `n${i}` } })),
+      nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}`, type, ...lane, card: { title: `n${i}` } })),
       edges: Array.from({ length: edges }, (_, i) => ({ id: `e${i}`, from: `n${i % nodes}`, to: `n${(i + 1 + Math.floor(i / nodes)) % nodes}` })),
     };
   });

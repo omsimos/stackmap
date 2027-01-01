@@ -1,4 +1,4 @@
-import type { CardData } from './types';
+import { usesCompactCards, type CardData, type DiagramDraft } from './types';
 
 // Every section has a fixed height so layout (Node, no DOM) and the rendered card agree exactly.
 export const CARD = {
@@ -22,10 +22,22 @@ export const COMPACT = {
   radius: 12,
 } as const;
 
-export type CardVariant = 'full' | 'compact';
+/** Table cards (database): wider than a full card, since a column's name can't be shortened to fit. */
+export const TABLE = {
+  width: 320,
+  column: 28,
+} as const;
+
+export type CardVariant = 'full' | 'compact' | 'table';
+/** The card a diagram's nodes are drawn as. */
+export const cardVariant = (d: Pick<DiagramDraft, 'kind' | 'density'>): CardVariant => (usesCompactCards(d) ? 'compact' : d.kind === 'database' ? 'table' : 'full');
 
 export function cardSize(card: CardData, variant: CardVariant = 'full'): { width: number; height: number } {
   if (variant === 'compact') return { width: COMPACT.width, height: COMPACT.header + (card.tag ? COMPACT.tagRow : 0) };
+  if (variant === 'table') {
+    const columns = card.columns?.length ? CARD.rowsPad * 2 + card.columns.length * TABLE.column : 0;
+    return { width: TABLE.width, height: CARD.header + columns + (card.footer ? CARD.footer : 0) };
+  }
   let height = CARD.header;
   if (card.rows?.length) height += CARD.rowsPad * 2 + card.rows.length * CARD.row;
   if (card.stats?.length) {
@@ -35,3 +47,6 @@ export function cardSize(card: CardData, variant: CardVariant = 'full'): { width
   if (card.cta) height += CARD.cta;
   return { width: CARD.width, height };
 }
+
+/** How far down its table card a column's row is centred. */
+export const columnCentre = (index: number) => CARD.header + CARD.rowsPad + (index + 0.5) * TABLE.column;

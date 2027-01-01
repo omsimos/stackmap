@@ -15,6 +15,10 @@ import {
   Network,
   ShieldCheck,
   Zap,
+  Eye,
+  Link2,
+  List,
+  Table2,
   type LucideIcon,
 } from 'lucide-react';
 import type { NodeType } from '@stackmap/core';
@@ -36,6 +40,10 @@ const ICONS: Record<NodeType, LucideIcon> = {
   success: CircleCheck,
   failure: CircleX,
   neutral: CircleDashed,
+  table: Table2,
+  join: Link2,
+  lookup: List,
+  view: Eye,
 };
 
 export function TypeIcon({ type, size }: { type: NodeType; size: number }) {
