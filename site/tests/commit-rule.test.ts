@@ -27,8 +27,8 @@ const ALLOWED = [
   'feat(viewer): route between two nodes',
   'Revert "feat(viewer): route between two nodes"\n\nThis reverts commit 0123abc.',
   'Merge pull request #24 from hyamero/docs/site-foundation',
-  "Merge branch 'main' into staging",
-  'chore(release): merge main into staging [skip ci]',
+  "Merge branch 'main' into feat/radar",
+  'chore(release): 0.8.0 [skip ci]',
 ];
 
 describe('site-no-release', () => {

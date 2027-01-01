@@ -62,9 +62,9 @@ cd packages/cli && bunx playwright test      # delivered-file and live-serve e2e
 
 ## Branches and pull requests
 
-- Branch from `staging`, named after the kind of change: `feat/…`, `fix/…`, `docs/…`, `chore/…`.
-- Open the pull request against **`staging`**. `main` only takes release merges from `staging` (and the occasional
-  hotfix).
+- Branch from `main`, named after the kind of change: `feat/…`, `fix/…`, `docs/…`, `chore/…`.
+- Open the pull request against `main`. Merging doesn't release anything, but `main` should always be ready to
+  release, so keep unfinished work in its pull request.
 - Keep a pull request to one change. Say what changed and why; add a screenshot for anything visual.
 - Any merge method works. If you squash, the PR title becomes the commit, so it follows the same rules below.
 
@@ -91,21 +91,22 @@ docs(skill): map Mermaid sequence diagrams
 
 ## Releases
 
-Releases are automated with [semantic-release](https://semantic-release.org) (`release.config.mjs`), and the CI
-workflow's `release` job runs them after the checks pass.
+A maintainer releases by running the CI workflow on `main` with *release* ticked, or with:
 
-- **Release candidates:** every push to `staging` with a `feat`, `fix` or `perf` commit since the last release
-  publishes `x.y.z-rc.N` to npm under the `rc` tag, with a GitHub prerelease. Try one with
-  `npx @omsimos/stackmap@rc`.
-- **Releases:** merging `staging` into `main` with a **merge commit** publishes `x.y.z` under `latest`, with a
-  GitHub release. Don't squash or rebase this merge: the release candidates' tags must stay in `main`'s history,
-  or the next version is miscounted.
+```bash
+gh workflow run ci.yml --ref main -f release=true
+```
+
+Once every check passes, [semantic-release](https://semantic-release.org) (`release.config.mjs`) publishes
+everything merged since the last release.
+
+- **What it publishes:** `x.y.z` on npm under `latest`, with a GitHub release. With no `feat`, `fix`, `perf` or
+  `revert` commit since the last release, it publishes nothing and only deploys the website.
+- **Don't merge while it runs:** if `main` has moved on, semantic-release skips the release without failing. Run the
+  workflow again.
 - **The version is pinned in the repo:** the skill runs an exact CLI version (`npx -y @omsimos/stackmap@x.y.z`),
-  and the JSON Schema id and the examples name it too. On a release, `scripts/set-version.mjs` updates them all,
-  the bot commits `chore(release): x.y.z [skip ci]` to `main`, and then merges `main` back into `staging`.
-  Release candidates only change the published package, so the repo keeps the last release's version between
-  releases. Never edit these pins by hand.
-- **The website** deploys to production from CI, not from Vercel's push hook: after the `release` job, the
+  and the JSON Schema id and the examples name it too. On a release, `scripts/set-version.mjs` updates them all and
+  the bot commits `chore(release): x.y.z [skip ci]` to `main`. Never edit these pins by hand.
+- **The website** deploys to production from the same run, not from Vercel's push hook: after the `release` job, the
   `deploy-site` job calls a Vercel Deploy Hook (the `VERCEL_DEPLOY_HOOK_MAIN` secret), which builds `main`'s tip.
-  That way the release commit, not the merge before it, is what goes live. Pull requests and `staging` still get
-  Vercel previews on push.
+  That way the release commit, not the merge before it, is what goes live. Pull requests get Vercel previews on push.
