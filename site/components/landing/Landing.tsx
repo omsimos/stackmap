@@ -63,9 +63,9 @@ export function Landing() {
       <section className="sec kinds" id="kinds" aria-labelledby="kinds-h">
         <div className="wrap">
           <header className="sec-h" data-reveal="">
-            <p className="eyebrow">Five kinds</p>
+            <p className="eyebrow">Six kinds</p>
             <h2 className="t-h2" id="kinds-h">
-              One checkout, five ways to draw it.
+              One checkout, six ways to draw it.
             </h2>
             <p className="t-lede">Pick the kind that answers the question. Each has its own layout, and every one plays its flow.</p>
           </header>

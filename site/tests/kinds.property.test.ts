@@ -57,7 +57,7 @@ function play(steps: (typeof step extends fc.Arbitrary<infer S> ? S : never)[]) 
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('the landing’s five kinds', () => {
+describe('the landing’s kinds', () => {
   it('loop the flow of the one shown, and only while the stage is on screen', () =>
     fc.assert(
       fc.property(fc.array(step, { maxLength: 10 }), (steps) => {

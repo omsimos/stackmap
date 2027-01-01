@@ -32,9 +32,9 @@ describe('layoutSite', () => {
     const d = await layoutSite();
     expect(Object.keys(d.gallery).sort()).toEqual(Object.keys(GALLERY).sort());
     expect(Object.keys(d.examples).sort()).toEqual(['bookshop', 'food-delivery', 'ml-feature-platform', 'production-vpc', 'repo-architecture']);
-    expect(Object.keys(d.skill).sort()).toEqual(['checkout.sequence', 'clickstream.dataflow', 'job.lifecycle', 'release.workflow', 'web-app.architecture']);
+    expect(Object.keys(d.skill).sort()).toEqual(['checkout.sequence', 'clickstream.dataflow', 'issue-tracker.database', 'job.lifecycle', 'release.workflow', 'web-app.architecture']);
     expect(d.quickStart.draft.nodes.map((n) => n.id)).toEqual(['api', 'db']);
-    expect(Object.keys(d.checkout).sort()).toEqual(['architecture', 'dataflow', 'lifecycle', 'sequence', 'workflow']);
+    expect(Object.keys(d.checkout).sort()).toEqual(['architecture', 'database', 'dataflow', 'lifecycle', 'sequence', 'workflow']);
     for (const [kind, c] of Object.entries(d.checkout)) expect(c.draft.kind).toBe(kind);
     expect(Object.keys(d.demo.nodes)).toHaveLength(11);
     for (const diagram of [d.demo, d.quickStart, ...Object.values(d.gallery), ...Object.values(d.examples), ...Object.values(d.skill), ...Object.values(d.checkout)]) {
@@ -55,7 +55,7 @@ describe('layoutSite', () => {
 describe('sources', () => {
   it('prints each skill example and the quick start as the agent writes them, without the $schema pin', () => {
     const src = readSources();
-    expect(Object.keys(src.skill).sort()).toEqual(['checkout.sequence', 'clickstream.dataflow', 'job.lifecycle', 'release.workflow', 'web-app.architecture']);
+    expect(Object.keys(src.skill).sort()).toEqual(['checkout.sequence', 'clickstream.dataflow', 'issue-tracker.database', 'job.lifecycle', 'release.workflow', 'web-app.architecture']);
     for (const text of [...Object.values(src.skill), src.quickStart]) {
       expect(text).not.toContain('$schema');
       expect(() => JSON.parse(text)).not.toThrow();

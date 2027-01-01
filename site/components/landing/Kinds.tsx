@@ -13,6 +13,7 @@ const ABOUT: Record<DiagramKind, { def: string; layout: string }> = {
   workflow: { def: 'Steps across owner lanes.', layout: 'Lanes laid out by stackmap.' },
   lifecycle: { def: 'The states of one thing.', layout: 'States in lanes, laid out by stackmap.' },
   sequence: { def: 'Messages over time.', layout: 'Lifelines laid out by stackmap.' },
+  database: { def: 'Tables and the keys that join them.', layout: 'Laid out by ELK, joined column to column.' },
 };
 
 /**

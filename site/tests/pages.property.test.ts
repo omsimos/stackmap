@@ -240,7 +240,7 @@ describe('the first paint', () => {
     for (const e of EXAMPLES) expect(still(`/examples/${e.key}`), e.key).toBeCloseTo(fit(stage.width, stage.height, stillOf(`${e.source}/${e.key}`).box), 9);
   });
 
-  it('draws the landing’s five kinds at the size of their stage', () => {
+  it('draws the landing’s kinds at the size of their stage', () => {
     const height = sizeIn(stylesheet('components/landing/landing.css'), '.k-stage', 'height')[0]!;
     const layers = pages.get('/')!.tags.filter((t) => /\bk-layer\b/.test(t.attrs.class ?? ''));
     expect(layers.flatMap((l) => scales(l.inner))).toEqual(DIAGRAM_KINDS.map((k) => expect.closeTo(fit(wrap(), height, stillOf(`checkout/${k}`).box), 9)));

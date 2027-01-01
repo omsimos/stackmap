@@ -13,6 +13,7 @@ export const PLACEMENTS: Record<string, Placement> = {
   Diagram: { anchor: 'diagram', title: 'Diagram', level: 2 },
   'nodes[]': { anchor: 'nodes', title: 'Nodes', level: 2 },
   'nodes[].card': { anchor: 'cards', title: 'Cards', level: 3 },
+  'nodes[].card.columns[]': { anchor: 'columns', title: 'Columns', level: 3 },
   'nodes[].card.rows[]': { anchor: 'card-parts', title: 'Card parts', level: 3, folded: true },
   'nodes[].card.stats[]': { anchor: 'card-parts', title: 'Card parts', level: 3, folded: true },
   'nodes[].card.footer': { anchor: 'card-parts', title: 'Card parts', level: 3, folded: true },
@@ -30,7 +31,7 @@ export const PLACEMENTS: Record<string, Placement> = {
 };
 
 /** The page's reading order, which follows the diagram's shape rather than the schema's nesting. */
-export const ORDER = ['Diagram', 'nodes[]', 'nodes[].card', 'card-parts', 'nodes[].evidence[]', 'source', 'edges[]', 'groups[]', 'lanes[]', 'phases[]', 'views[]', 'notes[]'];
+export const ORDER = ['Diagram', 'nodes[]', 'nodes[].card', 'card-parts', 'nodes[].card.columns[]', 'nodes[].evidence[]', 'source', 'edges[]', 'groups[]', 'lanes[]', 'phases[]', 'views[]', 'notes[]'];
 
 type Block = { kind: 'table'; section: SchemaSection; placement: Placement } | { kind: 'card-parts' };
 

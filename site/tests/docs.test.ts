@@ -53,6 +53,7 @@ describe('example pages', () => {
       'A workflow',
       'A lifecycle',
       'A sequence',
+      'A database',
     ]);
   });
 });

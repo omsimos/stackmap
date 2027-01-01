@@ -7,7 +7,8 @@ const base = () => ({ kind: 'architecture', title: 'Sample', nodes: [{ id: 'n', 
 /** The sample dropped into a minimal diagram where it belongs. */
 function placed(anchor: string, sample: (typeof SAMPLES)[string]) {
   const d: Record<string, unknown> & ReturnType<typeof base> = base();
-  if (sample.place === 'array') d[anchor] = sample.value;
+  if (anchor === 'columns') Object.assign(d.nodes[0]!, { type: 'table', card: { title: 'n', columns: sample.value } });
+  else if (sample.place === 'array') d[anchor] = sample.value;
   else if (sample.place === 'card') d.nodes[0]!.card = sample.value as { title: string };
   else if (sample.place === 'node') Object.assign(d.nodes[0]!, { evidence: sample.value });
   else if (sample.place === 'source') d.source = sample.value;

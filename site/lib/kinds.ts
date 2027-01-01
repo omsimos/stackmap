@@ -14,7 +14,7 @@ export interface KindPage {
   parts: { title: string; text: string }[];
 }
 
-// Copy from the canvas's five kind docs boards, checked against the authoring contract. The parts' illustrations live with the page, in Parts.tsx.
+// Copy from the canvas's kind docs boards, checked against the authoring contract. The parts' illustrations live with the page, in Parts.tsx.
 export const KIND_PAGES: Record<DiagramKind, KindPage> = {
   architecture: {
     lede: 'Components and what they call: services, stores and the infrastructure between them.',
@@ -138,6 +138,35 @@ export const KIND_PAGES: Record<DiagramKind, KindPage> = {
       { title: 'Messages', text: 'Every one labelled, in time order.' },
       { title: 'Replies', text: 'kind return, dotted with an open head.' },
       { title: 'Activation bars', text: 'Derived from calls and replies.' },
+    ],
+  },
+  database: {
+    lede: 'Tables and the keys that join them: a Postgres schema, an ORM’s models, an ERD.',
+    use: 'Tables are the nodes, each listing its columns; the edges are the foreign keys, from the table that holds one to the table it references. Lines run from column to column, and their ends say how many rows go with how many.',
+    ask: 'Draw the database schema of this repository from its migrations, with a view for each domain.',
+    rules: [
+      'Draw each relation from the table that holds the foreign key: `orders → customers`, with its `fromColumn` and `toColumn`.',
+      'Mark columns `pk`, `fk`, `unique` and `nullable`. A composite key marks each of its columns `pk`.',
+      'Cardinality follows from the columns: a foreign key is many-to-one, a `unique` one is one-to-one, and a `nullable` one makes the other side optional. Set `cardinality` only where the columns can’t say it.',
+      'Draw a many-to-many as its `join` table, with two relations.',
+      'Groups are domains or database schemas. There are no lanes, phases or `direction`.',
+      '`"density": "compact"` for an overview of many tables, without their columns.',
+    ],
+    types: {
+      title: 'Table types',
+      uses: {
+        table: 'The entities: users, orders, invoices',
+        join: 'A table that only links two others',
+        lookup: 'A short list of allowed values',
+        view: 'A view or a materialized view; its edges go to the tables it reads',
+      },
+    },
+    split: false,
+    parts: [
+      { title: 'Four table types', text: 'Tables, joins, lookups and views.' },
+      { title: 'Columns', text: 'Keys, types and what can be null.' },
+      { title: 'Relations', text: 'Drawn from column to column.' },
+      { title: 'Line ends', text: 'One, zero or one, zero or many.' },
     ],
   },
 };

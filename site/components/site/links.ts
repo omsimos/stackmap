@@ -2,7 +2,7 @@ import { PACKAGE, REPO as repo } from '@/lib/package';
 
 export const LINKS = {
   how: { label: 'How it works', href: '/#how' },
-  kinds: { label: 'Five kinds', href: '/#kinds' },
+  kinds: { label: 'Six kinds', href: '/#kinds' },
   install: { label: 'Install', href: '/#install' },
   examples: { label: 'Examples', href: '/examples' },
   docs: { label: 'Docs', href: '/docs' },
