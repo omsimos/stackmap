@@ -2,7 +2,7 @@ import type { LaidOutDiagram } from '@stackmap/core';
 
 /** The block the viewer template ships empty; the viewer reads it back by id. */
 export const EMPTY_DATA_BLOCK = '<script type="application/json" id="stackmap-data"></script>';
-/** The template carries every brand mark as data (~170 KB); a delivered file keeps the ones it draws. */
+/** The template carries every brand mark as data (~1 MB); a delivered file keeps the ones it draws. */
 export const BRANDS_BLOCK_ID = 'stackmap-brands';
 const BRANDS_OPEN = `<script type="application/json" id="${BRANDS_BLOCK_ID}">`;
 

@@ -74,7 +74,7 @@ export interface TableColumn {
 export interface CardData {
   title: string;
   subtitle?: string;
-  /** simple-icons slug, e.g. "postgresql" */
+  /** one of BRAND_SLUGS, e.g. "postgresql" */
   brand?: string;
   rows?: CardRow[];
   /** database only */

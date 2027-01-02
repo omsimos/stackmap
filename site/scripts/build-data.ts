@@ -1,5 +1,6 @@
 // Runs before `next build`: every diagram, number and command the site shows comes from here.
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { brandSprite, brandTitles, usedBrands } from '../lib/data/brands';
 import { cliSamples } from '../lib/data/cli-samples';
 import { diagnosticCodes } from '../lib/data/codes';
 import { layoutSite, readSources } from '../lib/data/diagrams';
@@ -23,5 +24,8 @@ for (const group of ['gallery', 'examples', 'skill', 'checkout'] as const) {
   for (const [key, d] of Object.entries(diagrams[group])) still[`${group}/${key}`] = staticDiagram(`${group}/${key}`, d);
 }
 write('static.json', still);
+write('brands.json', usedBrands(diagrams));
+write('brand-titles.json', brandTitles());
+writeFileSync(new URL('../public/brands.svg', import.meta.url), brandSprite());
 
 console.log(`site data: stackmap ${version} · ${Object.keys(diagrams.gallery).length + Object.keys(diagrams.examples).length + Object.keys(diagrams.skill).length} diagrams · receipt ${receipt.sha256.slice(0, 12)}…`);

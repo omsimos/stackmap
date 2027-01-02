@@ -1,6 +1,5 @@
 import { BRANDS } from './brands.gen';
 
-// Curated infra/dev marks, CC0 only (Q21), generated from simple-icons by scripts/gen-brand-icons.ts.
 /** Sorted, for the parity test against core's BRAND_SLUGS. */
 export const BRANDED_SLUGS: string[] = Object.keys(BRANDS).sort();
 

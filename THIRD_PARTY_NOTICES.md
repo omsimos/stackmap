@@ -11,8 +11,74 @@ stackmap is MIT-licensed (see [LICENSE](LICENSE)). It builds on the work below.
 | d3-ease | 3.0.1 | BSD-3-Clause | 2010–2021 Mike Bostock; 2001 Robert Penner |
 | lucide-react | 1.48.0 | ISC | 2026 Lucide Icons and Contributors |
 | html-to-image | 1.11.13 | MIT | 2017–2025 W.Y. |
-| Simple Icons (146 marks) | 16.x | CC0-1.0 | public domain dedication; marks remain trademarks of their owners |
+| Simple Icons (689 marks) | 16.x | CC0-1.0, except the marks under [Brand marks](#brand-marks) | public domain dedication; marks remain trademarks of their owners |
+| gilbarbara/logos, via LogoForge (117 marks, redrawn as single paths) | ded1549 | CC0-1.0 | public domain dedication; marks remain trademarks of their owners |
 | Geist, Geist Mono (Latin subset, via @fontsource-variable) | 5.3.0 | SIL OFL 1.1 | 2024 The Geist Project Authors — full license below |
+
+### Brand marks
+
+These marks come from Simple Icons under their own licences. The viewer draws them in the colour of the card.
+
+<!-- brand-credits -->
+| Mark | Licence | Source |
+|---|---|---|
+| AIOHTTP (`aiohttp`) | Apache-2.0 | https://github.com/aio-libs/aiohttp/blob/fb5fe72b1bca3b899af579d376f5fe45745410e4/docs/aiohttp-plain.svg |
+| Airbrake (`airbrake`) | Apache-2.0 | https://github.com/airbrake/slate/blob/c116f2968bcf4dfda126511de0a2d0f0dc8b6a8e/source/images/logo.svg |
+| Android (`android`) | CC-BY-3.0 | https://partnermarketinghub.withgoogle.com/brands/android/visual-identity/visual-identity/logo-lock-ups |
+| Angular (`angular`) | CC-BY-4.0 | https://angular.dev/press-kit |
+| Apache Airflow (`apacheairflow`) | Apache-2.0 | https://apache.org/logos |
+| Apache Cassandra (`apachecassandra`) | Apache-2.0 | https://www.apache.org/logos |
+| Apache Cordova (`apachecordova`) | Apache-2.0 | https://cordova.apache.org/artwork |
+| Apache CouchDB (`apachecouchdb`) | Apache-2.0 | https://apache.org/logos |
+| Apache Druid (`apachedruid`) | Apache-2.0 | https://apache.org/logos |
+| Apache ECharts (`apacheecharts`) | Apache-2.0 | https://apache.org/logos |
+| Apache Flink (`apacheflink`) | Apache-2.0 | https://apache.org/logos |
+| Apache Groovy (`apachegroovy`) | Apache-2.0 | https://apache.org/logos |
+| Apache Hadoop (`apachehadoop`) | Apache-2.0 | https://apache.org/logos |
+| Apache HBase (`apachehbase`) | Apache-2.0 | https://apache.org/logos |
+| Apache Hive (`apachehive`) | Apache-2.0 | https://apache.org/logos |
+| Apache JMeter (`apachejmeter`) | Apache-2.0 | https://apache.org/logos |
+| Apache Kafka (`apachekafka`) | Apache-2.0 | https://apache.org/logos |
+| Apache Maven (`apachemaven`) | Apache-2.0 | https://apache.org/logos |
+| Apache Parquet (`apacheparquet`) | Apache-2.0 | https://apache.org/logos |
+| Apache Pulsar (`apachepulsar`) | Apache-2.0 | https://apache.org/logos |
+| Apache Solr (`apachesolr`) | Apache-2.0 | https://apache.org/logos |
+| Apache Spark (`apachespark`) | Apache-2.0 | https://apache.org/logos |
+| Apache Superset (`apachesuperset`) | Apache-2.0 | https://apache.org/logos |
+| Apache Tomcat (`apachetomcat`) | Apache-2.0 | https://apache.org/logos |
+| Bootstrap (`bootstrap`) | MIT | https://getbootstrap.com/docs/5.3/about/brand |
+| Debian (`debian`) | CC-BY-SA-3.0 | https://www.debian.org/logos |
+| Deno (`deno`) | MIT | https://github.com/denoland/docs/blob/5dee713844c7447f80acd4093caa9d350d80bf36/static/img/logo.svg |
+| Fluentd (`fluentd`) | Apache-2.0 | https://docs.fluentd.org/quickstart/logo |
+| Gin (`gin`) | CC-BY-4.0 | https://github.com/gin-gonic/logo/blob/eecb3150aa7ce5a77b97fd834276b2b6958eaa9d/wb.svg |
+| Git (`git`) | CC-BY-3.0 | https://git-scm.com/community/logos |
+| GitHub Copilot (`githubcopilot`) | MIT | https://primer.style/foundations/icons/copilot-24 |
+| Gleam (`gleam`) | Apache-2.0 | https://gleam.run |
+| GNU Bash (`gnubash`) | MIT | https://github.com/odb/official-bash-logo/tree/61eff022f2dad3c7468f5deb4f06652d15f2c143 |
+| Godot Engine (`godotengine`) | CC-BY-4.0 | https://godotengine.org/press |
+| JavaScript (`javascript`) | MIT | https://github.com/voodootikigod/logo.js/blob/1544bdeed6d618a6cfe4f0650d04ab8d9cfa76d9/js.svg |
+| Jekyll (`jekyll`) | CC-BY-4.0 | https://github.com/jekyll/brand/blob/8302ad3ecf045054a095020729a8d2cc7005faf8/jekyll-logo-black.svg |
+| Jenkins (`jenkins`) | CC-BY-SA-3.0 | https://get.jenkins.io/art/ |
+| Mantine (`mantine`) | MIT | https://github.com/mantinedev/mantine/blob/f2da0287bfcda19dcf7866f4d03a05d1ee7b49f7/docs/src/images/logo.svg |
+| Neovim (`neovim`) | CC-BY-SA-3.0 | https://neovim.io |
+| OpenTelemetry (`opentelemetry`) | CC-BY-4.0 | https://cncf-branding.netlify.app/projects/opentelemetry/ |
+| PHP (`php`) | CC-BY-SA-4.0 | https://php.net/download-logos.php |
+| R (`r`) | CC-BY-SA-4.0 | https://www.r-project.org/logo/ |
+| RocksDB (`rocksdb`) | CC-BY-4.0 | https://github.com/facebook/rocksdb/blob/9ed96703d11a1cf4af0e1c1db0e4a6057a8e5d42/docs/static/logo.svg |
+| Rocky Linux (`rockylinux`) | CC-BY-SA-4.0 | https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg |
+| Ruby (`ruby`) | CC-BY-SA-2.5 | https://www.ruby-lang.org/en/about/logo/ |
+| Rust (`rust`) | CC-BY-SA-4.0 | https://www.rust-lang.org |
+| Sanity (`sanity`) | MIT | https://github.com/sanity-io/logos/blob/e298a1ac2757c83910fe08b496a115bc9aef06bd/src/sanityMonogram.tsx |
+| Solidity (`solidity`) | CC-BY-4.0 | https://docs.soliditylang.org/en/v0.8.6/brand-guide.html |
+| SQLAlchemy (`sqlalchemy`) | MIT | https://commons.wikimedia.org/wiki/File:SQLAlchemy.svg |
+| Storybook (`storybook`) | MIT | https://github.com/storybookjs/brand/tree/6f4d67f65f8275c53c310a73a8da6c6e96c8488c |
+| TypeORM (`typeorm`) | MIT | https://github.com/typeorm/typeorm/blob/e7649d2746f907ff36b1efb600402dedd5f5a499/resources/logo_big.png |
+| V (`v`) | MIT | https://github.com/vlang/v-logo/blob/eec050c901ed3afefce8cbe56092d55ed6770706/dist/v-logo.svg |
+| Vuetify (`vuetify`) | MIT | https://vuetifyjs.com/resources/brand-kit |
+| Yarn (`yarn`) | CC-BY-4.0 | https://github.com/yarnpkg/assets/blob/76d30ca2aebed5b73ea8131d972218fb860bd32d/yarn-kitten-circle.svg |
+| Zig (`zig`) | CC-BY-SA-4.0 | https://github.com/ziglang/logo/blob/6446ba8e37a0651da720d8869e1ce9264fa0c0b9/zig-mark.svg |
+| Zod (`zod`) | MIT | https://github.com/colinhacks/zod/blob/ff89187172ac6aa4a6264592980d1628ee785242/logo/Logo%20White.ai |
+<!-- /brand-credits -->
 
 ## Shipped inside the CLI bundle (`dist/cli.js`)
 

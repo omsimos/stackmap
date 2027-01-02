@@ -70,7 +70,7 @@ export function Footer() {
           <p>
             Inspired by{' '}
             <Item link={LINKS.archify} />{' '}
-            by tt-a1i. Layout by Eclipse ELK, type in Geist, logos from Simple Icons.
+            by tt-a1i. Layout by Eclipse ELK, type in Geist, logos from Simple Icons and LogoForge.
           </p>
           <p className="mono tnum">MIT · {SITE.version}</p>
         </div>

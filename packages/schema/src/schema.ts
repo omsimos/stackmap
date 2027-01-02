@@ -30,7 +30,7 @@ const FooterItem = z.strictObject({
 const Card = z.strictObject({
   title: text.meta({ description: 'Card title. Must fit the card; `stackmap validate` reports the character budget.' }),
   subtitle: text.optional(),
-  brand: z.string().optional().meta({ description: 'simple-icons slug shown in the icon tile, e.g. "postgresql".' }),
+  brand: z.string().optional().meta({ description: 'Brand slug whose logo is shown in the icon tile, e.g. "postgresql".' }),
   rows: z
     .array(z.strictObject({ label: text, value: text, mono: z.boolean().optional() }))
     .max(LIMITS.rows)

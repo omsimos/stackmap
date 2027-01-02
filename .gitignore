@@ -10,5 +10,6 @@ playwright-report/
 site/.next/
 site/next-env.d.ts
 site/generated/
+site/public/brands.svg
 .vercel/
 site/tsconfig.tsbuildinfo
