@@ -115,7 +115,7 @@ export default function QuickStartPage() {
           <h3>Nodes</h3>
           <p>
             {spell(INFRA_TYPES.length, true)} types set the colour, and lifecycles have {spell(STATE_TYPES.length)} state types of their own. Cards can add rows, stats, a
-            footer, a link and one of {BRAND_SLUGS.length} Simple Icons logos.
+            footer, a link and one of {BRAND_SLUGS.length} brand logos.
           </p>
           <div className="tchips">
             {INFRA_TYPES.map((t) => (

@@ -7,7 +7,7 @@ import { defineConfig, type Plugin } from 'vitest/config';
 import { BRANDS } from './src/icons/brands.gen';
 import { BRANDS_ELEMENT_ID } from './src/icons/brands.runtime';
 
-// The built template carries the brand marks as JSON rather than code, so deliver can drop the ~170 KB a
+// The built template carries the brand marks as JSON rather than code, so deliver can drop the ~1 MB a
 // diagram doesn't draw. The dev server, tests and the website keep importing brands.gen directly.
 const brandsAsData = (): Plugin => ({
   name: 'stackmap-brands-as-data',

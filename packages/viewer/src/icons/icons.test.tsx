@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { render } from '@testing-library/react';
-import * as simpleIcons from 'simple-icons';
 import { describe, expect, it } from 'vitest';
 import { BRAND_SLUGS, NODE_TYPES } from '@stackmap/core';
 import { BRANDED_SLUGS, BrandIcon, hasBrand } from './BrandIcon';
 import { BRANDS } from './brands.gen';
+import { brandMarks, creditTable } from '../../scripts/brand-marks';
 import { TypeIcon } from './TypeIcon';
 
 describe('TypeIcon', () => {
@@ -27,21 +28,12 @@ describe('BrandIcon', () => {
     expect(BRANDED_SLUGS).toEqual([...BRAND_SLUGS]);
   });
 
-  it('matches simple-icons (run `bun run icons:gen` after changing BRAND_SLUGS or upgrading)', () => {
-    const bySlug = new Map(Object.values(simpleIcons).map((i) => [i.slug, i]));
-    for (const slug of BRANDED_SLUGS) {
-      const icon = bySlug.get(slug);
-      expect({ slug, title: icon?.title, path: icon?.path }).toEqual({ slug, ...BRANDS[slug] });
-    }
+  it('matches its sources (run `bun run icons:gen` after changing BRAND_SLUGS or upgrading simple-icons)', () => {
+    expect(BRANDS).toEqual(Object.fromEntries(brandMarks().map(([slug, { title, path }]) => [slug, { title, path }])));
   });
 
-  it('ships only CC0 marks (Q21)', () => {
-    const bySlug = new Map(Object.values(simpleIcons).map((i) => [i.slug, i]));
-    const restricted = BRANDED_SLUGS.filter((s) => {
-      const license = (bySlug.get(s) as { license?: { type: string } } | undefined)?.license;
-      return license !== undefined && license.type !== 'CC0-1.0';
-    });
-    expect(restricted).toEqual([]);
+  it('credits every mark whose licence asks for it', () => {
+    expect(readFileSync('../../THIRD_PARTY_NOTICES.md', 'utf8').replaceAll('\r\n', '\n')).toContain(creditTable());
   });
 
   it('hasBrand rejects unknown and prototype slugs', () => {

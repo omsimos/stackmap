@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 
-// M3 measured ~600 KB (fonts ~52 KB, 146 brand paths ~157 KB, React + d3); ~15% headroom. deliver drops unused brands.
-const BUDGET_KB = 700;
+// Without the brand marks, which deliver trims to those a diagram uses.
+const BUDGET_KB = 575;
 const dist = new URL('../dist/', import.meta.url);
 const fail = (msg: string): never => {
   console.error(`✗ ${msg}`);
@@ -36,6 +36,6 @@ if (!html.includes('<script type="application/json" id="stackmap-data"></script>
 // Bundling strips licence comments, so the attribution lives in an HTML comment that must survive the build.
 if (!html.includes('THIRD_PARTY_NOTICES.md') || !html.includes('SIL OFL 1.1')) fail('third-party notice comment missing from the template');
 
-const kb = statSync(new URL('index.html', dist)).size / 1024;
-if (kb > BUDGET_KB) fail(`index.html is ${kb.toFixed(0)} KB, budget ${BUDGET_KB} KB`);
-console.log(`✓ single self-contained file, ${kb.toFixed(0)} KB`);
+const kb = (statSync(new URL('index.html', dist)).size - Buffer.byteLength(brands[0]!)) / 1024;
+if (kb > BUDGET_KB) fail(`index.html is ${kb.toFixed(0)} KB without its brand marks, budget ${BUDGET_KB} KB`);
+console.log(`✓ single self-contained file, ${kb.toFixed(0)} KB without its brand marks`);

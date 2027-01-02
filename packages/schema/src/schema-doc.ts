@@ -103,7 +103,7 @@ export function renderSchemaDoc(): string {
     ...sections.flatMap((s) => [s, '']),
     '## Brand slugs',
     '',
-    'Values allowed in `nodes[].card.brand` (Simple Icons, CC0). Anything else is a warning and the type icon is shown.',
+    'Values allowed in `nodes[].card.brand` (mostly Simple Icons slugs). Anything else is a warning and the type icon is shown.',
     '',
     BRAND_SLUGS.map((b) => `\`${b}\``).join(' · '),
     '',

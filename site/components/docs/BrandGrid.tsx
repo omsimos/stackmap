@@ -5,7 +5,7 @@ import { Search } from 'lucide-react';
 
 /**
  * Filters the server-rendered brand list by slug or name, and copies a slug when it's clicked. The list itself
- * (146 marks) stays server markup; this only hides items and marks the one copied.
+ * stays server markup; this only hides items and marks the one copied.
  */
 export function BrandGrid({ total, children }: { total: number; children: ReactNode }) {
   const grid = useRef<HTMLUListElement>(null);
