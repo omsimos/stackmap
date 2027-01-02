@@ -7,7 +7,7 @@ Agent-authored diagram. Layout is computed by stackmap; never give coordinates. 
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `$schema` | string | no | Optional; set it to `https://unpkg.com/@omsimos/stackmap@0.9.0/dist/stackmap.schema.json` for editor completion |
+| `$schema` | string | no | Optional; set it to `https://unpkg.com/@omsimos/stackmap@0.10.0/dist/stackmap.schema.json` for editor completion |
 | `kind` | enum | yes | one of `architecture`, `dataflow`, `workflow`, `lifecycle`, `sequence`, `database`, `waterfall` |
 | `unit` | enum | no | Waterfall: what every `start` and `duration` is in. Default ms. one of `us`, `ms`, `s`, `min`, `h`, `d` |
 | `density` | enum | no | Architecture, dataflow and database: compact cards (title, subtitle, brand, tag) for long chains or summaries. one of `compact` |
