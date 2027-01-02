@@ -8,6 +8,7 @@ export default defineConfig({
     alias: [
       // vi.mock can't stand in for a file that isn't there, and a clean checkout has no generated/.
       { find: '@/generated/schema.json', replacement: here('tests/generated-schema.ts') },
+      { find: '@/generated/brand-titles.json', replacement: here('tests/generated-brand-titles.ts') },
       { find: '@', replacement: here('.') },
     ],
   },
