@@ -2,6 +2,7 @@ import { BRAND_SLUGS, hasGroups, isLaneKind, type DiagramDraft } from '@stackmap
 import type { Diagnostic } from '../diagnostics';
 import { LIMITS } from '../schema';
 import { closest } from '../util';
+import { closestBrands } from './brands';
 import { showsAll } from './card-fit';
 import { goesWith, lanesOfGroup, phaseCanTake, phaseLists } from './fix-limits';
 import { spanEndFits } from './waterfall';
@@ -73,7 +74,7 @@ export function refsDiagnostics(d: DiagramDraft): Diagnostic[] {
     }
     const brand = n.card.brand;
     if (brand !== undefined && !BRAND_SLUGS.includes(brand)) {
-      const near = closest(brand, BRAND_SLUGS);
+      const near = closestBrands(brand);
       out.push({
         code: 'refs/unknown-brand',
         severity: 'warning',

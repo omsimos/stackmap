@@ -231,6 +231,29 @@ describe('validateDiagram', () => {
         { code: 'refs/unknown-brand', severity: 'warning', subject: '/nodes/0/card/brand', evidence: { closest: ['postgresql'] }, allowedFixes: ['use "postgresql"', 'remove "brand"'] },
       ]);
     });
+
+    it.each([
+      ['kafka', ['apachekafka']],
+      ['spark', ['apachespark']],
+      ['k8s', ['kubernetes']],
+      ['gcp', ['googlecloud']],
+      ['aws', ['amazonwebservices']],
+      ['teams', ['microsoftteams']],
+      ['iam', ['awsiam']],
+      ['s3', ['amazons3']],
+      ['Next.js', ['nextdotjs']],
+      ['node', ['nodedotjs']],
+      ['reactjs', ['react']],
+      ['apple-pay', ['applepay']],
+      ['mongo', ['mongodb']],
+      ['rabitmq', ['rabbitmq']],
+      ['c++', ['cplusplus']],
+      ['C#', []],
+      ['acme', []],
+    ])('brand "%s" suggests %j, never another company that is merely spelt alike', (brand, expected) => {
+      const r = validateDiagram(base({ nodes: [node('a', { card: { title: 'a', brand } }), node('b')] }));
+      expect(r.diagnostics.find((x) => x.code === 'refs/unknown-brand')?.evidence).toMatchObject({ closest: expected });
+    });
   });
 
   describe('semantics', () => {
